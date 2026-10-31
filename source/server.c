@@ -95,6 +95,20 @@ int (*serv_close_func) (int, struct sockaddr_foobar, int) = NULL;
 
 static QueueSend *serverqueue = NULL;
 
+#ifdef HAVE_LIBSSL
+/*
+ * fjutjur (FJU-57): true once finalize_server_connect() has finished the
+ * TLS handshake, and so has run tls_verify_peer() on it.  SSL_read() or
+ * SSL_write() on an unfinished handshake would finish it without the
+ * certificate check, and ssl_fd is NULL if TLS was switched on for an open
+ * plaintext connection.
+ */
+static int tls_ready(int i)
+{
+	return server_list[i].ssl_fd && SSL_is_init_finished(server_list[i].ssl_fd);
+}
+#endif
+
 /*
  * close_server: Given an index into the server list, this closes the
  * connection to the corresponding server.  It does no checking on the
@@ -152,21 +166,27 @@ void	BX_close_server (int cs_index, char *message)
 			strlcat(buffer, "\r\n", sizeof buffer);
 #ifdef HAVE_LIBSSL
 			if (get_server_ssl(cs_index))
-				SSL_write(server_list[cs_index].ssl_fd, buffer, strlen(buffer));
+			{
+				if (tls_ready(cs_index))
+					SSL_write(server_list[cs_index].ssl_fd, buffer, strlen(buffer));
+			}
 			else
 #endif
 				write(server_list[cs_index].write, buffer, strlen(buffer));
 		}
-#ifdef HAVE_LIBSSL
-		if (server_list[cs_index].ssl_fd)
-		{
-			SSL_shutdown(server_list[cs_index].ssl_fd);
-			SSL_free(server_list[cs_index].ssl_fd);
-			server_list[cs_index].ssl_fd = NULL;
-		}
-#endif
-		new_close(server_list[cs_index].write);
 	}
+#ifdef HAVE_LIBSSL
+	/* fjutjur (FJU-57): free it even when the socket is already closed */
+	if (server_list[cs_index].ssl_fd)
+	{
+		if (SSL_is_init_finished(server_list[cs_index].ssl_fd))
+			SSL_shutdown(server_list[cs_index].ssl_fd);
+		SSL_free(server_list[cs_index].ssl_fd);
+		server_list[cs_index].ssl_fd = NULL;
+	}
+#endif
+	if (server_list[cs_index].write > -1)
+		new_close(server_list[cs_index].write);
 	if (server_list[cs_index].read > -1)
 		new_close(server_list[cs_index].read);
 	server_list[cs_index].write = server_list[cs_index].read = -1;
@@ -526,7 +546,18 @@ static int finalize_server_connect(int refnum, int c_server)
 			}
 		}
 
+#ifndef NON_BLOCKING_CONNECTS
+		/*
+		 * fjutjur (FJU-57): the socket blocks here, so bound the
+		 * handshake: a peer that accepts and then stays silent must not
+		 * freeze the client.
+		 */
+		tls_set_timeout(server_list[refnum].read, get_int_var(CONNECT_TIMEOUT_VAR));
+#endif
 		err = SSL_connect(server_list[refnum].ssl_fd);
+#ifndef NON_BLOCKING_CONNECTS
+		tls_set_timeout(server_list[refnum].read, 0);
+#endif
 
 		if (err < 1)
 		{
@@ -538,7 +569,21 @@ static int finalize_server_connect(int refnum, int c_server)
 			 */
 			if (server_list[refnum].ssl_error == SSL_ERROR_WANT_READ ||
 			    server_list[refnum].ssl_error == SSL_ERROR_WANT_WRITE)
+			{
+#ifdef NON_BLOCKING_CONNECTS
 				return 0;
+#else
+				/*
+				 * fjutjur (FJU-57): on a blocking socket this means the
+				 * handshake timed out or a signal (^C) interrupted it.
+				 * Nothing would call us again, and a later SSL_read()
+				 * would finish the handshake unchecked: give up.
+				 */
+				say("SSL connection failed to %s: handshake timed out or was interrupted", server_list[refnum].name);
+				close_server(refnum, NULL);
+				return -2;
+#endif
+			}
 
 			if (server_list[refnum].ssl_error == SSL_ERROR_SYSCALL)
 				err_string = strerror(errno);
@@ -723,6 +768,13 @@ void	do_server (fd_set *rd, fd_set *wr)
 					}
 					else
 #endif
+					if (!tls_ready(i))
+					{
+						/* fjutjur (FJU-57): see tls_ready() */
+						dgets_errno = -1;
+						junk = -1;
+					}
+					else
 						junk = dgets(bufptr, des, 1, BIG_BUFFER_SIZE, server_list[i].ssl_fd);
 				}
 				else
@@ -2546,8 +2598,13 @@ static int write_to_server(int server, int des, char *buffer)
 #ifdef HAVE_LIBSSL
 			if (get_server_ssl(server))
 			{
-				int ret = SSL_write(server_list[server].ssl_fd, buffer, strlen(buffer));
+				int ret = -1;
 
+				/* fjutjur (FJU-57): see tls_ready() */
+				if (tls_ready(server))
+					ret = SSL_write(server_list[server].ssl_fd, buffer, strlen(buffer));
+				else
+					errno = ENOTCONN;
 				if (ret <= 0)
 					err = -1;
 			}

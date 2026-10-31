@@ -99,35 +99,56 @@ void tls_format_fingerprint(const unsigned char fp[32], char out[96])
 }
 
 /*
+ * Read one line of at most size-1 characters into buf, without the newline.
+ * Returns -1 at end of file, 1 if the line was too long or contained a NUL
+ * byte (buf then holds only part of it), 0 otherwise.
+ */
+static int read_pin_line(FILE *f, char *buf, size_t size)
+{
+	size_t n = 0;
+	int c, bad = 0;
+
+	if ((c = getc(f)) == EOF)
+		return -1;
+	for (; c != EOF && c != '\n'; c = getc(f))
+	{
+		if (c == '\0' || n + 1 >= size)
+			bad = 1;
+		else
+			buf[n++] = c;
+	}
+	buf[n] = '\0';
+	return bad;
+}
+
+/*
  * Look host/port up in the pins file at 'path'.  Returns
  *    1  there is an entry for host/port and one of them matches fp
  *    0  no entry for host/port (or no pins file at all)
  *   -1  there are entries for host/port, none matches fp
- *   -2  the file can't be read, or an entry for host/port is malformed
+ *   -2  the file can't be read, an entry for host/port is malformed, or
+ *       a line is too long or contains a NUL byte (it might be an entry
+ *       for host/port that can't be read whole)
  * Both negative results mean: refuse the connection.
  */
 int tls_pin_check(const char *path, const char *host, int port, const unsigned char fp[32])
 {
 	char line[PIN_LINE_MAX];
 	FILE *f;
-	int found = 0, result = 0;
+	int found = 0, result = 0, bad;
 
 	if (!(f = fopen(path, "r")))
 		return (errno == ENOENT) ? 0 : -2;
 
-	while (fgets(line, sizeof line, f))
+	while ((bad = read_pin_line(f, line, sizeof line)) >= 0)
 	{
 		char *h, *p, *fps, *extra, *end, *save = NULL;
 		unsigned char want[32];
 		long lport;
 
-		if (!strchr(line, '\n') && !feof(f))
+		if (bad)
 		{
-			int c;
-
-			/* Too long to be a pin: skip the rest of it. */
-			while ((c = getc(f)) != EOF && c != '\n')
-				;
+			result = -2;
 			continue;
 		}
 		if ((h = strchr(line, '#')))
@@ -177,6 +198,8 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <openssl/x509v3.h>
 
 #if OPENSSL_VERSION_NUMBER < 0x10100000L
@@ -197,6 +220,20 @@ static char *pins_path(void)
 	path = m_sprintf("%s/tls_pins", exp);
 	new_free(&exp);
 	return path;
+}
+
+/*
+ * Give a blocking socket a receive and send timeout (0 removes it), so a
+ * TLS handshake with a silent peer ends instead of hanging the client.
+ */
+void tls_set_timeout(int fd, int seconds)
+{
+	struct timeval tv;
+
+	tv.tv_sec = seconds > 0 ? seconds : 0;
+	tv.tv_usec = 0;
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
 }
 
 SSL_CTX *tls_client_ctx(void)
