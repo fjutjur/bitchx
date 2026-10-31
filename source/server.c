@@ -23,6 +23,7 @@ CVS_REVISION(server_c)
 #include <stdarg.h>
 
 #include "server.h"
+#include "tls.h"
 #include "commands.h"
 #include "ircaux.h"
 #include "input.h"
@@ -491,7 +492,8 @@ static int finalize_server_connect(int refnum, int c_server)
 			 */
 			if (!server_list[refnum].ctx)
 			{
-				server_list[refnum].ctx = SSL_CTX_new(SSLv23_client_method());
+				/* fjutjur (FJU-57): system trust store, see tls.c */
+				server_list[refnum].ctx = tls_client_ctx();
 
 				if (!server_list[refnum].ctx)
 				{
@@ -513,6 +515,15 @@ static int finalize_server_connect(int refnum, int c_server)
 			}
 
 			SSL_set_fd (server_list[refnum].ssl_fd, server_list[refnum].read);
+
+			/* fjutjur (FJU-57): name to verify, and SNI */
+			if (tls_prepare(server_list[refnum].ssl_fd, server_list[refnum].name) < 0)
+			{
+				say("SSL connection failed to %s: Could not set up certificate checks", server_list[refnum].name);
+				SSL_show_errors();
+				close_server(refnum, NULL);
+				return -1;
+			}
 		}
 
 		err = SSL_connect(server_list[refnum].ssl_fd);
@@ -536,6 +547,17 @@ static int finalize_server_connect(int refnum, int c_server)
 
 			say("SSL connection failed to %s: %s", server_list[refnum].name, err_string);
 			SSL_show_errors();
+			close_server(refnum, NULL);
+			return -2;
+		}
+
+		/*
+		 * fjutjur (FJU-57): check the certificate (or its pin) before
+		 * register_server() sends anything.  close_server() with no
+		 * message sends no QUIT.
+		 */
+		if (!tls_verify_peer(server_list[refnum].ssl_fd, server_list[refnum].name, server_list[refnum].port))
+		{
 			close_server(refnum, NULL);
 			return -2;
 		}
