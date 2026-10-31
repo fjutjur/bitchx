@@ -1549,17 +1549,21 @@ void numbered_command(char *from, int comm, char **ArgList)
 
 		case 329:		/* #define CREATION_TIME	329 */
 		{
-			unsigned long ts;
+			unsigned long ts = 0;
 			time_t tme;
 			char this_sucks[80];
 			ChannelList *chan = NULL;
 			
+			/*
+			 * fjutjur (FJU-57, BX-05): the times come from the
+			 * server.  my_ctime() copes with values ctime() can't
+			 * represent; strcpy(ctime()) crashed on them.
+			 */
 			if (!ArgList[1] || !*ArgList[1])
 				break;
 			sscanf(ArgList[1], "%lu", &ts);
 			tme = ts;
-			strcpy(this_sucks, ctime(&tme));
-			this_sucks[strlen(this_sucks)-1] = '\0';		
+			strlcpy(this_sucks, my_ctime(tme), sizeof this_sucks);
 
 			set_display_target(ArgList[0], LOG_CRAP);
 			if (!ArgList[2])
@@ -1568,22 +1572,19 @@ void numbered_command(char *from, int comm, char **ArgList)
 			else
 			{
 				char cts[80], pts[80], ots[80];
+				ts = 0;
 				sscanf(ArgList[2], "%lu", &ts);
 				tme = ts;
-				strcpy(cts, ctime(&tme));
-				cts[strlen(cts)-1] = '\0';		
-				sscanf(ArgList[2], "%lu", &ts);
-				tme = ts;
-				strcpy(pts, ctime(&tme));
-				pts[strlen(pts)-1] = '\0';		
+				strlcpy(cts, my_ctime(tme), sizeof cts);
+				strlcpy(pts, my_ctime(tme), sizeof pts);
 				ots[0] = 0;
 				if (ArgList[3])
 				{
+					ts = 0;
 					sscanf(ArgList[3], "%lu", &ts);
 					tme = ts;
-					strcpy(ots, ctime(&tme));
+					strlcpy(ots, my_ctime(tme), sizeof ots);
 				}
-				ots[strlen(ots)-1] = '\0';		
 				put_it("%s Channel %s was created at %s",numeric_banner(),
 					ArgList[0], this_sucks);
 				put_it("%s Channel %s TS %s Password TS %s opless TS %s",numeric_banner(),
