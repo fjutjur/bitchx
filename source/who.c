@@ -415,7 +415,7 @@ void whoreply (char *from, char **ArgList)
 		nick    = ArgList[4];
 		stat    = ArgList[5];
 		PasteArgs(ArgList, 6);
-		name    = ArgList[6];
+		name    = ArgList[6] ? ArgList[6] : empty_string;	/* fjutjur (FJU-57) */
 		voice = (strchr(stat, '+') != NULL);
 		opped = (strchr(stat, '@') != NULL);
 		set_display_target(channel, LOG_CRAP);
@@ -460,7 +460,7 @@ do
 	nick    = ArgList[4];
 	stat    = ArgList[5];
 	PasteArgs(ArgList, 6);
-	name    = ArgList[6];
+	name    = ArgList[6] ? ArgList[6] : empty_string;	/* fjutjur (FJU-57) */
 	voice = (strchr(stat, '+') != NULL);
 	opped = (strchr(stat, '@') != NULL);
 	*buf_data = 0;
@@ -486,6 +486,11 @@ do
 
 	if (new_w->who_mask)
 	{
+		/* fjutjur (FJU-57): the status field can be shorter than the offsets read below */
+		char st[4] = { 0, 0, 0, 0 };
+
+		strncpy(st, stat, 3);
+		stat = st;
 		if (new_w->who_mask & WHO_HERE)
 			ok = ok && (*stat == 'H');
 		if (new_w->who_mask & WHO_AWAY)
@@ -897,6 +902,24 @@ void BX_userhostbase(char *args, void (*line) (UserhostItem *, char *, char *), 
 	}
 }
 
+/*
+ * fjutjur (FJU-57): an RPL_USERHOST entry is nick[*]=[+-]user@host; the
+ * code below assumes the '=', the sign and the '@'.  Anything else is
+ * treated like a nick that is not on IRC.
+ */
+static int userhost_reply_ok(const char *s)
+{
+	const char *sp = strchr(s, ' '), *eq = strchr(s, '='), *at;
+
+	if (!eq || eq == s || (sp && sp < eq))
+		return 0;
+	if (eq[1] != '+' && eq[1] != '-')
+		return 0;
+	if (!(at = strchr(eq + 2, '@')) || (sp && sp < at))
+		return 0;
+	return 1;
+}
+
 /* 
  * userhost_returned: this is called when numeric 302 is received in
  * numbers.c. USERHOST must always remain the property of the userhost
@@ -940,7 +963,8 @@ void	userhost_returned (char *from, char **ArgList)
 				(*ArgList)++;
 		}
 		if (ArgList && *ArgList && (!my_strnicmp(cnick, *ArgList, len)
-	            && ((*ArgList)[len] == '*' || (*ArgList)[len] == '=')))
+	            && ((*ArgList)[len] == '*' || (*ArgList)[len] == '='))
+		    && userhost_reply_ok(*ArgList))
 		{
 			UserhostItem item;
 

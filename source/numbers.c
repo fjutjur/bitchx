@@ -555,7 +555,7 @@ static void got_initial_version_28(char *server, char *sversion, char *channel_m
 				set_server_version(from_server, Server2_8hybrid);
 			else if (strstr(sversion, "comstud"))
 				set_server_version(from_server, Server2_8comstud);
-			else if (strstr(channel_modes, "che"))
+			else if (channel_modes && strstr(channel_modes, "che"))
 				set_server_version(from_server, Server2_8ts4); 
 			else
 				set_server_version(from_server, Server2_8);
@@ -1463,7 +1463,9 @@ void numbered_command(char *from, int comm, char **ArgList)
 			
 			for (i = len = 0; ArgList[i]; len += strlen(ArgList[i++]))
 				;
-			len += (i - 1);
+			/* fjutjur (FJU-57): no arguments gave len -1, alloca(0), then a write */
+			if (i)
+				len += (i - 1);
 			ArgSpace = alloca(len + 1);
 			ArgSpace[0] = '\0';
 			/* this is cheating */

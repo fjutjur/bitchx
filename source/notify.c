@@ -897,6 +897,10 @@ void save_watch(FILE *fp)
 void show_watch_notify(char *from, int online, char **args)
 {
 NotifyItem *new_n;
+
+	/* fjutjur (FJU-57): RPL_LOGON etc. are nick user host time :text */
+	if (!args[0] || !args[1] || !args[2] || !args[3])
+		return;
 	if ((new_n = (NotifyItem *)array_lookup((Array *)WATCH_LIST(from_server),
 		args[0], 0, 0)))
 	{

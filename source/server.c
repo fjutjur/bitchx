@@ -1888,12 +1888,12 @@ static char *set_umode (int du_index)
 			continue;
 		if (i > 31)
 		{
-			if (flags2 & (0x1 << (i - 32)))
+			if (flags2 & (0x1UL << (i - 32)))
 				*c++ = server_list[du_index].umodes[i];
 		}
 		else
 		{
-			if (flags & (0x1 << i))
+			if (flags & (0x1UL << i))
 				*c++ = server_list[du_index].umodes[i];
 		}
 	}

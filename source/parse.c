@@ -883,6 +883,11 @@ static	void p_cap(char *from, char **ArgList)
 {
 	char *caps, *p;
 
+	/* fjutjur (FJU-57): "CAP x" with no subcommand crashed */
+	if (!ArgList[1])
+		return;
+	if (!ArgList[2])
+		ArgList[2] = empty_string;
 	if (!strcmp(ArgList[1], "ACK"))
 	{
 		caps = LOCAL_COPY(ArgList[2]);
@@ -1239,7 +1244,10 @@ static void p_silence (char *from, char **ArgList)
 	char *target = ArgList[0];
 	char *mag = target++;
 
-	
+	/* fjutjur (FJU-57): an empty argument made target point past its NUL */
+	if (!*mag)
+		return;
+
 	if (do_hook(SILENCE_LIST, "%c %s", *mag, target))
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_SILENCE_FSET), "%s %c %s", update_clock(GET_TIME), *mag, target));
 }
