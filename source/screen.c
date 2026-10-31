@@ -674,8 +674,14 @@ char **BX_prepare_display(const char *orig_str,
 
 			*word_break = c;
 
-			if (!*cont && do_indent && (indent < (max_cols / 3)) &&
-					(strlen(cont_ptr) < indent))
+			/*
+			 * fjutjur (FJU-57): indent is -1 when the line wraps before
+			 * a second word starts (e.g. a message of only spaces);
+			 * strlen() < -1 was then true and sprintf() wrote past the
+			 * alloca().  Any channel user could trigger it.
+			 */
+			if (!*cont && do_indent && (indent > 0) && (indent < (max_cols / 3)) &&
+					((int)strlen(cont_ptr) < indent))
 			{
 				cont = alloca(indent+10);
 				sprintf(cont, "%-*s", indent, cont_ptr);
