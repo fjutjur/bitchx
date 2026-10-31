@@ -23,6 +23,7 @@ CVS_REVISION(status_c)
 #include "commands.h"
 #include "window.h"
 #include "screen.h"
+#include "utf8.h"
 #include "mail.h"
 #include "output.h"
 #include "names.h"
@@ -562,13 +563,27 @@ static void justify_status(Window *win, char *buffer, size_t buffer_size)
 		 */
 		else
 		{
+			int n, w;
+
+			/*
+			 * fjutjur: a UTF-8 character is one unit of
+			 * its display width.  Never cut one in half,
+			 * and only pad with one that is one column wide.
+			 */
+			if (!(n = utf8_char(ptr, &w)))
+				n = w = 1;
+			if (printable + w > win->screen->co)
+			{
+				*ptr = 0;
+				break;
+			}
 			if (!rhs)
 			{
-				padchar = ptr;
-				padchar_len = 1;
+				padchar = (w == 1) ? ptr : " ";
+				padchar_len = (w == 1) ? n : 1;
 			}
-			ptr += 1;
-			printable += 1;
+			ptr += n;
+			printable += w;
 		}
 
 		/*

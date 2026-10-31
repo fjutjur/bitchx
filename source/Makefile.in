@@ -166,7 +166,8 @@ OBJECTS = alias.o alist.o @ALLOCA@ array.o art.o banlist.o bot_link.o cdcc.o \
 	log.o mail.o misc.o modules.o names.o network.o newio.o notice.o \
 	notify.o numbers.o output.o parse.o queue.o readlog.o reg.o screen.o \
 	server.o stack.o status.o struct.o tcl_public.o term.o timer.o \
-	translat.o user.o userlist.o vars.o who.o whowas.o window.o words.o \
+	translat.o user.o userlist.o utf8.o vars.o who.o whowas.o window.o \
+	words.o \
 	@X_O@
 
 WSERV_OBJECTS = wterm.o wnetwork.o ircsig.o compat.o wserv.o
@@ -909,6 +910,7 @@ scr-bx.o: scr-bx.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/ircaux.h ../include/vars.h ../include/cset.h \
  ../include/struct.h ../include/modval.h ../include/module.h
 screen.o: screen.c ../include/irc.h ../include/defs.h ../include/config.h \
+ ../include/utf8.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \
  ../include/struct.h ../include/irc.h ../include/hash.h \
@@ -947,6 +949,7 @@ stack.o: stack.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/output.h ../include/list.h ../include/misc.h \
  ../include/modval.h ../include/module.h
 status.o: status.c ../include/irc.h ../include/defs.h ../include/config.h \
+ ../include/utf8.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \
  ../include/struct.h ../include/irc.h ../include/hash.h \
@@ -1058,6 +1061,7 @@ userlist.o: userlist.c ../include/irc.h ../include/defs.h \
  ../include/misc.h ../include/userlist.h ../include/parse.h \
  ../include/hash2.h ../include/whowas.h ../include/cset.h \
  ../include/modval.h ../include/module.h
+utf8.o: utf8.c ../include/utf8.h
 vars.o: vars.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \

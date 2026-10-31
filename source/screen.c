@@ -48,6 +48,9 @@ CVS_REVISION(screen_c)
 #include "hebrew.h"
 #endif
 
+#include <limits.h>
+#include "utf8.h"
+
 
 	Screen	*main_screen = NULL;
 	Screen	*last_input_screen = NULL;
@@ -376,6 +379,7 @@ char **BX_prepare_display(const char *orig_str,
 	struct prepare_display_state pds = { 0 };
 	char *word_break;       /* Last end of word             */
 	char *firstwb = 0;
+	int wide_over = 0;		/* A wide char ran past the edge */
 	int	indent = 0,         /* Start of second word         */
 		line = 0,           /* Current pos in "output"      */
 		len, i,             /* Used for counting tabs       */
@@ -590,6 +594,27 @@ char **BX_prepare_display(const char *orig_str,
 
 			default:
 			{
+				int n, w;
+
+				/*
+				 * fjutjur: copy a UTF-8 character whole, and
+				 * count it as its display width.  A wide one
+				 * can run one column past the edge; note it
+				 * so the wrap below does not split it.
+				 */
+				if ((n = utf8_char(pds.src, &w)))
+				{
+					if (indent == -1)
+						indent = pds.col;
+					if (pds.col + w > max_cols)
+						wide_over = 1;
+					memcpy(pds.dest, pds.src, n);
+					pds.dest += n;
+					pds.src += n - 1;
+					pds.col += w;
+					break;
+				}
+
 				if (*pds.src == ' ' || strchr(words, *pds.src))
 				{
 					if (indent == 0)
@@ -625,9 +650,16 @@ char **BX_prepare_display(const char *orig_str,
 		{
 			char *pos_copy;
 			
+			/*
+			 * fjutjur: find max_cols in display columns, not
+			 * bytes, and never break inside a UTF-8 character.
+			 * A wide character that ran past the edge wraps
+			 * with its word, like any other character.
+			 */
+			*pds.dest = 0;
 			if (word_break == buffer || (flags & PREPARE_NOWRAP))
-				word_break = &buffer[max_cols] /*pds.pos - 1*/;
-			else if (pds.col > max_cols)
+				word_break = (char *)utf8_walk(buffer, max_cols, NULL);
+			else if (pds.col > max_cols && !wide_over)
 				word_break = pds.dest - 1;
 								
 			/*
@@ -651,7 +683,7 @@ char **BX_prepare_display(const char *orig_str,
 			 * losing a char but this really is just a hack when 
 			 * it all comes down to it.  Good thing its cheap. ;-)
 			 */
-			if (!*cont && (firstwb == word_break) && do_indent) 
+			if (!*cont && (firstwb == word_break) && do_indent && !wide_over)
 				word_break = pds.dest;
 
 			/*
@@ -691,10 +723,11 @@ char **BX_prepare_display(const char *orig_str,
 			
 			strcpy(buffer, cont);
 			strcat(buffer, pos_copy);
-			pds.col = strlen(buffer);
-			pds.dest = &buffer[pds.col];
+			pds.dest = &buffer[strlen(buffer)];
+			utf8_walk(buffer, INT_MAX, &pds.col);
 
 			word_break = buffer;
+			wide_over = 0;
 			newline = 0;
 
 			/* Only allow N lines... */
@@ -1231,9 +1264,23 @@ int BX_output_with_count(const char *str, int clreol, int output)
 		 * a LOT faster, as we have already done the processing once
 		 * to make output "terminal friendly".
 		 */
-			if (output)
-				putchar_x(*ptr);
-			out++;
+			int n, w;
+
+			/*
+			 * fjutjur: a UTF-8 character counts its display
+			 * width.  Leave ptr on its last byte; the loop
+			 * steps past it.
+			 */
+			if (!(n = utf8_char(ptr, &w)))
+				n = w = 1;
+			while (n--)
+			{
+				if (output)
+					putchar_x(*ptr);
+				if (n)
+					ptr++;
+			}
+			out += w;
 		}
 	    }
 	    ptr++;
