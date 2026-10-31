@@ -1801,7 +1801,20 @@ char *BX_plural (int number)
 
 char *BX_my_ctime (time_t when)
 {
-	return chop(ctime(&when), 1);
+	/*
+	 * fjutjur (FJU-57, BX-01): ctime() returns NULL for a time it
+	 * cannot represent, such as a huge CTCP UTC argument from any
+	 * user.  Never hand NULL to chop() or to our callers.
+	 */
+	static char invalid[sizeof "(invalid time)"];
+	char *t = ctime(&when);
+
+	if (!t)
+	{
+		strcpy(invalid, "(invalid time)");
+		return invalid;
+	}
+	return chop(t, 1);
 }
 
 char *BX_my_ltoa (long foo)
