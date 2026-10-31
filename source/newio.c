@@ -60,13 +60,20 @@ typedef	struct	myio_struct
 static	MyIO	**io_rec = NULL;
 	int	dgets_errno = 0;
 
+/* fjutjur (FJU-57): is there a complete line buffered?  NUL bytes count as data. */
+static int has_newline(MyIO *ioe)
+{
+	return ioe->read_pos < ioe->write_pos &&
+		memchr(ioe->buffer + ioe->read_pos, '\n', ioe->write_pos - ioe->read_pos) != NULL;
+}
+
 /*
  * Get_pending_bytes: What do you think it does?
  */
 size_t get_pending_bytes (int fd)
 {
 	if (fd >= 0 && io_rec[fd] && io_rec[fd]->buffer)
-		return strlen(io_rec[fd]->buffer);
+		return io_rec[fd]->write_pos - io_rec[fd]->read_pos;
 
 	return 0;
 }
@@ -172,13 +179,19 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 		ioe->segments = 0;
 	}
 
-	if (!strchr(ioe->buffer + ioe->read_pos, '\n'))
+	/*
+	 * fjutjur (FJU-57): the buffer holds raw bytes; a NUL is data, not
+	 * its end.  String functions here used to drop everything buffered
+	 * after a NUL, including whole later lines.
+	 */
+	if (!has_newline(ioe))
 	{
 		if (ioe->read_pos)
 		{
-			ov_strcpy(ioe->buffer, ioe->buffer + ioe->read_pos);
+			memmove(ioe->buffer, ioe->buffer + ioe->read_pos, ioe->write_pos - ioe->read_pos);
+			ioe->write_pos -= ioe->read_pos;
 			ioe->read_pos = 0;
-			ioe->write_pos = strlen(ioe->buffer);
+			ioe->buffer[ioe->write_pos] = 0;
 			ioe->segments = 1;
 		}
 
@@ -335,7 +348,7 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 	 * If the caller wants us to force line buffering, and if there
 	 * is no complete line, just stop right here.
 	 */
-	if (buffer && !strchr(ioe->buffer + ioe->read_pos, '\n'))
+	if (buffer && !has_newline(ioe))
 	{
 		if (ioe->segments > MAX_SEGMENTS)
 		{
@@ -346,6 +359,25 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 		}
 		return 0;
 	}
+	/*
+	 * fjutjur (FJU-57, BX-21): a line too long for 'str' used to come
+	 * back in pieces, and its tail was then parsed as a line of its own.
+	 * When the caller wants whole lines, drop such a line instead.
+	 */
+	if (buffer)
+	{
+		char *start = ioe->buffer + ioe->read_pos;
+		char *nl = memchr(start, '\n', ioe->write_pos - ioe->read_pos);
+
+		if (nl && nl - start >= buffersize - 1)
+		{
+			yell("Dropped a line of %ld bytes from des [%d]: too long", (long)(nl - start), des);
+			ioe->read_pos += nl - start + 1;
+			*str = 0;
+			return 0;
+		}
+	}
+
 	/*
 	 * Slurp up the data that is available into 'str'. 
 	 */
@@ -402,8 +434,7 @@ int new_select (fd_set *rd, fd_set *wd, struct timeval *timeout)
 	{
 		if (io_rec[i])
 		{
-			if ((io_rec[i]->read_pos < io_rec[i]->write_pos) &&
-				strchr(io_rec[i]->buffer + io_rec[i]->read_pos, '\n'))
+			if (has_newline(io_rec[i]))
 			{
 				FD_SET(i, &new);
 				set++;
