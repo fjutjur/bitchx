@@ -165,7 +165,7 @@ OBJECTS = alias.o alist.o @ALLOCA@ array.o art.o banlist.o bot_link.o cdcc.o \
 	if.o ignore.o input.o irc.o ircaux.o ircsig.o keys.o lastlog.o list.o \
 	log.o mail.o misc.o modules.o names.o network.o newio.o notice.o \
 	notify.o numbers.o output.o parse.o queue.o readlog.o reg.o screen.o \
-	server.o stack.o status.o struct.o tcl_public.o term.o timer.o \
+	server.o stack.o status.o struct.o tcl_public.o term.o timer.o tls.o \
 	translat.o user.o userlist.o vars.o who.o whowas.o window.o words.o \
 	@X_O@
 
@@ -924,6 +924,7 @@ screen.o: screen.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/cset.h ../include/tcl_bx.h ../include/gui.h \
  ../include/modval.h ../include/module.h ../include/translat.h
 server.o: server.c ../include/irc.h ../include/defs.h ../include/config.h \
+ ../include/tls.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \
  ../include/struct.h ../include/irc.h ../include/hash.h \
@@ -1012,6 +1013,8 @@ term.o: term.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/struct.h ../include/ircterm.h ../include/screen.h \
  ../include/translat.h ../include/window.h ../include/output.h \
  ../include/translat.h ../include/modval.h ../include/module.h
+tls.o: tls.c ../include/irc.h ../include/defs.h ../include/struct.h ../include/ircaux.h \
+ ../include/output.h ../include/vars.h ../include/ssl.h ../include/tls.h
 timer.o: timer.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \

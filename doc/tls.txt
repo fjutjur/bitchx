@@ -1,0 +1,92 @@
+TLS server connections and certificate checks
+=============================================
+
+BitchX can connect to IRC servers over TLS when it is built with OpenSSL
+1.1.0 or later (./configure --with-ssl).  Ask for TLS in any of these ways:
+
+    BitchX -s nick irc.example.net:6697      (command line: -s marks the
+                                              next server as TLS)
+    /server -SSL irc.example.net:6697
+    /window server -SSL irc.example.net:6697
+
+6697 is the usual TLS port (RFC 7194); check your network's documentation.
+
+
+What is checked
+---------------
+
+After the TLS handshake, and before BitchX sends anything (no PASS, NICK
+or USER), the server's certificate must pass one of two checks:
+
+ 1. Pinned: the pins file has an entry for this server name and port, and
+    the certificate's SHA-256 fingerprint matches it.  If a pin exists, it
+    is the only check that counts: a certificate that does not match is
+    refused even if a certificate authority signed it.
+
+ 2. Not pinned: the certificate must chain to a certificate authority
+    trusted by your system's OpenSSL configuration, must not be expired,
+    and must be valid for the name (or IP address) you connected to.
+
+If neither holds, BitchX closes the connection and says why.  There is no
+option to skip the check.  TLS versions and ciphers come from your
+system's OpenSSL configuration, not from BitchX.
+
+Use the server's own name.  Round-robin names (irc.network.org) often
+point at servers whose certificates carry only their own names, so the
+name check fails.  Connect to the individual server name instead.
+
+DCC connections over TLS are not checked this way.
+
+
+The pins file
+-------------
+
+Location: tls_pins in your BitchX directory (the CTOOLZ_DIR setting,
+normally ~/.BitchX/tls_pins).  Plain text, one entry per line:
+
+    # host                port  SHA-256 fingerprint
+    irc.example.net       6697  3F:E7:64:07:7B:D0:CD:53:34:57:55:A2:55:5A:F5:64:4B:4B:A3:D9:20:80:74:C4:1C:3D:BE:62:AF:73:14:E7
+
+ - Host names match without regard to case; they must be written exactly
+   as you connect (irc.example.net is not example.net).
+ - The fingerprint is 64 hex digits; colons are optional.
+ - '#' starts a comment.  Several lines for the same host and port are
+   allowed (for example while a server changes its certificate); any one
+   may match.
+ - A malformed entry for a server, or a pins file that exists but cannot
+   be read, makes BitchX refuse that server rather than ignore the entry.
+
+Pins are for servers whose certificates your system cannot verify,
+typically self-signed ones.  A pin also protects a CA-signed server
+against a wrongly issued certificate, but then you must update the pin
+whenever the server renews its certificate.
+
+
+Adding a pin safely
+-------------------
+
+When BitchX refuses a server, it prints the certificate's fingerprint and
+the exact line to add.  Do not add it just because BitchX printed it: if
+someone is intercepting this connection, that is their certificate.
+Confirm the fingerprint from a second, independent source first, for
+example:
+
+ - the fingerprint published by the server's operators (network website
+   over HTTPS, server MOTD seen over a connection you already trust);
+ - the same server checked from a different network connection:
+
+     openssl s_client -connect irc.example.net:6697 \
+         -servername irc.example.net </dev/null 2>/dev/null |
+       openssl x509 -noout -fingerprint -sha256
+
+If both sources agree, add the line.
+
+
+When a pinned server changes its certificate
+--------------------------------------------
+
+BitchX refuses the connection and shows the new fingerprint.  This is
+expected when the server has renewed or replaced its certificate, and it
+is exactly what you would also see if someone were intercepting the
+connection.  Confirm the new fingerprint as above before you replace the
+old line.
