@@ -707,7 +707,7 @@ int t = 0;
 				chan->maxnickstime = this_time;
 			}
 			if (!splitter && chan->have_op && is_other_flood(chan, nick, JOIN_FLOOD, &t) &&
-				get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET) && !nick->sent_kick++)
+				get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET) && HAS_USERHOST(nick->host) && !nick->sent_kick++)
 			{
 				char *t1, *host, *banstr;
 				t1 = LOCAL_COPY(nick->host);
@@ -3685,7 +3685,7 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 		user = uhi->user;
 		host = uhi->host;
 	}
-	else if ((whowas = check_whowas_nick_buffer(nick1, NULL)))
+	else if ((whowas = check_whowas_nick_buffer(nick1, NULL)) && HAS_USERHOST(whowas->nicklist->host))
 	{
 		nick = whowas->nicklist->nick;
 		user = userhost_buf = m_strdup(whowas->nicklist->host);

@@ -390,7 +390,7 @@ void userhost_ban(UserhostItem *stuff, char *nick1, char *args)
 	
 	if (!stuff || !stuff->nick || !strcmp(stuff->user, "<UNKNOWN>") || my_stricmp(stuff->nick, nick1))
 	{
-		if (channel && (whowas = check_whowas_nick_buffer(nick1, channel)))
+		if (channel && (whowas = check_whowas_nick_buffer(nick1, channel)) && HAS_USERHOST(whowas->nicklist->host))
 		{
 			nick = whowas->nicklist->nick;
 			user = m_strdup(clear_server_flags(whowas->nicklist->host));
@@ -848,7 +848,7 @@ BUILT_IN_COMMAND(massban)
 	{
 		malloc_sprintf(&buffer, "%s!%s", nicks->nick, nicks->host);
 		if ((all || !nick_isop(nicks) || get_cset_int_var(chan->csets, KICK_OPS_CSET)) &&
-		    !isme(nicks->nick) && wild_match(spec, buffer))
+		    !isme(nicks->nick) && wild_match(spec, buffer) && HAS_USERHOST(nicks->host))
 		{
 			char *temp = LOCAL_COPY(nicks->host), *q = clear_server_flags(temp), *p = strchr(temp, '@');
 			ShitList *new;
@@ -1062,6 +1062,8 @@ BUILT_IN_COMMAND(kickban)
 				continue;
 			else if (!exact && !wild_match(tnick, nicks->nick))
 				continue;
+			if (!HAS_USERHOST(nicks->host))
+				continue;
 			p = LOCAL_COPY(nicks->host);
 			user = clear_server_flags(p);
 			host = strchr(user, '@');
@@ -1121,7 +1123,7 @@ BUILT_IN_COMMAND(ban)
 
 	for (nicks = next_nicklist(chan, NULL); nicks; nicks = next_nicklist(chan, nicks))
 	{
-		if (!my_stricmp(spec, nicks->nick))
+		if (!my_stricmp(spec, nicks->nick) && HAS_USERHOST(nicks->host))
 		{
 			char *t = LOCAL_COPY(nicks->host), *user = clear_server_flags(t), *host = strchr(user, '@');
 

@@ -1281,6 +1281,8 @@ int check_prot(char *from, char *person, ChannelList *chan, BanList *thisban, Ni
 /*				do_reop = 1; */
 				if (kicker->userlist)
 					send_to_server("MODE %s -o %s", chan->channel, from);
+				else if (!HAS_USERHOST(kicker->host))
+					send_to_server("MODE %s -o %s", chan->channel, from);
 				else 
 				{
 					char *h, *u;

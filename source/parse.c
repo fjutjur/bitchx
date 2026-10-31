@@ -242,7 +242,8 @@ int annoy_kicks(int list_type, char *to, char *from, char *ptr, NickList *nick)
 		{
 			char *host = NULL, *p;
 			malloc_strcpy(&host, FromUserHost);
-			p = strchr(host, '@'); *p++ = '\0';
+			if ((p = strchr(host, '@')))	/* fjutjur (FJU-57) */
+				*p++ = '\0';
 			send_to_server("MODE %s -o+b %s *!*%s", to, from, cluster(FromUserHost));
 			send_to_server("KICK %s %s :%s", to, from, "\002Zmodem rocks\002");
 			if (get_int_var(AUTO_UNBAN_VAR))

@@ -1001,7 +1001,8 @@ void who_user_killend(WhoEntry *w, char *unused, char **unused1)
 				if (!nick || !*nick)
 					break;
 				m_s3cat(&save_buffer, space, nick);
-				uh = strchr(nick, '!');
+				if (!(uh = strchr(nick, '!')))	/* fjutjur (FJU-57): cut off by the 1999-byte buffer */
+					continue;
 				*uh++ = 0;
 				num++;
 				count++;
