@@ -109,20 +109,29 @@ static size_t n_dcc_types = 0;
  */
 static int dcc_clamp_blocksize(int bs)
 {
-	if (bs < 1 || bs > MAX_DCC_BLOCK_SIZE)
+	if (bs < 16 || bs > MAX_DCC_BLOCK_SIZE)
 		return DEFAULT_DCC_BLOCK_SIZE;
 	return bs;
 }
 
-/* fjutjur (FJU-57): a non-empty string of decimal digits only */
-static int dcc_is_number(const char *str)
+/*
+ * fjutjur (FJU-57): a non-empty string of decimal digits whose value is
+ * at most max (unsigned long is 64 bits here; the fields are 32 or 16).
+ */
+static int dcc_is_number(const char *str, unsigned long max)
 {
+	const char *p;
+	char *end;
+	unsigned long v;
+
 	if (!str || !*str)
 		return 0;
-	for (; *str; str++)
-		if (!isdigit((unsigned char)*str))
+	for (p = str; *p; p++)
+		if (!isdigit((unsigned char)*p))
 			return 0;
-	return 1;
+	errno = 0;
+	v = strtoul(str, &end, 10);
+	return !errno && !*end && v <= max;
 }
 
 static	char		DCC_current_transfer_buffer[BIG_BUFFER_SIZE/4];
@@ -800,6 +809,9 @@ void BX_dcc_chat_socketread(int s)
         
 	flags = get_socketflags(s);
 	nick =  get_socketserver(s);
+	/* fjutjur (FJU-57): closing the chat below (or in a hook) frees it */
+	if (nick)
+		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);	
 	bufptr = tmp;
@@ -845,7 +857,7 @@ void BX_dcc_chat_socketread(int s)
 			uhost = alloca(200);
 			*uhost = 0;
 			if (n->userhost)
-				uhost = n->userhost;
+				uhost = LOCAL_COPY(n->userhost);	/* fjutjur (FJU-57) */
 			else
 				strmopencat(uhost, 99, "Unknown@", "unknown"/*inet_ntoa(remaddr.sin_addr)*/, NULL);
 			FromUserHost = uhost;
@@ -907,10 +919,11 @@ void BX_dcc_chat_socketread(int s)
 				add_last_type(&last_dcc[0], MAX_LAST_MSG, nick, NULL, FromUserHost, tmp);
 				logmsg(LOG_DCC, nick, 0, "%s", tmp);
 			}
-			FromUserHost = empty_string;
 			break;
 		}
 	}	
+	/* fjutjur (FJU-57): every break above must leave it, not only the last */
+	FromUserHost = empty_string;
 	reset_display_target();
 }
 
@@ -1025,8 +1038,13 @@ char		thing = 0;
 			strlcpy(tmp, DCC_CTCP_MESSAGE, sizeof tmp);
 	}
 
-	strmcat(tmp, text, n->blocksize-3);
-	strmcat(tmp, "\n", n->blocksize-2); 
+	/* fjutjur (FJU-57): plugins may leave blocksize 0 */
+	{
+		int bs = dcc_clamp_blocksize(n->blocksize);
+
+		strmcat(tmp, text, bs - 3);
+		strmcat(tmp, "\n", bs - 2);
+	}
 
 	len = strlen(tmp);
 	my_encrypt(tmp, len, n->encrypt);
@@ -1145,8 +1163,8 @@ static int parse_offer_params(const struct dcc_offer *offer,
 	unsigned long *p_addr, unsigned short *p_port, unsigned long *p_filesize)
 {
 	/* fjutjur (FJU-57): "-1" used to become a huge size via strtoul() */
-	if (!dcc_is_number(offer->address) || !dcc_is_number(offer->port) ||
-	    (offer->size && *offer->size && !dcc_is_number(offer->size)))
+	if (!dcc_is_number(offer->address, 0xffffffffUL) || !dcc_is_number(offer->port, 65535) ||
+	    (offer->size && *offer->size && !dcc_is_number(offer->size, 0xffffffffUL)))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because it is malformed", NULL, NULL));
 		return 0;
@@ -1858,6 +1876,13 @@ void BX_dcc_send_socketread(int snum)
 				return;
 			n->readwaiting = 0;
 		}
+		else
+		{
+			/* fjutjur (FJU-57): readable with nothing to read: the peer closed */
+			erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
+			close_socketread(snum);
+			return;
+		}
 	}
 	else if (n->eof)
 	{
@@ -1871,7 +1896,7 @@ void BX_dcc_send_socketread(int snum)
 			return;
 		}
 		/* fjutjur (FJU-57): drain into the fixed buffer, not a peer-sized alloca() */
-		if (numbytes < 0 || numbytes > (int)sizeof buffer)
+		if (numbytes < 1 || numbytes > (int)sizeof buffer)
 			numbytes = sizeof buffer;
 		numbytes = read(snum, buffer, numbytes);
 		switch(numbytes)
@@ -1996,7 +2021,8 @@ void start_dcc_send(int s)
 		}
 		else
 			memcpy(&n->transfer_orders,&received,sizeof(struct transfer_struct));
-		if (n->transfer_orders.packet_id != DCC_PACKETID)
+		/* fjutjur (FJU-57): the peer's offset must lie inside our file */
+		if (n->transfer_orders.packet_id != DCC_PACKETID || n->transfer_orders.byteoffset > n->filesize)
 		{
 			put_it("%s", convert_output_format("$G %RDCC%n reget packet is invalid!!", NULL, NULL));
 			memset(&n->transfer_orders, 0, sizeof(struct transfer_struct));
@@ -2331,7 +2357,7 @@ char *nick;
 #if defined(WINNT) || defined(__EMX__)
 			convert_unix(fullname);
 #endif
-			s = find_dcc(nick, filename, NULL, DCC_FILEREAD, 1, -1, -1);
+			s = find_dcc(nick, new->filename, NULL, DCC_FILEREAD, 1, -1, -1);	/* fjutjur (FJU-57): this offer, not any */
 			if ((new->file = open(fullname, O_WRONLY | O_TRUNC | O_CREAT | O_BINARY, 0644)) == -1 && s)
 			{
 				erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to open $0: $1-", "%s %s", fullname, errno?strerror(errno):"Unknown"));
@@ -3195,11 +3221,12 @@ extern void dcc_reject (char *from, char *type, char *args)
 	upper(type);
 	if (*type == 'T' && *(type+1))
 		tdcc = 1;
-	for (CType = 0; dcc_types[CType]->name != NULL; CType++)
-		if (!strcmp(type+tdcc, dcc_types[CType]->name))
+	/* fjutjur (FJU-57): an unknown type walked off the end of the table */
+	for (CType = 0; (size_t)CType < n_dcc_types; CType++)
+		if (dcc_types[CType] && dcc_types[CType]->name && !strcmp(type+tdcc, dcc_types[CType]->name))
 			break;
 
-	if (!dcc_types[CType]->name)
+	if ((size_t)CType >= n_dcc_types)
 		return;
 	if (tdcc)
 		CType |= DCC_TDCC;
@@ -3529,7 +3556,8 @@ int old_dp, old_dn, old_dc;
 
 	if (filename && !strcmp(filename, "file.ext"))
 		filename = NULL;
-	if (!(s = find_dcc(nick, filename, port, DCC_FILEOFFER, 1, -1, -1)))
+	/* fjutjur (FJU-57): not once the transfer is running (active 0) */
+	if (!(s = find_dcc(nick, filename, port, DCC_FILEOFFER, 1, 0, -1)))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n warning in dcc_getfile_resume_demanded", NULL));
 		return;
@@ -3542,7 +3570,7 @@ int old_dp, old_dn, old_dc;
 	old_dc = in_ctcp_flag;
 
 	/* fjutjur (FJU-57): only a plain number inside the file we offered */
-	if (!dcc_is_number(offset) || strtoul(offset, NULL, 10) > n->filesize)
+	if (!dcc_is_number(offset, n->filesize))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n Ignoring RESUME from $0 with a bad offset", "%s", nick));
 		return;
