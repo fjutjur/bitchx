@@ -948,7 +948,8 @@ char *mircansi(const char *line)
 	if (!*line)
 		return empty_string;
 
-	while (*sptr)
+	/* fjutjur (FJU-57, BX-18): one pass writes at most 13 bytes */
+	while (*sptr && dptr < newline1 + sizeof newline1 - 16)
 	{
 		if (*sptr == '\x03')
 		{
@@ -1011,7 +1012,7 @@ char *stripansicodes(const char *line)
 	char *nstr = newline1;
 	int gotansi = 0;
 
-	while (*tstr) 
+	while (*tstr && nstr < newline1 + sizeof newline1 - 1)	/* fjutjur (FJU-57, BX-18) */
 	{
 		/* Note that we use '\x9b' here, rather than 0x9b, because the 
 		 * former will have the correct value whether or not char is
@@ -4185,6 +4186,18 @@ static char time_str[61];
 #endif
 #define RECURSE_CPARSE
 
+/* fjutjur (FJU-57, BX-17): append one char to a NUL-terminated buffer of size sz */
+static void cof_addc(char *b, size_t sz, char c)
+{
+	size_t l = strlen(b);
+
+	if (l + 1 < sz)
+	{
+		b[l] = c;
+		b[l + 1] = 0;
+	}
+}
+
 char *convert_output_format_raw(const char *format, const char *str, va_list args)
 {
 #ifdef WANT_CHELP
@@ -4236,7 +4249,8 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 #ifdef RECURSE_CPARSE
 				char buff[(5 * BIG_BUFFER_SIZE)+1];
 				q = buff;
-				while (s && *s)
+				/* fjutjur (FJU-57, BX-17): bound the escaping and the append */
+				while (s && *s && q < buff + sizeof buff - 3)
 				{
 					if (*s == '%')
 						*q++ = '%';
@@ -4246,10 +4260,10 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 				}
 				*q = 0;
 				if (*buff)
-					strcat(buffer2, buff);
+					strlcat(buffer2, buff, sizeof buffer2);
 #else
 				if (s)
-					strcat(buffer2, s);
+					strlcat(buffer2, s, sizeof buffer2);
 #endif
 				break;
 			}
@@ -4264,11 +4278,11 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 				char c = (char )va_arg(args, int);
 #ifdef RECURSE_CPARSE
 				if (c == '%')
-					buffer2[strlen(buffer2)] = '%';
+					cof_addc(buffer2, sizeof buffer2, '%');
 				else if (c == '$')
-					buffer2[strlen(buffer2)] = '$';
+					cof_addc(buffer2, sizeof buffer2, '$');
 #endif
-				buffer2[strlen(buffer2)] = c;
+				cof_addc(buffer2, sizeof buffer2, c);
 				break;
 			}
 			case 'u':
@@ -4285,19 +4299,19 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 			}
 			case '%':
 			{
-				buffer2[strlen(buffer2)] = '%';
+				cof_addc(buffer2, sizeof buffer2, '%');
 				p++;
 				break;
 			}
 			default:
 				strlcat(buffer2, "%", 5 * BIG_BUFFER_SIZE);
-				buffer2[strlen(buffer2)] = *p;
+				cof_addc(buffer2, sizeof buffer2, *p);
 			}
 			p++;
 		}
 		else
 		{
-			buffer2[strlen(buffer2)] = *p;
+			cof_addc(buffer2, sizeof buffer2, *p);
 			p++;
 		}
 	}

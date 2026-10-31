@@ -222,7 +222,7 @@ int len;
 		va_start (args, format);
 		sprintf(putbuf, "%s \002%s\002: ", thing_ansi?thing_ansi:three_stars, version);
 		len = strlen(putbuf);
-		vsnprintf(&(putbuf[len]), LARGE_BIG_BUFFER_SIZE, format, args);
+		vsnprintf(&(putbuf[len]), LARGE_BIG_BUFFER_SIZE + 1 - len, format, args);	/* fjutjur (FJU-57, BX-19) */
 		va_end(args);
 		if (strip_ansi_in_echo) 
 		{

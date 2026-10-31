@@ -129,7 +129,7 @@ static void handle_oper_vision(const char *from, const char *line)
 		if (!(flags & IP_MISMATCH))
 			goto done;
 
-		serversay(from, "%s", convert_output_format("IP Mismatch %C$0-", "%s %s", arg[0]));
+		serversay(from, "%s", convert_output_format("IP Mismatch %C$0-", "%s", arg[0]));
 	}
 	else if (sscanf(line, "Hacked ops on opless channel: %500s", arg[0]) == 1)
 	{

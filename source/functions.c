@@ -1969,9 +1969,8 @@ BUILT_IN_FUNCTION(function_strftime, input)
 		return m_strdup(empty_string);
 
 
-	tm = localtime(&ltime);
-
-	if (!strftime(result, 128, input, tm))
+	/* fjutjur (FJU-57): localtime() is NULL for times it can't represent */
+	if (!(tm = localtime(&ltime)) || !strftime(result, 128, input, tm))
 		return m_strdup(empty_string);
 
 	return m_strdup(result);
