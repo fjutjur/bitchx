@@ -184,7 +184,7 @@ extern void BX_dcc_chat_socketread(int);
 extern void BX_dcc_send_socketread(int);
 
 	SocketList *BX_find_dcc(const char *, const char *, const char *, int, int, int, int);	
-	void	BX_erase_dcc_info(int, int, char *, ...);
+	void	BX_erase_dcc_info(int, int, char *, ...) _printf_(3);
 	DCC_int	*BX_dcc_create(char *, char *, char *, unsigned long, int, int, unsigned long, void (*func)(int));
 	int	close_dcc_number(int);
 	
