@@ -1193,6 +1193,13 @@ BUILT_IN_KEYBINDING(send_line)
 				{
 					chan = lookup_channel(channel, from_server, 0);
 					nick = lookup_nickcompletion(chan, tmp);
+					/*
+					 * fjutjur (FJU-57): never complete into a command; a
+					 * server can give a "nick" like "//eval ...", and the
+					 * completed line would have run as a command.
+					 */
+					if (nick && (!nick->nick || *nick->nick == *cmdchar || strpbrk(nick->nick, " \t\r\n;,")))
+						nick = NULL;
 					if (nick)
 					{
 						if (fget_string_var(FORMAT_NICK_COMP_FSET))
