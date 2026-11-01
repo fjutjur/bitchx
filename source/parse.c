@@ -242,7 +242,8 @@ int annoy_kicks(int list_type, char *to, char *from, char *ptr, NickList *nick)
 		{
 			char *host = NULL, *p;
 			malloc_strcpy(&host, FromUserHost);
-			p = strchr(host, '@'); *p++ = '\0';
+			if ((p = strchr(host, '@')))	/* fjutjur (FJU-57) */
+				*p++ = '\0';
 			send_to_server("MODE %s -o+b %s *!*%s", to, from, cluster(FromUserHost));
 			send_to_server("KICK %s %s :%s", to, from, "\002Zmodem rocks\002");
 			if (get_int_var(AUTO_UNBAN_VAR))
@@ -1155,7 +1156,7 @@ static	void p_channel(char *from, char **ArgList)
 					/* This may be obsolete, I don't know of any servers that allow this */
 					static const char lame_chars[] = 
 						"\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a";
-					if (strpbrk(FromUserHost, lame_chars))
+					if (strpbrk(FromUserHost, lame_chars) && HAS_USERHOST(FromUserHost))	/* fjutjur (FJU-57) */
 					{
 						char *host = strchr(FromUserHost, '@') + 1;
 						send_to_server("MODE %s +b *!*@%s\r\nKICK %s %s :\002Lame Ident detected\002", chan->channel, cluster(host), chan->channel, from);

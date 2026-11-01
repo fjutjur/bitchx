@@ -1001,7 +1001,8 @@ void who_user_killend(WhoEntry *w, char *unused, char **unused1)
 				if (!nick || !*nick)
 					break;
 				m_s3cat(&save_buffer, space, nick);
-				uh = strchr(nick, '!');
+				if (!(uh = strchr(nick, '!')))	/* fjutjur (FJU-57): cut off by the 1999-byte buffer */
+					continue;
 				*uh++ = 0;
 				num++;
 				count++;
@@ -1810,7 +1811,7 @@ int clones = 0;
 	{
 		char *q;
 
-		if (nptr->check_clone)
+		if (nptr->check_clone || !HAS_USERHOST(nptr->host))	/* fjutjur (FJU-57) */
 			continue;
 
 		q = strchr(nptr->host, '@'); q++;
@@ -1820,6 +1821,8 @@ int clones = 0;
 		{
 			char *p;
 
+			if (!HAS_USERHOST(nptr1->host))	/* fjutjur (FJU-57) */
+				continue;
 			p = strchr(nptr1->host, '@'); p++;
 
 			if (!strcmp(p, q))

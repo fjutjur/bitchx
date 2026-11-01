@@ -453,7 +453,7 @@ ChannelList *chan = NULL;
 	{
 		if (!Nick->userlist || (Nick->userlist && !(Nick->userlist->flags & ADD_FLOOD)))
 		{
-			if (!nick_isop(Nick) || get_cset_int_var(chan->csets, KICK_OPS_CSET))
+			if ((!nick_isop(Nick) || get_cset_int_var(chan->csets, KICK_OPS_CSET)) && HAS_USERHOST(Nick->host))
 			{
 				char *ban, *u, *h;
 				u = LOCAL_COPY(Nick->host);
