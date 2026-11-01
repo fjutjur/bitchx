@@ -5159,7 +5159,8 @@ BUILT_IN_FUNCTION(function_numdiff, word)
 int value1 = 0, value2 = 0;
 	GET_INT_ARG(value1, word);
 	GET_INT_ARG(value2, word);
-	RETURN_INT(value1-value2);
+	/* fjutjur (FJU-57): in long, so a server's ban time cannot overflow int */
+	RETURN_INT((long)value1 - value2);
 }
 
 BUILT_IN_FUNCTION(function_winvisible, word)
