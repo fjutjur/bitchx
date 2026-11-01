@@ -355,25 +355,63 @@ static SIGNAL_HANDLER(sig_refresh_screen)
  * ends the client at once, so a client that never gets back to the main
  * loop can still be stopped.
  */
-static volatile sig_atomic_t exit_signal = 0;
+static volatile sig_atomic_t exit_signal = 0;	/* 1: SIGHUP/SIGTERM, 2: 5x ^C */
+static volatile sig_atomic_t usr1_signal = 0;
 static int exit_pipe[2] = { -1, -1 };
+static pid_t exit_pid = 0;			/* the client; not forked helpers */
 
-static SIGNAL_HANDLER(irc_exit_old)
+/* wake io(); async-signal-safe */
+static void wake_main_loop(void)
 {
 	int saved_errno = errno;
 	ssize_t unused_result = 0;
 
-	if (exit_signal)
-		_exit(1);
-	exit_signal = 1;
 	if (exit_pipe[1] != -1)
 		unused_result = write(exit_pipe[1], "x", 1);
 	(void)unused_result;
 	errno = saved_errno;
 }
 
+static SIGNAL_HANDLER(irc_exit_old)
+{
+	/*
+	 * A child forked without exec (file_copy() and the like) inherits
+	 * this handler and the pipe: let the signal end it the default way.
+	 */
+	if (getpid() != exit_pid)
+	{
+		signal(unused, SIG_DFL);
+		kill(getpid(), unused);
+		return;
+	}
+	if (exit_signal)
+		_exit(1);
+	exit_signal = 1;
+	wake_main_loop();
+}
+
+/*
+ * Install an exit-type handler: SIGHUP, SIGTERM and SIGINT are blocked
+ * while any of them runs, so they cannot interleave, and there is no
+ * SA_RESTART, so a blocking call is interrupted and returns to io().
+ */
+static void exit_signal_handler(int sig, sigfunc *handler)
+{
+	struct sigaction sa;
+
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = handler;
+	sigemptyset(&sa.sa_mask);
+	sigaddset(&sa.sa_mask, SIGHUP);
+	sigaddset(&sa.sa_mask, SIGTERM);
+	sigaddset(&sa.sa_mask, SIGINT);
+	sa.sa_flags = 0;
+	sigaction(sig, &sa, NULL);
+}
+
 static void init_exit_pipe(void)
 {
+	exit_pid = getpid();
 	if (pipe(exit_pipe) == -1)
 	{
 		/* io() still sees the flag, just later */
@@ -382,8 +420,32 @@ static void init_exit_pipe(void)
 	}
 	fcntl(exit_pipe[0], F_SETFD, FD_CLOEXEC);
 	fcntl(exit_pipe[1], F_SETFD, FD_CLOEXEC);
+	fcntl(exit_pipe[0], F_SETFL, O_NONBLOCK);
 	fcntl(exit_pipe[1], F_SETFL, O_NONBLOCK);
 	new_open(exit_pipe[0]);
+}
+
+/* in io(): act on the signals noted above, outside any handler */
+static void handle_signal_flags(void)
+{
+	if (exit_pipe[0] != -1)
+	{
+		char junk[64];
+
+		while (read(exit_pipe[0], junk, sizeof junk) > 0)
+			;
+	}
+	if (usr1_signal)
+	{
+		usr1_signal = 0;
+		bitchsay("Got SIGUSR1, closing DCC connections and EXECed processes");
+		close_all_dcc();
+		clean_up_processes();
+	}
+	if (exit_signal == 2)
+		irc_exit(1, "User abort with 5 Ctrl-C's", NULL);
+	else if (exit_signal)
+		irc_exit(1, NULL, NULL);
 }
 
 volatile int dead_children_processes;
@@ -554,17 +616,28 @@ void irc_quit(char key, char * ptr)
 static SIGNAL_HANDLER(cntl_c)
 {
 
+	/* fjutjur (FJU-57): a forked helper ignores ^C, as it never exits the client */
+	if (getpid() != exit_pid)
+		return;
 	if (cntl_c_hit++ >= 4)
-		irc_exit(1, "User abort with 5 Ctrl-C's", NULL);
+	{
+		/* fjutjur (FJU-57): exit from io(), as for SIGHUP/SIGTERM */
+		if (exit_signal)
+			_exit(1);
+		exit_signal = 2;
+		wake_main_loop();
+	}
 	else if (cntl_c_hit > 1)
 		kill(getpid(), SIGALRM);
 }
 
+/* fjutjur (FJU-57): the work is done in io(), see handle_signal_flags() */
 static SIGNAL_HANDLER(sig_user1)
 {
-	bitchsay("Got SIGUSR1, closing DCC connections and EXECed processes");
-	close_all_dcc();
-	clean_up_processes();
+	if (getpid() != exit_pid)
+		return;
+	usr1_signal = 1;
+	wake_main_loop();
 }
 
 
@@ -578,7 +651,7 @@ void set_detach_on_hup(Window *dummy, char *unused, int value)
 	if(value)
 		my_signal(SIGHUP, sig_detach, 0);
 	else
-		my_signal(SIGHUP, irc_exit_old, 0);
+		exit_signal_handler(SIGHUP, irc_exit_old);
 }
 
 #ifndef RAND_MAX
@@ -1341,9 +1414,9 @@ void BX_io (const char *what)
 		} 
 	}
 
-	/* fjutjur (FJU-57): leave here, outside any signal handler */
-	if (exit_signal)
-		irc_exit(1, NULL, NULL);
+	/* fjutjur (FJU-57): signals noted by the handlers, handled here */
+	if (exit_signal || usr1_signal)
+		handle_signal_flags();
 
 	get_time(&my_now);
 	now = my_now.tv_sec;
@@ -1566,11 +1639,11 @@ int main(int argc, char *argv[], char *envp[])
 #ifdef WANT_DETACH
 	set_detach_on_hup(NULL, NULL, DEFAULT_DETACH_ON_HUP);
 #else
-	my_signal(SIGHUP, irc_exit_old, 0);
+	exit_signal_handler(SIGHUP, irc_exit_old);
 #endif
-	my_signal(SIGTERM, irc_exit_old, 0);
+	exit_signal_handler(SIGTERM, irc_exit_old);
 	my_signal(SIGPIPE, SIG_IGN, 0);
-	my_signal(SIGINT, cntl_c, 0);
+	exit_signal_handler(SIGINT, cntl_c);
 	my_signal(SIGCHLD, child_reap, 0);
 	my_signal(SIGALRM, nothing, 0);
 	my_signal(SIGUSR1, sig_user1, 0);
