@@ -399,7 +399,23 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
  	 * the amount of data.
 	 */
 	if (cnt > 0 && str[cnt - 1] == '\n')
+	{
+		/*
+		 * fjutjur (FJU-57): callers treat str as a C string of the
+		 * returned length ending in '\n' (and strip it with
+		 * strlen() - 1).  A NUL inside the line broke that: "\0\n"
+		 * returned 1 with strlen() 0.  Cut the line at the NUL.
+		 */
+		size_t len = strlen(str);
+
+		if (len < (size_t)(cnt - 1))
+		{
+			str[len] = '\n';
+			str[len + 1] = 0;
+			return len;
+		}
 		return cnt - 1;
+	}
 	else
 		return 0;
 }
