@@ -331,7 +331,7 @@ Screen *closescreen;
 		sendevent(EVDELETE, closescreen->current_window->refnum);
 	return TRUE;
 #else
-	irc_exit(1, NULL, "%s rocks your world!", VERSION);
+	irc_exit(1, NULL, "%s rocks your world!", irc_version);
 	return FALSE;
 #endif
 }

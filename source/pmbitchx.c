@@ -1268,7 +1268,7 @@ MRESULT EXPENTRY GenericWndProc(HWND hwnd, ULONG msg, MPARAM mp1, MPARAM mp2)
 #ifdef WINDOW_CREATE
 		kill_screen(this_screen);
 #else
-		irc_exit(1, NULL, "%s rocks your world!", VERSION);
+		irc_exit(1, NULL, "%s rocks your world!", irc_version);
 #endif
 		break;
 	case WM_PAINT:
@@ -1660,7 +1660,7 @@ MRESULT EXPENTRY MDIWndProc( HWND hwnd, ULONG msg, MPARAM mp1, MPARAM mp2 )
 		}
 		break;
 	case WM_CLOSE:
-		irc_exit(1, NULL, "%s exiting", VERSION);
+		irc_exit(1, NULL, "%s exiting", irc_version);
 		break;
 	default:
 		return WinDefWindowProc( hwnd, msg, mp1, mp2 );

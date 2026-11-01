@@ -21,9 +21,15 @@ fi
 top=`git rev-parse --show-toplevel 2>/dev/null` || exit
 test "$top" = "`pwd -P`" || exit
 
-if desc=`git describe --match 'FJUTJUR-*' 2>/dev/null`; then
+# The result goes into Makefiles and C strings unquoted: accept only
+# FJUTJUR-x.y.z, optionally followed by -N-gHEX.  Anything else (a tag
+# named FJUTJUR-`cmd`, say) is ignored and upstream's form is used.
+release_re='^FJUTJUR-[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*'
+if desc=`git describe --match 'FJUTJUR-[0-9]*' 2>/dev/null` &&
+   echo "$desc" | grep -Eq "$release_re(-[0-9]+-g[0-9a-f]+)?\$"; then
 	if test "$3" = release; then
-		desc=`git describe --abbrev=0 --match 'FJUTJUR-*' 2>/dev/null` || exit
+		desc=`git describe --abbrev=0 --match 'FJUTJUR-[0-9]*' 2>/dev/null` || exit
+		echo "$desc" | grep -Eq "$release_re\$" || exit
 	fi
 	echo "-$desc"
 	exit
