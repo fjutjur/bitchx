@@ -329,12 +329,10 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 	}
 }
 
-/* fjutjur (FJU-57): counts timed_server() restarts; 0 again once a server connects */
-static int timed_server_retry = 0;
-
 int timed_server (void *args, char *sub)
 {
 char *p = (char *)args;
+static int retry = 0;
 int serv = -1;
 	if (!p || !*p)
 		return 0;
@@ -351,7 +349,7 @@ int serv = -1;
 	}
 	if (!is_server_open(serv) && number_of_servers)
 	{
-		bitchsay("Servers exhausted. Restarting. [%d]", ++timed_server_retry);
+		bitchsay("Servers exhausted. Restarting. [%d]", ++retry);
 		get_connected(serv, from_server);
 	}
 	set_server_in_timed(serv, 0);
@@ -651,7 +649,6 @@ static int finalize_server_connect(int refnum, int c_server)
 
 	/* fjutjur (FJU-57): connected (TLS checked, or plaintext): retry as usual again */
 	server_list[refnum].tls_refused = 0;
-	timed_server_retry = 0;
 
 	if (!server_list[refnum].d_nickname)
 		malloc_strcpy(&(server_list[refnum].d_nickname), nickname);
@@ -3531,10 +3528,22 @@ void clear_tls_refusals(void)
 		server_list[i].tls_refused = 0;
 }
 
-/* fjutjur (FJU-57): 1 or 2 while s is refused and waits for the user's /server */
+/*
+ * fjutjur (FJU-57): nonzero while s is refused and waits for the user's
+ * /server.  For s == -1 (no current server, as after a KILL followed by a
+ * refused reconnect): nonzero while any server is refused.
+ */
 int get_server_tls_refused(int s)
 {
-	return (s > -1 && s < number_of_servers) ? server_list[s].tls_refused : 0;
+	int i;
+
+	if (s > -1 && s < number_of_servers)
+		return server_list[s].tls_refused;
+	if (s == -1)
+		for (i = 0; i < number_of_servers; i++)
+			if (server_list[i].tls_refused)
+				return 1;
+	return 0;
 }
 
 void set_server_reconnect(int s, int val)
