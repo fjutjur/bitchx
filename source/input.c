@@ -1213,7 +1213,7 @@ BUILT_IN_KEYBINDING(send_line)
 					 * escape stripping: if it now starts like a command,
 					 * send what the user typed instead.
 					 */
-					if (*tmp == '^' || strchr(cmdchar, *tmp))
+					if ((*tmp == '^' && tmp[1] && strchr(cmdchar, tmp[1])) || (*tmp && strchr(cmdchar, *tmp)))
 						malloc_strcpy(&tmp, line);
 				} else
 					malloc_strcpy(&tmp, line);
