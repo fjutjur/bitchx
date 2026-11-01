@@ -315,6 +315,8 @@ char *opcode;
 #endif
 	from = next_arg(par, &par);
 	to = next_arg(par, &par);
+	if (!from || !to)	/* fjutjur (FJU-57) */
+		return 0;
 	if (!(s = find_dcc(from, "chat", NULL, DCC_BOTMODE, 0, 1, -1)) || s->is_read != idx)
 		return 0;
 #ifdef WANT_TCL
@@ -420,7 +422,9 @@ int tand_who (int idx, char *args)
 {
 char *from, *to, *p;
 char buffer[IRCD_BUFFER_SIZE+1];
-	from = LOCAL_COPY(next_arg(args, &args));
+	if (!(from = next_arg(args, &args)))	/* fjutjur (FJU-57) */
+		return 0;
+	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
@@ -446,7 +450,9 @@ int tand_command (int idx, char *args)
 {
 char *from, *to, *p;
 char buffer[IRCD_BUFFER_SIZE+1];
-	from = LOCAL_COPY(next_arg(args, &args));
+	if (!(from = next_arg(args, &args)))	/* fjutjur (FJU-57) */
+		return 0;
+	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
@@ -467,7 +473,9 @@ int tand_whom (int idx, char *args)
 {
 char *bot, *nick, *from, *p;
 char buffer[IRCD_BUFFER_SIZE+1];
-	from = LOCAL_COPY(next_arg(args, &args));
+	if (!(from = next_arg(args, &args)))	/* fjutjur (FJU-57) */
+		return 0;
+	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
@@ -595,8 +603,10 @@ int send_whom(int idx, char *arg)
 int tand_priv (int idx, char *args)
 {
 char *to, *p, *i_dx;
+int fd;
 	next_arg(args, &args);
-	to = next_arg(args, &args);
+	if (!(to = next_arg(args, &args)))	/* fjutjur (FJU-57) */
+		return 0;
 	p = strchr(to, '@');
 	if (p && !my_stricmp(p+1, get_server_nickname(from_server)))
 	{
@@ -605,7 +615,16 @@ char *to, *p, *i_dx;
 		if (t)
 			*t = 0;
 		/* this ones for me */
-		dcc_printf(atoi(i_dx), "%s\n", args);		
+		/*
+		 * fjutjur (FJU-57, BX-10): the linked bot names the descriptor;
+		 * only write to one of our active DCC CHATs, never to any fd
+		 * (the server socket, a log file ...).
+		 */
+		fd = atoi(i_dx);
+		/* -1 means "show it here" (dcc_printf prints it locally) */
+		if (fd == -1 || (fd >= 0 && check_dcc_socket(fd) &&
+		    (get_socketflags(fd) & (DCC_TYPES|DCC_ACTIVE|DCC_BOTCHAT)) == (DCC_CHAT|DCC_ACTIVE|DCC_BOTCHAT)))
+			dcc_printf(fd, "%s\n", args);
 	} 
 	else
 	{
@@ -623,11 +642,19 @@ SocketList *s;
 	from = next_arg(args, &args);
 	nick = next_arg(args, &args);
 	reason = args;
-	if ((s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1)))
+	/* fjutjur (FJU-57): find_dcc(NULL, ...) matches anyone's chat */
+	if (!from || !nick)
+		return 0;
+	if ((s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1)) && (s->flags & DCC_BOTCHAT))	/* fjutjur (FJU-57): partyline only */
 	{
 		chanout_but(s->is_read, "%s has booted %s out of the TwilightZone for (%s)\n", from, s->server, reason);
 		dcc_printf(s->is_read, "You have been booted by %s for %s\n", from, reason);
-		erase_dcc_info(s->is_read, 0, NULL);
+		{
+			int fd = s->is_read;
+
+			erase_dcc_info(fd, 0, NULL);
+			close_socketread(fd);	/* fjutjur (FJU-57): erase alone left it polled with no info */
+		}
 	}
 	else
 		tandout_but(idx, "boot %s %s %s\n", from, nick, args);	
@@ -640,6 +667,8 @@ char *to, *from;
 SocketList *s;
 	to = next_arg(par, &par);
 	from = next_arg(par, &par);
+	if (!to || !from)	/* fjutjur (FJU-57): find_dcc(NULL, ...) matches anyone's chat */
+		return 0;
 	s = find_dcc(to, "chat", NULL, DCC_CHAT, 0, 1, -1);
 	if (s && s->flags & DCC_BOTCHAT)
 		dcc_printf(s->is_read, "[%s] %s\n", from, par?par:empty_string);
@@ -683,9 +712,13 @@ int cmd_boot(int idx, char *par)
 	char *reason;
 	SocketList *s, *s1 = NULL;
 
+	if (!nick)	/* fjutjur (FJU-57): find_dcc(NULL, ...) matches anyone's chat */
+		return 0;
 	s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1);
+	if (s && !(s->flags & DCC_BOTCHAT))	/* fjutjur (FJU-57): partyline only */
+		s = NULL;
 	if ((check_dcc_socket(idx)))
-		s1 = get_socketinfo(idx);
+		s1 = get_socket(idx);	/* fjutjur (FJU-57): the socket, not its DCC_int */
 
 	if (my_stricmp(nick, get_server_nickname(from_server)))
 	{
@@ -699,7 +732,12 @@ int cmd_boot(int idx, char *par)
 		{
 			dcc_printf(s->is_read, "You have been booted by %s for (%s)\n", s1? s1->server:get_server_nickname(from_server), reason);
 			chanout_but(s->is_read, "%s booting %s out of the TwilightZone (%s)\n", s1? s1->server:get_server_nickname(from_server), s->server, reason);
-			erase_dcc_info(s->is_read, 0, NULL);
+			{
+				int fd = s->is_read;
+
+				erase_dcc_info(fd, 0, NULL);
+				close_socketread(fd);	/* fjutjur (FJU-57) */
+			}
 		}
 	} else
 		dcc_printf(idx, "Can't boot a bot\n");
@@ -986,13 +1024,16 @@ int tand_ircii(int idx, char *par)
 char *from, *to, *p = NULL;
 char buffer[IRCD_BUFFER_SIZE+1];
 
-	from = LOCAL_COPY(next_arg(par, &par));
+	if (!(from = next_arg(par, &par)))	/* fjutjur (FJU-57) */
+		return 0;
+	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
 		from = buffer;
 	}
-	to = next_arg(par, &par);
+	if (!(to = next_arg(par, &par)))	/* fjutjur (FJU-57) */
+		return 0;
 	if (!my_stricmp(to, get_server_nickname(from_server)))
 		send_who_to(idx, from, atoi(par));
 	else
