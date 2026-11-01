@@ -173,9 +173,11 @@ typedef	struct
 	char *sent_body;
 /* fjutjur (FJU-57): the last TLS attempt was refused (certificate or pin) */
 	int tls_refused;
+	unsigned long tls_refusal_seq;	/* which refusal that was, see tls_user_command() */
 }	Server;
 
-void	clear_tls_refusals(void);
+void	tls_user_command(int);
+int	get_server_tls_refused(int);
 /* fjutjur (FJU-57): see find_in_server_list() */
 extern	int	server_match_exact;
 

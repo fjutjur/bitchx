@@ -329,6 +329,27 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 	}
 }
 
+/* fjutjur (FJU-57): see tls_user_command() and get_server_tls_refused() */
+extern int io_depth;
+static int tls_user_asked = 0;
+static int tls_user_depth = 0;
+static unsigned long tls_refusal_count = 0;
+static unsigned long tls_user_seq = 0;
+static int tls_last_attempt_refused = 0;
+
+/*
+ * fjutjur (FJU-57): may this connect to refused server s go ahead because
+ * the user asked for it?  Only inside the user's command itself (not in a
+ * nested io() that a hook or /pause starts during it, where automatic
+ * reconnects run), and only for a refusal from before the command began
+ * (a refusal during the command stays).
+ */
+static int tls_user_may_retry(int s)
+{
+	return tls_user_asked && io_depth == tls_user_depth
+		&& server_list[s].tls_refusal_seq <= tls_user_seq;
+}
+
 int timed_server (void *args, char *sub)
 {
 char *p = (char *)args;
@@ -338,6 +359,15 @@ int serv = -1;
 		return 0;
 	serv = atol(p);
 	new_free(&p);
+	/*
+	 * fjutjur (FJU-57): get_connected() leaves a refused TLS server alone
+	 * (set_server_reconnect()), so nothing would restart: don't say so.
+	 */
+	if (get_server_tls_refused(serv))
+	{
+		set_server_in_timed(serv, 0);
+		return 0;
+	}
 	if (!is_server_open(serv) && number_of_servers)
 	{
 		bitchsay("Servers exhausted. Restarting. [%d]", ++retry);
@@ -625,6 +655,8 @@ static int finalize_server_connect(int refnum, int c_server)
 		{
 			/* fjutjur (FJU-57): no automatic retry, see set_server_reconnect() */
 			server_list[refnum].tls_refused = 1;
+			server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
+			tls_last_attempt_refused = 1;
 			close_server(refnum, NULL);
 			return -2;
 		}
@@ -1582,16 +1614,23 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	}
 
 	/*
-	 * fjutjur (FJU-57): every way of connecting ends up here; only the
-	 * user's /server, /reconnect and /window server clear the mark first.
+	 * fjutjur (FJU-57): every way of connecting ends up here.  A refused
+	 * server is connected again only from the user's own /server,
+	 * /reconnect or /window server, and only the server it connects to.
 	 */
 	if (refnum < number_of_servers && server_list[refnum].tls_refused && server_list[refnum].read == -1)
 	{
-		if (server_list[refnum].tls_refused == 1)
-			say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[refnum].name);
-		server_list[refnum].tls_refused = 2;
-		return -1;
+		if (!tls_user_may_retry(refnum))
+		{
+			if (server_list[refnum].tls_refused == 1)
+				say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[refnum].name);
+			server_list[refnum].tls_refused = 2;
+			return -1;
+		}
+		server_list[refnum].tls_refused = 0;
 	}
+	if (server_list[refnum].read == -1)
+		tls_last_attempt_refused = 0;	/* a new attempt; see get_server_tls_refused() */
 
 	sname = server_list[refnum].name;
 	sport = server_list[refnum].port;
@@ -1853,8 +1892,9 @@ void BX_display_server_list (void)
  */
 BUILT_IN_COMMAND(servercmd_user)
 {
-	clear_tls_refusals();
+	tls_user_command(1);
 	servercmd(command, args, subargs, helparg);
+	tls_user_command(0);
 }
 
 BUILT_IN_COMMAND(servercmd)
@@ -3510,13 +3550,38 @@ void set_server_reconnecting(int s, int val)
 		server_list[s].reconnecting = val;
 }
 
-/* fjutjur (FJU-57): the user asked to (re)connect: refused servers may be tried again */
-void clear_tls_refusals(void)
+/*
+ * fjutjur (FJU-57): between tls_user_command(1) and tls_user_command(0)
+ * (the user's /server, /reconnect, /window server) the server the command
+ * connects to may be tried again although it was refused.  The others
+ * stay refused.
+ */
+void tls_user_command(int begin)
 {
-	int i;
+	if (begin)
+	{
+		if (!tls_user_asked++)
+		{
+			tls_user_depth = io_depth;
+			tls_user_seq = tls_refusal_count;
+		}
+	}
+	else if (tls_user_asked > 0)
+		tls_user_asked--;
+}
 
-	for (i = 0; i < number_of_servers; i++)
-		server_list[i].tls_refused = 0;
+/*
+ * fjutjur (FJU-57): nonzero while s is refused and waits for the user's
+ * /server.  For s == -1 (no current server, as after a KILL followed by a
+ * refused reconnect): nonzero if the last connection attempt was refused.
+ */
+int get_server_tls_refused(int s)
+{
+	if (s > -1 && s < number_of_servers)
+		return server_list[s].tls_refused;
+	if (s == -1)
+		return tls_last_attempt_refused;
+	return 0;
 }
 
 void set_server_reconnect(int s, int val)
@@ -3528,10 +3593,15 @@ void set_server_reconnect(int s, int val)
 	 */
 	if (val > 0 && s > -1 && s < number_of_servers && server_list[s].tls_refused)
 	{
-		if (server_list[s].tls_refused == 1)	/* say it once per refusal */
-			say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[s].name);
-		server_list[s].tls_refused = 2;
-		val = 0;
+		if (tls_user_may_retry(s))
+			server_list[s].tls_refused = 0;	/* the user asked for this one */
+		else
+		{
+			if (server_list[s].tls_refused == 1)	/* say it once per refusal */
+				say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[s].name);
+			server_list[s].tls_refused = 2;
+			val = 0;
+		}
 	}
 	if (s > -1 && s < number_of_servers)
 	{

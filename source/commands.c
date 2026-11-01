@@ -1064,13 +1064,14 @@ BUILT_IN_COMMAND(reconnect_cmd)
 		put_it("%s", convert_output_format("$G Reconnecting to server %K[%W$1%K]", "%s %d", update_clock(GET_TIME), from_server));
 
 	snprintf(scommnd, 5, "+%i", from_server);
-	clear_tls_refusals();	/* fjutjur (FJU-57): the user asked */
+	tls_user_command(1);	/* fjutjur (FJU-57): the user asked */
 
 	/* close server will take care of the .reconnect variable */
 	set_server_reconnecting(from_server, 1);
 	close_server(from_server,(args && *args) ? args : "Reconnecting");
 	window_check_servers(from_server);
 	servercmd(NULL, scommnd, empty_string, NULL);
+	tls_user_command(0);
 
 }
 

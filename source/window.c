@@ -3875,7 +3875,7 @@ BUILT_IN_WINDOW(window_server)
 			/* fjutjur (FJU-57): -SSL takes the exact name, see server.c */
 			server_match_exact = withSSL;
 #endif
-			int i = find_server_refnum(arg, NULL);
+			int i = find_server_refnum(arg, NULL), conn;
 #ifdef HAVE_LIBSSL
 			server_match_exact = 0;
 #endif
@@ -3889,12 +3889,14 @@ BUILT_IN_WINDOW(window_server)
 					set_server_ssl(i, 0);
 			}
 #endif
-			clear_tls_refusals();	/* fjutjur (FJU-57): the user asked */
 			close_unattached_servers();
 			set_server_old_server(i, -2);
 			set_server_try_once(i, 1);
 			set_server_change_refnum(i, window->refnum);
-			if (!connect_to_server_by_refnum(i, -1))
+			tls_user_command(1);	/* fjutjur (FJU-57): the user asked */
+			conn = connect_to_server_by_refnum(i, -1);
+			tls_user_command(0);
+			if (!conn)
 			{
 #ifndef NON_BLOCKING_CONNECTS
 				set_window_server(window->refnum, from_server, 0);
