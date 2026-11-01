@@ -1306,7 +1306,11 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
  */
 extern void set_screens (fd_set *, fd_set *);
 
-/* fjutjur (FJU-57): how deep io() is nested now; see tls_user_command() */
+/*
+ * fjutjur (FJU-57): how deep io() is nested now; see tls_user_command().
+ * Counted on its own: upstream's 'level' is not undone on the nesting
+ * warning's early return.
+ */
 int io_depth = 0;
 
 void BX_io (const char *what)
@@ -1323,7 +1327,7 @@ void BX_io (const char *what)
 	static int last_warn = 0;
 
 	level++;
-	io_depth = level;
+	io_depth++;
 
 	if (x_debug & DEBUG_WAITS)
 	{
@@ -1341,6 +1345,7 @@ void BX_io (const char *what)
 		yell("io's nesting level is [%d],  [%s]<-[%s]<-[%s]<-[%s]<-[%s]<-[%s]", level, what, caller[level-1], caller[level-2], caller[level-3], caller[level-4], caller[level-5]);
 		if ((level % 30) == 0)
 			ircpanic("Ahoy there matey!  Abandon ship!");
+		io_depth--;
 		return;
 	}
 	else if (level  && (last_warn -level == 5))
@@ -1505,7 +1510,7 @@ void BX_io (const char *what)
 	alloca(0);
 	caller[level] = NULL;
 	level--;
-	io_depth = level;
+	io_depth--;
 	return;
 }
 
