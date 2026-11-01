@@ -621,8 +621,9 @@ int fd;
 		 * (the server socket, a log file ...).
 		 */
 		fd = atoi(i_dx);
-		if (fd >= 0 && check_dcc_socket(fd) &&
-		    (get_socketflags(fd) & (DCC_TYPES|DCC_ACTIVE)) == (DCC_CHAT|DCC_ACTIVE))
+		/* -1 means "show it here" (dcc_printf prints it locally) */
+		if (fd == -1 || (fd >= 0 && check_dcc_socket(fd) &&
+		    (get_socketflags(fd) & (DCC_TYPES|DCC_ACTIVE|DCC_BOTCHAT)) == (DCC_CHAT|DCC_ACTIVE|DCC_BOTCHAT)))
 			dcc_printf(fd, "%s\n", args);
 	} 
 	else
@@ -641,6 +642,9 @@ SocketList *s;
 	from = next_arg(args, &args);
 	nick = next_arg(args, &args);
 	reason = args;
+	/* fjutjur (FJU-57): find_dcc(NULL, ...) matches anyone's chat */
+	if (!from || !nick)
+		return 0;
 	if ((s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1)))
 	{
 		chanout_but(s->is_read, "%s has booted %s out of the TwilightZone for (%s)\n", from, s->server, reason);
@@ -658,6 +662,8 @@ char *to, *from;
 SocketList *s;
 	to = next_arg(par, &par);
 	from = next_arg(par, &par);
+	if (!to || !from)	/* fjutjur (FJU-57): find_dcc(NULL, ...) matches anyone's chat */
+		return 0;
 	s = find_dcc(to, "chat", NULL, DCC_CHAT, 0, 1, -1);
 	if (s && s->flags & DCC_BOTCHAT)
 		dcc_printf(s->is_read, "[%s] %s\n", from, par?par:empty_string);
@@ -701,6 +707,8 @@ int cmd_boot(int idx, char *par)
 	char *reason;
 	SocketList *s, *s1 = NULL;
 
+	if (!nick)	/* fjutjur (FJU-57): find_dcc(NULL, ...) matches anyone's chat */
+		return 0;
 	s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1);
 	if ((check_dcc_socket(idx)))
 		s1 = get_socketinfo(idx);
@@ -1012,7 +1020,8 @@ char buffer[IRCD_BUFFER_SIZE+1];
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
 		from = buffer;
 	}
-	to = next_arg(par, &par);
+	if (!(to = next_arg(par, &par)))	/* fjutjur (FJU-57) */
+		return 0;
 	if (!my_stricmp(to, get_server_nickname(from_server)))
 		send_who_to(idx, from, atoi(par));
 	else
