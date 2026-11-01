@@ -46,6 +46,9 @@ Differences you may notice
    either, since nothing is restarted.  /server, /reconnect and /window
    server try again only the server they connect to; other refused
    servers stay refused.
+ - New command /TLS: PIN, PINS and UNPIN manage certificate pins from
+   inside BitchX (see tls.txt).  Because of it, /TL no longer abbreviates
+   /TLOCK; type /TLO.
 
 
 Keep INPUT_ALIASES off

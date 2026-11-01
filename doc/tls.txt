@@ -75,11 +75,10 @@ whenever the server renews its certificate.
 Adding a pin safely
 -------------------
 
-When BitchX refuses a server, it prints the certificate's fingerprint and
-the exact line to add.  Do not add it just because BitchX printed it: if
-someone is intercepting this connection, that is their certificate.
-Confirm the fingerprint from a second, independent source first, for
-example:
+When BitchX refuses a server, it prints the certificate's fingerprint.
+Do not pin it just because BitchX printed it: if someone is intercepting
+this connection, that is their certificate.  Confirm the fingerprint from
+a second, independent source first, for example:
 
  - the fingerprint published by the server's operators (network website
    over HTTPS, server MOTD seen over a connection you already trust);
@@ -89,7 +88,41 @@ example:
          -servername irc.example.net </dev/null 2>/dev/null |
        openssl x509 -noout -fingerprint -sha256
 
-If both sources agree, add the line.
+If both sources agree, pin it from BitchX:
+
+    /TLS PIN irc.example.net:6697 3F:E7:64:...:14:E7
+
+or add the line "irc.example.net 6697 3F:E7:64:...:14:E7" to the pins
+file yourself.  Then connect again with /server -SSL irc.example.net:6697.
+
+
+Pins from inside BitchX
+-----------------------
+
+    /TLS PIN host[:port] fingerprint     pin a refused server's certificate
+    /TLS PINS                            list the pins file
+    /TLS UNPIN host[:port] [fingerprint] remove pins
+
+/TLS PIN adds a pin only for the certificate that BitchX refused last
+for exactly that server name and port in this session, and only when
+the fingerprint you type is the one that server sent.  Once a connection
+to that server and port is accepted, there is nothing left to pin.  There is no way to
+trust "the last certificate" without typing (or pasting) its fingerprint;
+checking it elsewhere first is the point.  The port may be left out when
+the server was refused on one port only.  The fingerprint may have
+colons or not, and may be pasted as openssl prints it
+("sha256 Fingerprint=3F:E7:...").  An IPv6 address with a port is
+written [2001:db8::1]:6697, or 2001:db8::1,6697 as /server takes it.
+
+/TLS UNPIN removes the pins for a server: with a port only those for that
+port, with a fingerprint only that one.
+
+The pins file is changed only when all of it can be read: if a line is
+not a valid entry (or is too long, or holds a NUL byte), /TLS PIN and
+/TLS UNPIN say which line and change nothing; fix it by hand.  The new
+file replaces the old one in one step and is readable only by you
+(mode 0600).  A pins file that is a symbolic link is not changed; edit
+it by hand.
 
 
 When a pinned server changes its certificate
@@ -99,7 +132,8 @@ BitchX refuses the connection and shows the new fingerprint.  This is
 expected when the server has renewed or replaced its certificate, and it
 is exactly what you would also see if someone were intercepting the
 connection.  Confirm the new fingerprint as above before you replace the
-old line.
+old pin: /TLS PIN adds the new one, and /TLS UNPIN host:port <old
+fingerprint> removes the old one.
 
 
 When the handshake does not finish
