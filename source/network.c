@@ -573,9 +573,13 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 				return close(fd), -2;
 		}
 #else
-		if (isdigit((unsigned char)hostn[strlen(hostn)-1]))
-			inet_aton(hostn, (struct in_addr *)&server.sf_addr);
-		else
+		/*
+		 * fjutjur (FJU-57): a name merely ending in a digit ("irc1") is
+		 * not an address; inet_aton() failed and left 0.0.0.0, which
+		 * connects to this host.  Resolve anything inet_aton() rejects.
+		 */
+		if (!*hostn || !isdigit((unsigned char)hostn[strlen(hostn)-1]) ||
+		    !inet_aton(hostn, (struct in_addr *)&server.sf_addr))
 		{
 			if (!(hp = gethostbyname(hostn)))
 	  			return close(fd), -6;
