@@ -1004,6 +1004,17 @@ static	void p_channel(char *from, char **ArgList)
 			else if (*c == 'v') vo = 1;
 		}
 	}
+	/*
+	 * fjutjur (FJU-57): a channel name has no space, comma, CR or LF.
+	 * The server could make us "join" "#c,//exec x;#"; it became the
+	 * current channel, and the next line typed there was split at the
+	 * comma and the second part run as a command.
+	 */
+	if (!*channel || strpbrk(channel, " ,\r\n"))
+	{
+		fake();
+		return;
+	}
 	if (op)
 		strcat(extra, " (+o)");
 	if (vo)

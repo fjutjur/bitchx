@@ -1121,10 +1121,11 @@ static	char	*alias_currdir  	(void)
 static	char	*alias_channel 		(void) 
 { 
 	char	*tmp; 
-	char	buffer[BIG_BUFFER_SIZE+1];
+	char	*buffer;
 	if ((tmp = get_current_channel_by_refnum(0)))
 	{
-		strlcpy(buffer, tmp, BIG_BUFFER_SIZE);
+		/* fjutjur (FJU-57): double_quote() can double the length; a 2049-byte buffer overflowed */
+		buffer = alloca(strlen(tmp) * 2 + 1);
 		tmp = double_quote(tmp, "{}()\"", buffer);
 #ifdef WANT_HEBREW
 		if (get_int_var(HEBREW_TOGGLE_VAR))

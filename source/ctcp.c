@@ -1181,6 +1181,12 @@ extern 	char *do_ctcp (char *from, char *to, char *str)
 	int	i;
 	char	*ptr = NULL;
 	int	allow_ctcp_reply = 1;
+	/*
+	 * fjutjur (FJU-57): str points into the caller's line buffer, often
+	 * well into it; expansions (UTC) grow the text, and writing back
+	 * BIG_BUFFER_SIZE bytes overran that buffer.  Keep what fits.
+	 */
+	size_t	str_room = strlen(str) + 1;
 
 #ifdef WANT_DLL
 	CtcpEntryDll  *dll = NULL;
@@ -1392,7 +1398,7 @@ extern 	char *do_ctcp (char *from, char *to, char *str)
 	reset_display_target();
 
 	in_ctcp_flag--;
-	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);
+	strlcpy(str, local_ctcp_buffer, str_room);
 	return str;
 }
 
@@ -1412,6 +1418,7 @@ extern 	char *do_notice_ctcp (char *from, char *to, char *str)
 	int	i;
 	char	*ptr;
 	int	allow_ctcp_reply = 1;
+	size_t	str_room = strlen(str) + 1;	/* fjutjur (FJU-57): see do_ctcp() */
 
 #ifdef WANT_DLL
 	CtcpEntryDll  *dll = NULL;
@@ -1518,7 +1525,7 @@ extern 	char *do_notice_ctcp (char *from, char *to, char *str)
 	/* Reset the window level/logging */
 	reset_display_target();
 
-	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);
+	strlcpy(str, local_ctcp_buffer, str_room);
 	return str;
 }
 
