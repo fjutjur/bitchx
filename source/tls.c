@@ -198,8 +198,11 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <fcntl.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <openssl/x509v3.h>
 
 #if OPENSSL_VERSION_NUMBER < 0x10100000L
@@ -223,17 +226,42 @@ static char *pins_path(void)
 }
 
 /*
- * Give a blocking socket a receive and send timeout (0 removes it), so a
- * TLS handshake with a silent peer ends instead of hanging the client.
+ * SSL_connect() on a socket that is otherwise blocking, but with a total
+ * deadline: the socket is non-blocking during the handshake and we wait
+ * in select() for at most what is left of 'seconds' (30 if 0).  A peer
+ * that stalls or drips bytes, or a signal (^C), ends the handshake.
+ * Returns SSL_connect()'s last result; anything but 1 is a failure.
  */
-void tls_set_timeout(int fd, int seconds)
+int tls_connect_deadline(SSL *ssl, int fd, int seconds)
 {
-	struct timeval tv;
+	time_t end = time(NULL) + (seconds > 0 ? seconds : 30);
+	int flags = fcntl(fd, F_GETFL), r;
 
-	tv.tv_sec = seconds > 0 ? seconds : 0;
-	tv.tv_usec = 0;
-	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+	fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+	for (;;)
+	{
+		fd_set fds;
+		struct timeval tv;
+		time_t left;
+		int e;
+
+		if ((r = SSL_connect(ssl)) == 1)
+			break;
+		e = SSL_get_error(ssl, r);
+		if (e != SSL_ERROR_WANT_READ && e != SSL_ERROR_WANT_WRITE)
+			break;
+		if ((left = end - time(NULL)) <= 0)
+			break;
+		FD_ZERO(&fds);
+		FD_SET(fd, &fds);
+		tv.tv_sec = left;
+		tv.tv_usec = 0;
+		if (select(fd + 1, e == SSL_ERROR_WANT_READ ? &fds : NULL,
+				   e == SSL_ERROR_WANT_WRITE ? &fds : NULL, NULL, &tv) <= 0)
+			break;
+	}
+	fcntl(fd, F_SETFL, flags);
+	return r;
 }
 
 SSL_CTX *tls_client_ctx(void)
@@ -255,6 +283,10 @@ SSL_CTX *tls_client_ctx(void)
 	 * good or a pin matches.  Nothing is sent before that check.
 	 */
 	SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
+#ifdef SSL_OP_NO_RENEGOTIATION
+	/* fjutjur (FJU-57): the certificate is checked once; don't let it change */
+	SSL_CTX_set_options(ctx, SSL_OP_NO_RENEGOTIATION);
+#endif
 	return ctx;
 }
 
