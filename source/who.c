@@ -486,11 +486,15 @@ do
 
 	if (new_w->who_mask)
 	{
-		/* fjutjur (FJU-57): the status field can be shorter than the offsets read below */
-		char st[4] = { 0, 0, 0, 0 };
+		/*
+		 * fjutjur (FJU-57): the status field can be shorter than the
+		 * offsets read below; test a zero-padded copy (stat itself is
+		 * used after this block).
+		 */
+		char st[5] = { 0, 0, 0, 0, 0 };
+		char *stat = st;
 
-		strncpy(st, stat, 3);
-		stat = st;
+		strncpy(st, ArgList[5], 4);
 		if (new_w->who_mask & WHO_HERE)
 			ok = ok && (*stat == 'H');
 		if (new_w->who_mask & WHO_AWAY)
