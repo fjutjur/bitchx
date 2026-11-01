@@ -872,7 +872,7 @@ void server_lag_reply(int s, unsigned long cookie, struct timeval lag_recv, stru
  * itself (itsname) would connect to, and verify, a host other than the
  * one typed.  Only an exact match on the name counts then.
  */
-static int server_match_exact = 0;
+int server_match_exact = 0;
 
 extern	int	BX_find_in_server_list (char *server, int port)
 {
@@ -1539,7 +1539,14 @@ noidentwd:
 #endif
 
 	update_all_status(current_window, NULL, 0);
+	/*
+	 * fjutjur (FJU-57): server_name is the entry's own name: find that
+	 * entry, not one whose name merely starts with it or whose server
+	 * calls itself that (itsname), which would get this socket.
+	 */
+	server_match_exact = 1;
 	add_to_server_list(server_name, port, NULL, NULL, NULL, 0, 1);
+	server_match_exact = 0;
 
 	server_list[from_server].closing = 0;
 	if (port)
@@ -1634,16 +1641,30 @@ int next_server(int server)
 {
 	const int original = server;
 	const char *snetwork = NULL;
+#ifdef HAVE_LIBSSL
+	int tls_only;
+#endif
 
 	if (get_int_var(SERVER_GROUPS_VAR))
 		snetwork = server_list[original].snetwork;
+#ifdef HAVE_LIBSSL
+	/*
+	 * fjutjur (FJU-57): when a TLS server fails, move on only to another
+	 * TLS server, never to a plaintext one.  With none, stay put.
+	 */
+	tls_only = get_server_ssl(original);
+#endif
 
 	do {
 		server++;
 
 		if (server >= number_of_servers)
 			server = 0;
-	} while (!next_server_ok(server, snetwork) && server != original);
+	} while ((!next_server_ok(server, snetwork)
+#ifdef HAVE_LIBSSL
+		  || (tls_only && !get_server_ssl(server))
+#endif
+		 ) && server != original);
 
 	return server;
 }

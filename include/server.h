@@ -173,6 +173,9 @@ typedef	struct
 	char *sent_body;
 }	Server;
 
+/* fjutjur (FJU-57): see find_in_server_list() */
+extern	int	server_match_exact;
+
 typedef struct ser_group_list
 {
 	struct ser_group_list	*next;
