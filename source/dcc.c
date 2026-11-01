@@ -103,6 +103,37 @@ static const size_t n_builtin_dcc_types = sizeof builtin_dcc_types / sizeof buil
 static struct dcc_type **dcc_types = NULL;
 static size_t n_dcc_types = 0;
 
+/*
+ * fjutjur (FJU-57): every buffer that holds a DCC block is
+ * MAX_DCC_BLOCK_SIZE+1 bytes, and transfers divide by the block size.
+ */
+static int dcc_clamp_blocksize(int bs)
+{
+	if (bs < 16 || bs > MAX_DCC_BLOCK_SIZE)
+		return DEFAULT_DCC_BLOCK_SIZE;
+	return bs;
+}
+
+/*
+ * fjutjur (FJU-57): a non-empty string of decimal digits whose value is
+ * at most max (unsigned long is 64 bits here; the fields are 32 or 16).
+ */
+static int dcc_is_number(const char *str, unsigned long max)
+{
+	const char *p;
+	char *end;
+	unsigned long v;
+
+	if (!str || !*str)
+		return 0;
+	for (p = str; *p; p++)
+		if (!isdigit((unsigned char)*p))
+			return 0;
+	errno = 0;
+	v = strtoul(str, &end, 10);
+	return !errno && !*end && v <= max;
+}
+
 static	char		DCC_current_transfer_buffer[BIG_BUFFER_SIZE/4];
 	unsigned int	send_count_stat = 0;
 	unsigned int	get_count_stat = 0;
@@ -562,6 +593,19 @@ DCC_List		*new_i;
 						nick, dcc_types[type]->name, 
 						inet_ntoa(remaddr.sin_addr),
 						ntohs(remaddr.sin_port));
+				/*
+				 * fjutjur (FJU-57): a DCC_CONNECT hook can close
+				 * this DCC (e.g. "/dcc close chat $0"), which frees
+				 * 'new'.
+				 */
+				if (get_socketinfo(new_s) != new)
+				{
+					new_free(&new_i->nick);
+					new_free(&new_i);
+					reset_display_target();
+					from_server = ofs;
+					return NULL;
+				}
 				if (blah && !dcc_quiet)
 					put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET), 
 						"%s %s %s %s %s %d", update_clock(GET_TIME), dcc_types[type]->name, nick, new->userhost?new->userhost:"u@h", 
@@ -711,6 +755,7 @@ unsigned long flags;
 DCC_int *n = NULL;
 SocketList *sa, *new_sa;
 void	(*func)(int) = dcc_chat_socketread;
+int	show;
 
 	sa = get_socket(s);
 	flags = sa->flags;
@@ -734,6 +779,13 @@ void	(*func)(int) = dcc_chat_socketread;
 	flags |= DCC_ACTIVE;
 	set_socketflags(new_s, flags);
 	set_socketinfo(new_s, n);
+	/*
+	 * fjutjur (FJU-57): from here on only new_s holds n; the listening
+	 * socket is closed on every path below.  Otherwise "/dcc close" (in
+	 * a DCC_CONNECT hook, or later) frees n through one socket and then
+	 * reads it through the other.
+	 */
+	set_socketinfo(s, NULL);
 
 	new_sa = get_socket(new_s);
 #ifdef HAVE_LIBSSL
@@ -741,12 +793,21 @@ void	(*func)(int) = dcc_chat_socketread;
 	{
 		say("SSL_accept failed.");
 		SSL_show_errors();
+		close_socketread(s);	/* fjutjur (FJU-57): it no longer holds n */
 		return;
 	}
 #endif
 
-	if (do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
-		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port)))
+	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
+		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port));
+	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
+	if (get_socketinfo(new_s) != n)
+	{
+		close_socketread(s);
+		reset_display_target();
+		return;
+	}
+	if (show)
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET), 
 			"%s %s %s %s %s %d", update_clock(GET_TIME),
 			dcc_types[type]->name,
@@ -778,6 +839,9 @@ void BX_dcc_chat_socketread(int s)
         
 	flags = get_socketflags(s);
 	nick =  get_socketserver(s);
+	/* fjutjur (FJU-57): closing the chat below (or in a hook) frees it */
+	if (nick)
+		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);	
 	bufptr = tmp;
@@ -823,7 +887,7 @@ void BX_dcc_chat_socketread(int s)
 			uhost = alloca(200);
 			*uhost = 0;
 			if (n->userhost)
-				uhost = n->userhost;
+				uhost = LOCAL_COPY(n->userhost);	/* fjutjur (FJU-57) */
 			else
 				strmopencat(uhost, 99, "Unknown@", "unknown"/*inet_ntoa(remaddr.sin_addr)*/, NULL);
 			FromUserHost = uhost;
@@ -885,10 +949,11 @@ void BX_dcc_chat_socketread(int s)
 				add_last_type(&last_dcc[0], MAX_LAST_MSG, nick, NULL, FromUserHost, tmp);
 				logmsg(LOG_DCC, nick, 0, "%s", tmp);
 			}
-			FromUserHost = empty_string;
 			break;
 		}
 	}	
+	/* fjutjur (FJU-57): every break above must leave it, not only the last */
+	FromUserHost = empty_string;
 	reset_display_target();
 }
 
@@ -905,6 +970,8 @@ SocketList *sl;
 
 	flags = get_socketflags(s);
 	nick =  get_socketserver(s);
+	if (nick)	/* fjutjur (FJU-57): a hook may close the socket and free it */
+		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);
 
@@ -1003,8 +1070,13 @@ char		thing = 0;
 			strlcpy(tmp, DCC_CTCP_MESSAGE, sizeof tmp);
 	}
 
-	strmcat(tmp, text, n->blocksize-3);
-	strmcat(tmp, "\n", n->blocksize-2); 
+	/* fjutjur (FJU-57): plugins may leave blocksize 0 */
+	{
+		int bs = dcc_clamp_blocksize(n->blocksize);
+
+		strmcat(tmp, text, bs - 3);
+		strmcat(tmp, "\n", bs - 2);
+	}
 
 	len = strlen(tmp);
 	my_encrypt(tmp, len, n->encrypt);
@@ -1122,6 +1194,13 @@ static char *dcc_fullname(const char *filename)
 static int parse_offer_params(const struct dcc_offer *offer,
 	unsigned long *p_addr, unsigned short *p_port, unsigned long *p_filesize)
 {
+	/* fjutjur (FJU-57): "-1" used to become a huge size via strtoul() */
+	if (!dcc_is_number(offer->address, 0xffffffffUL) || !dcc_is_number(offer->port, 65535) ||
+	    (offer->size && *offer->size && !dcc_is_number(offer->size, 0xffffffffUL)))
+	{
+		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because it is malformed", NULL, NULL));
+		return 0;
+	}
 	if (offer->size && *offer->size)
 		*p_filesize = strtoul(offer->size, NULL, 10);
 	else
@@ -1150,7 +1229,7 @@ static int check_collision(char *nick, const char *description, int type)
 		if ((s->flags & DCC_ACTIVE))
 		{
 			/* collision. */
-			put_it("%s", convert_output_format("$G %RDCC%n Received DCC $0 request from $1 while previous session active", "%s %s", type, nick));
+			put_it("%s", convert_output_format("$G %RDCC%n Received DCC $0 request from $1 while previous session active", "%s %s", dcc_type_name(type, 0), nick));
 			return 0;
 		}
 		if ((s->flags & DCC_WAIT))
@@ -1164,8 +1243,8 @@ static int check_collision(char *nick, const char *description, int type)
 		  		dcc_chat(NULL, nick);
 				return 0;
 		  	}
-			send_ctcp(CTCP_NOTICE, nick, CTCP_DCC, "DCC %s collision occurred while connecting to %s (%s)", type, nickname, description);
-			erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n $0 collision for $1:$2", "%s %s %s", type, nick, description));
+			send_ctcp(CTCP_NOTICE, nick, CTCP_DCC, "DCC %s collision occurred while connecting to %s (%s)", dcc_type_name(type, 0), nickname, description);
+			erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n $0 collision for $1:$2", "%s %s %s", dcc_type_name(type, 0), nick, description));
 			close_socketread(s->is_read);
 			return 0;
 		}
@@ -1199,7 +1278,7 @@ static DCC_int *create_dcc_int(const struct dcc_offer *offer, int server)
 	n->filesize = filesize;
 	n->filename = m_strdup(offer->description);
 	n->user = m_strdup(offer->nick);
-	n->blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
+	n->blocksize = dcc_clamp_blocksize(get_int_var(DCC_BLOCK_SIZE_VAR));
 	n->server = server;
 	n->file = -1; /* just in case */
 	n->struct_type = DCC_STRUCT_TYPE;
@@ -1451,7 +1530,7 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 		if ((n->file = open(fullname, O_WRONLY | O_CREAT | O_BINARY, 0644)) > 0)
 		{
 			if ((new = dcc_create(offer->nick, n->filename, NULL, n->filesize, 0, Ctype, DCC_OFFER|tdcc, start_dcc_get)))
-				new->blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
+				new->blocksize = dcc_clamp_blocksize(get_int_var(DCC_BLOCK_SIZE_VAR));
 		}
 		else
 			put_it("%s", convert_output_format("$G %RDCC%n Unable to open $0-", "%s", fullname));
@@ -1498,7 +1577,7 @@ static void dcc_resend_offer(const struct dcc_offer *offer, int server)
 		if ((n->file = open(fullname, O_WRONLY | O_CREAT | O_BINARY | O_APPEND, 0644)) > 0)
 		{
 			if ((new = dcc_create(offer->nick, n->filename, NULL, n->filesize, 0, Ctype, DCC_OFFER|tdcc, start_dcc_get)))
-				new->blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
+				new->blocksize = dcc_clamp_blocksize(get_int_var(DCC_BLOCK_SIZE_VAR));
 		}
 		else
 			put_it("%s", convert_output_format("$G %RDCC%n Unable to open $0-", "%s", fullname));
@@ -1691,7 +1770,7 @@ void dcc_chat(char *command, char *args)
 		}
 		if ((new = dcc_create(nick, "chat", passwd, 0, port? atol(port) : 0, bot?DCC_BOTMODE:DCC_CHAT, DCC_TWOCLIENTS|flags, start_dcc_chat)))
 		{
-			new->blocksize = blocksize;
+			new->blocksize = dcc_clamp_blocksize(blocksize);
 			if (!bot)
 			{
 				equal_user = alloca(strlen(nick)+4);
@@ -1806,7 +1885,7 @@ void BX_dcc_send_socketread(int snum)
 	
 		if ((ioctl(snum, FIONREAD, &numbytes)) == -1)
 		{
-			erase_dcc_info(snum, 1, convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
+			erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
 			close_socketread(snum);
 			return;
 		}
@@ -1814,8 +1893,9 @@ void BX_dcc_send_socketread(int snum)
 		{	
 			if (read(snum, &bytes, sizeof bytes) < (int)sizeof bytes)
 			{
-				erase_dcc_info(snum, 1, convert_output_format("$G %RDCC%n Remote closed dcc send", NULL));
+				erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote closed dcc send", NULL));
 				close_socketread(snum);
+				return;		/* fjutjur (FJU-57): n is freed */
 			}
 			bytes = (unsigned long)ntohl(bytes);
 			get_time(&n->lasttime);
@@ -1828,12 +1908,18 @@ void BX_dcc_send_socketread(int snum)
 				return;
 			n->readwaiting = 0;
 		}
+		else
+		{
+			/* fjutjur (FJU-57): readable with nothing to read: the peer closed */
+			erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
+			close_socketread(snum);
+			return;
+		}
 	}
 	else if (n->eof)
 	{
 		/* n->eof is set if read() on the file we are sending returns EOF or error. */
 		int numbytes = 0;
-		u_32int_t *buf;
 
 		n->readwaiting = 1;
 		if ((ioctl(snum, FIONREAD, &numbytes) == -1))
@@ -1841,12 +1927,14 @@ void BX_dcc_send_socketread(int snum)
 			close_dcc_file(snum);
 			return;
 		}
-		buf = alloca(numbytes+1);
-		numbytes = read(snum, buf, numbytes);
+		/* fjutjur (FJU-57): drain into the fixed buffer, not a peer-sized alloca() */
+		if (numbytes < 1 || numbytes > (int)sizeof buffer)
+			numbytes = sizeof buffer;
+		numbytes = read(snum, buffer, numbytes);
 		switch(numbytes)
 		{
 			case -1:
-				erase_dcc_info(snum, 1, convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
+				erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
 				close_socketread(snum);
 				break;
 			case 0:
@@ -1869,7 +1957,7 @@ void BX_dcc_send_socketread(int snum)
 					lseek(n->file, -bytesread, SEEK_CUR);
 				else
 				{
-					erase_dcc_info(snum, 1, convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
+					erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
 					close_socketread(snum);
 					return;
 				}
@@ -1916,6 +2004,7 @@ void start_dcc_send(int s)
 	DCC_int *n = NULL;
 	struct transfer_struct received = { 0 };
 	const char *type_name;
+	int	show;
                 
 	if (!(flags = get_socketflags(s))) 
 		return; /* wrong place damn it */
@@ -1936,6 +2025,13 @@ void start_dcc_send(int s)
 	flags |= DCC_ACTIVE;
 	set_socketflags(new_s, flags);
 	set_socketinfo(new_s, n);
+	/*
+	 * fjutjur (FJU-57): from here on only new_s holds n; the listening
+	 * socket is closed on every path below.  Two sockets holding n meant
+	 * that freeing it through one (an open() failure, a DCC_CONNECT
+	 * hook) left the other pointing at freed memory.
+	 */
+	set_socketinfo(s, NULL);
 	if ((n->file = open(n->filename, O_RDONLY | O_BINARY)) == -1)
 	{
 		erase_dcc_info(new_s, 1, "%s", convert_output_format("$G %RDCC%n Unable to open $0: $1-", "%s %s", n->filename, errno ? strerror(errno) : "Unknown Host"));
@@ -1965,7 +2061,8 @@ void start_dcc_send(int s)
 		}
 		else
 			memcpy(&n->transfer_orders,&received,sizeof(struct transfer_struct));
-		if (n->transfer_orders.packet_id != DCC_PACKETID)
+		/* fjutjur (FJU-57): the peer's offset must lie inside our file */
+		if (n->transfer_orders.packet_id != DCC_PACKETID || n->transfer_orders.byteoffset > n->filesize)
 		{
 			put_it("%s", convert_output_format("$G %RDCC%n reget packet is invalid!!", NULL, NULL));
 			memset(&n->transfer_orders, 0, sizeof(struct transfer_struct));
@@ -1981,8 +2078,16 @@ void start_dcc_send(int s)
 	lseek(n->file, n->transfer_orders.byteoffset, SEEK_SET);
 	errno = 0;
 	type_name = dcc_type_name(type, tdcc);
-	if (do_hook(DCC_CONNECT_LIST, "%s %s %s %d %ld %s", nick, type_name,
-		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port), (unsigned long)n->filesize, n->filename) && !dcc_quiet)
+	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
+	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d %ld %s", nick, type_name,
+		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port), (unsigned long)n->filesize, n->filename) && !dcc_quiet;
+	if (get_socketinfo(new_s) != n)
+	{
+		close_socketread(s);
+		reset_display_target();
+		return;
+	}
+	if (show)
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET),
 			"%s %s %s %s %s %d %d", update_clock(GET_TIME),
 			type_name, nick, n->userhost?n->userhost:"u@h",
@@ -2074,7 +2179,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 				continue;
 			}
 			if ((new = dcc_create(nick, filebuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
-				new->blocksize = blocksize;
+				new->blocksize = dcc_clamp_blocksize(blocksize);
 			
 			count++;
 			new_free(&filebuf);
@@ -2117,7 +2222,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 		return;
 	}
 	if ((new = dcc_create(nick, FileBuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
-		new->blocksize = blocksize;
+		new->blocksize = dcc_clamp_blocksize(blocksize);
 }
 
 void BX_dcc_filesend(char *command, char *args)
@@ -2221,6 +2326,21 @@ void start_dcc_get(int snum)
 			return;
 	}	
 	my_decrypt(buffer, bytes_read, n->encrypt);
+	/*
+	 * fjutjur (FJU-57): check the size before writing, summed in 64
+	 * bits.  After the write, a resume near 4 GB wrapped the 32-bit sum,
+	 * and bytes_read itself could wrap past 4 GB.  Checked here, it never
+	 * exceeds the offered size, and no block past it reaches the file.
+	 */
+	if (n->filesize && (unsigned long long)n->bytes_read + (unsigned)bytes_read + n->transfer_orders.byteoffset > n->filesize)
+	{
+		put_it("%s", convert_output_format("$G %RDCC%n Warning: incoming file is larger than the handshake said", NULL, NULL));
+		put_it("%s", convert_output_format("$G %RDCC%n Warning: GET: closing connection", NULL, NULL));
+		erase_dcc_info(snum, 1, NULL);
+		close_socketread(snum);
+		reset_display_target();
+		return;
+	}
 	err = write(n->file, buffer, bytes_read);
 	if (err == -1)
 	{
@@ -2238,14 +2358,8 @@ void start_dcc_get(int snum)
 	}	
 	if (n->filesize)
 	{
-		if (n->bytes_read + n->transfer_orders.byteoffset > n->filesize)
-		{
-			put_it("%s", convert_output_format("$G %RDCC%n Warning: incoming file is larger than the handshake said", NULL, NULL));
-			put_it("%s", convert_output_format("$G %RDCC%n Warning: GET: closing connection", NULL, NULL));
-			erase_dcc_info(snum, 1, NULL);
-			close_socketread(snum);
-		}
-		else if ((n->bytes_read + n->transfer_orders.byteoffset) == n->filesize)
+		/* fjutjur (FJU-57): more than the offered size was refused above */
+		if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
 		{
 			close_dcc_file(snum);
 			reset_display_target();
@@ -2288,7 +2402,7 @@ char *nick;
 		{
 			char *tmp = NULL;	
 			char *fullname = NULL;
-			new->blocksize = blocksize;
+			new->blocksize = dcc_clamp_blocksize(blocksize);
 			if (get_string_var(DCC_DLDIR_VAR))
 				malloc_sprintf(&tmp, "%s/%s", get_string_var(DCC_DLDIR_VAR), new->filename);
 			else
@@ -2298,8 +2412,8 @@ char *nick;
 #if defined(WINNT) || defined(__EMX__)
 			convert_unix(fullname);
 #endif
-			s = find_dcc(nick, filename, NULL, DCC_FILEREAD, 1, -1, -1);
-			if ((new->file = open(fullname, O_WRONLY | O_TRUNC | O_CREAT | O_BINARY, 0644)) == -1)
+			s = find_dcc(nick, new->filename, NULL, DCC_FILEREAD, 1, -1, -1);	/* fjutjur (FJU-57): this offer, not any */
+			if ((new->file = open(fullname, O_WRONLY | O_TRUNC | O_CREAT | O_BINARY, 0644)) == -1 && s)
 			{
 				erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to open $0: $1-", "%s %s", fullname, errno?strerror(errno):"Unknown"));
 				close_socketread(s->is_read);
@@ -2383,7 +2497,7 @@ char *nick;
 		if ((new->file = open(fullname, O_WRONLY | O_CREAT | O_BINARY, 0644)) != -1)
 		{
 			if ((new = dcc_create(nick, new->filename, passwd, 0, port? atol(port) : 0, DCC_REFILEREAD, (tdcc?DCC_TDCC:0) | DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get)))
-				new->blocksize = blocksize;
+				new->blocksize = dcc_clamp_blocksize(blocksize);
 		}
 		new_free(&fullname);
 		new_free(&tmp);
@@ -3047,7 +3161,7 @@ BUILT_IN_COMMAND(chat)
 		if ((new = dcc_create(last_chat_req, "chat", NULL, 0, 0, DCC_CHAT, DCC_TWOCLIENTS|DCC_OFFER|flags, start_dcc_chat)))
 		{
 			char *equal_user;
-			new->blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
+			new->blocksize = dcc_clamp_blocksize(get_int_var(DCC_BLOCK_SIZE_VAR));
 			equal_user = alloca(strlen(last_chat_req)+4);
 			strcpy(equal_user, "="); 
 			strcat(equal_user, last_chat_req);
@@ -3162,11 +3276,12 @@ extern void dcc_reject (char *from, char *type, char *args)
 	upper(type);
 	if (*type == 'T' && *(type+1))
 		tdcc = 1;
-	for (CType = 0; dcc_types[CType]->name != NULL; CType++)
-		if (!strcmp(type+tdcc, dcc_types[CType]->name))
+	/* fjutjur (FJU-57): an unknown type walked off the end of the table */
+	for (CType = 0; (size_t)CType < n_dcc_types; CType++)
+		if (dcc_types[CType] && dcc_types[CType]->name && !strcmp(type+tdcc, dcc_types[CType]->name))
 			break;
 
-	if (!dcc_types[CType]->name)
+	if ((size_t)CType >= n_dcc_types)
 		return;
 	if (tdcc)
 		CType |= DCC_TDCC;
@@ -3192,6 +3307,7 @@ extern void dcc_reject (char *from, char *type, char *args)
 			new_free(&n->user);
 			new_free(&n->encrypt);
 			new_free(&n->filename);
+			new_free(&n);	/* fjutjur (FJU-57): as dcc_check_idle() does */
 			new_free(&s1);
 		}
 #ifdef WANT_CDCC
@@ -3496,7 +3612,8 @@ int old_dp, old_dn, old_dc;
 
 	if (filename && !strcmp(filename, "file.ext"))
 		filename = NULL;
-	if (!(s = find_dcc(nick, filename, port, DCC_FILEOFFER, 1, -1, -1)))
+	/* fjutjur (FJU-57): not once the transfer is running (active 0) */
+	if (!(s = find_dcc(nick, filename, port, DCC_FILEOFFER, 1, 0, -1)))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n warning in dcc_getfile_resume_demanded", NULL));
 		return;
@@ -3508,7 +3625,13 @@ int old_dp, old_dn, old_dc;
 	old_dn = doing_notice;
 	old_dc = in_ctcp_flag;
 
-	n->bytes_read = n->transfer_orders.byteoffset = my_atol(offset);
+	/* fjutjur (FJU-57): only a plain number inside the file we offered */
+	if (!dcc_is_number(offset, n->filesize))
+	{
+		put_it("%s", convert_output_format("$G %RDCC%n Ignoring RESUME from $0 with a bad offset", "%s", nick));
+		return;
+	}
+	n->bytes_read = n->transfer_orders.byteoffset = strtoul(offset, NULL, 10);
 /*	n->bytes_read = 0L;*/
 
 	doing_privmsg = doing_notice = in_ctcp_flag = 0;
@@ -3554,7 +3677,7 @@ void dcc_getfile_resume_start(char *nick, char *description, char *port, char *o
 		malloc_strcpy(&fullname, tmp);
 
 	if (
-		!(n->file = open(fullname, O_WRONLY | O_APPEND | O_BINARY, 0644)) ||
+		(n->file = open(fullname, O_WRONLY | O_APPEND | O_BINARY, 0644)) == -1 ||
 		(fstat(n->file, &sb) != 0) || 
                 (sb.st_size >= n->filesize)
 		)
@@ -3651,7 +3774,7 @@ int		blocksize = 0;
 			n->encrypt = m_strdup(passwd);
 
 		n->bytes_sent = 0L;
-		n->blocksize = blocksize;
+		n->blocksize = dcc_clamp_blocksize(blocksize);
 		n->transfer_orders.byteoffset = sb.st_size;
 
 		s->flags |= DCC_RESUME_REQ;
@@ -3730,7 +3853,7 @@ DCC_dllcommands *dcc_comm = NULL;
 void read_ftp_file(int snum)
 {
 int len = 0;
-char *buf;
+char buf[MAX_DCC_BLOCK_SIZE];
 SocketList *s;
 DCC_int *n;
 int err;	
@@ -3743,7 +3866,9 @@ int err;
 	}
 	s = get_socket(snum);
 	n = (DCC_int *)s->info;
-	buf = alloca(len+1);
+	/* fjutjur (FJU-57): fixed buffer, not a peer-sized alloca() */
+	if (len < 1 || len > (int)sizeof buf)
+		len = sizeof buf;
 	err = read(snum, buf, len);
 	switch(err)
 	{
@@ -3755,8 +3880,9 @@ int err;
 			close_dcc_file(snum);
 			break;
 		default:
-			write(n->file, buf, len);
-			n->bytes_read += len;
+			/* fjutjur (FJU-57): write what was read, not what was asked for */
+			write(n->file, buf, err);
+			n->bytes_read += err;
 			n->packets++;
 			get_time(&n->lasttime);
 	}
@@ -4216,7 +4342,7 @@ SocketList *s;
 		new = new_malloc(sizeof(DCC_int));
 		new->struct_type = DCC_STRUCT_TYPE;
 		new->remport = port;
-		new->blocksize = blocksize;
+		new->blocksize = dcc_clamp_blocksize(blocksize);
 		get_time(&new->starttime);
 		get_time(&new->lasttime);
 		malloc_strcpy(&new->userhost, user);

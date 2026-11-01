@@ -3399,6 +3399,8 @@ int BX_add_socketread(int s, int port, unsigned long flags, char *server, void (
 		FD_ZERO(&rd);
 		set_socket_read(&rd, &rd);
 	}
+	if (s < 0)	/* fjutjur (FJU-57): a failed accept() */
+		return -1;
 	if (s >= FD_SETSIZE)
 	{
 		yell("File descriptor limit reached, dropping new socket.");
