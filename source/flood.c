@@ -524,6 +524,9 @@ int BX_flood_prot(char *nick, char *userhost, enum flood_type flood_type, int ig
 	if (!ignoretime)
 		return 0;
 	uh = clear_server_flags(userhost);
+	/* fjutjur (FJU-57): uh goes into a /TIMER command line below */
+	if (!uh || strpbrk(uh, " \t\r\n;"))
+		return 0;
 	snprintf(tmp, sizeof tmp, "*!*%s", uh);
 	old_window_display = window_display;
 	window_display = 0;
