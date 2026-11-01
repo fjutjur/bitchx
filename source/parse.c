@@ -1438,7 +1438,11 @@ static void check_bitch_mode(char *from, char *uh, char *channel, char *line, Ch
 		return;
 	set_display_target(channel, LOG_CRAP);
 	new_mode = LOCAL_COPY(line);
-	new_mode = next_arg(new_mode, &n);
+	if (!(new_mode = next_arg(new_mode, &n)))	/* fjutjur (FJU-57): "MODE #chan :" */
+	{
+		reset_display_target();
+		return;
+	}
 	if (!nick->userlist || !check_channel_match(nick->userlist->channels, channel))
 	{
 		char *p;
