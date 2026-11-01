@@ -1563,7 +1563,7 @@ unsigned long cdcc_mintime = 0;
 		{
 			cdcc_mintime = strtod(last, NULL);
 			set_int_var(_CDCC_MINSPEED_TIME_VAR, cdcc_mintime);
-			put_it("%s: Minspeed time to %5d seconds", cparse(get_string_var(CDCC_PROMPT_VAR)), cdcc_mintime);
+			put_it("%s: Minspeed time to %5lu seconds", cparse(get_string_var(CDCC_PROMPT_VAR)), (unsigned long)cdcc_mintime);
 		}
 		else if (!get_int_var(_CDCC_MINSPEED_TIME_VAR))
 			put_it("%s: Make sure and /set _CDCC_MINSPEED_TIME as well", cparse(get_string_var(CDCC_PROMPT_VAR)));

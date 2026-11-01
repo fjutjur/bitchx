@@ -969,7 +969,7 @@ static int parse_key(const char *sequence, char *term)
 	if (x_debug & DEBUG_AUTOKEY)
 	{
 		yell("Starting to work on the string:");
-		yell("SOME_CHARACTERS := [%s] (%d)", copy, strlen(copy));
+		yell("SOME_CHARACTERS := [%s] (%d)", copy, (int)strlen(copy));
 		yell("TERMINAL_CHARACTER := [%c]", terminal_character);
 		yell("LAST_CHARACTER := [%c]", last_character);
 	}
@@ -1002,7 +1002,7 @@ static int parse_key(const char *sequence, char *term)
 	{
 		if (x_debug & DEBUG_AUTOKEY)
 		{
-			yell("COPY: [%s] (%d)", copy, strlen(copy));
+			yell("COPY: [%s] (%d)", copy, (int)strlen(copy));
 			yell("Now we are going to bind the [%c] character to meta [%d] somehow.",
 					terminal_character, last);
 		}
