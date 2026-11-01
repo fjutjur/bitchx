@@ -329,6 +329,10 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 	}
 }
 
+/* fjutjur (FJU-57): see tls_user_command() and get_server_tls_refused() */
+static int tls_user_asked = 0;
+static int tls_last_attempt_refused = 0;
+
 int timed_server (void *args, char *sub)
 {
 char *p = (char *)args;
@@ -634,6 +638,7 @@ static int finalize_server_connect(int refnum, int c_server)
 		{
 			/* fjutjur (FJU-57): no automatic retry, see set_server_reconnect() */
 			server_list[refnum].tls_refused = 1;
+			tls_last_attempt_refused = 1;
 			close_server(refnum, NULL);
 			return -2;
 		}
@@ -1591,16 +1596,23 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	}
 
 	/*
-	 * fjutjur (FJU-57): every way of connecting ends up here; only the
-	 * user's /server, /reconnect and /window server clear the mark first.
+	 * fjutjur (FJU-57): every way of connecting ends up here.  A refused
+	 * server is connected again only from the user's own /server,
+	 * /reconnect or /window server, and only the server it connects to.
 	 */
 	if (refnum < number_of_servers && server_list[refnum].tls_refused && server_list[refnum].read == -1)
 	{
-		if (server_list[refnum].tls_refused == 1)
-			say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[refnum].name);
-		server_list[refnum].tls_refused = 2;
-		return -1;
+		if (!tls_user_asked)
+		{
+			if (server_list[refnum].tls_refused == 1)
+				say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[refnum].name);
+			server_list[refnum].tls_refused = 2;
+			return -1;
+		}
+		server_list[refnum].tls_refused = 0;
 	}
+	if (server_list[refnum].read == -1)
+		tls_last_attempt_refused = 0;	/* a new attempt; see get_server_tls_refused() */
 
 	sname = server_list[refnum].name;
 	sport = server_list[refnum].port;
@@ -1862,8 +1874,9 @@ void BX_display_server_list (void)
  */
 BUILT_IN_COMMAND(servercmd_user)
 {
-	clear_tls_refusals();
+	tls_user_command(1);
 	servercmd(command, args, subargs, helparg);
+	tls_user_command(0);
 }
 
 BUILT_IN_COMMAND(servercmd)
@@ -3519,30 +3532,31 @@ void set_server_reconnecting(int s, int val)
 		server_list[s].reconnecting = val;
 }
 
-/* fjutjur (FJU-57): the user asked to (re)connect: refused servers may be tried again */
-void clear_tls_refusals(void)
+/*
+ * fjutjur (FJU-57): between tls_user_command(1) and tls_user_command(0)
+ * (the user's /server, /reconnect, /window server) the server the command
+ * connects to may be tried again although it was refused.  The others
+ * stay refused.
+ */
+void tls_user_command(int begin)
 {
-	int i;
-
-	for (i = 0; i < number_of_servers; i++)
-		server_list[i].tls_refused = 0;
+	if (begin)
+		tls_user_asked++;
+	else if (tls_user_asked > 0)
+		tls_user_asked--;
 }
 
 /*
  * fjutjur (FJU-57): nonzero while s is refused and waits for the user's
  * /server.  For s == -1 (no current server, as after a KILL followed by a
- * refused reconnect): nonzero while any server is refused.
+ * refused reconnect): nonzero if the last connection attempt was refused.
  */
 int get_server_tls_refused(int s)
 {
-	int i;
-
 	if (s > -1 && s < number_of_servers)
 		return server_list[s].tls_refused;
 	if (s == -1)
-		for (i = 0; i < number_of_servers; i++)
-			if (server_list[i].tls_refused)
-				return 1;
+		return tls_last_attempt_refused;
 	return 0;
 }
 
@@ -3555,10 +3569,15 @@ void set_server_reconnect(int s, int val)
 	 */
 	if (val > 0 && s > -1 && s < number_of_servers && server_list[s].tls_refused)
 	{
-		if (server_list[s].tls_refused == 1)	/* say it once per refusal */
-			say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[s].name);
-		server_list[s].tls_refused = 2;
-		val = 0;
+		if (tls_user_asked)
+			server_list[s].tls_refused = 0;	/* the user asked for this one */
+		else
+		{
+			if (server_list[s].tls_refused == 1)	/* say it once per refusal */
+				say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[s].name);
+			server_list[s].tls_refused = 2;
+			val = 0;
+		}
 	}
 	if (s > -1 && s < number_of_servers)
 	{

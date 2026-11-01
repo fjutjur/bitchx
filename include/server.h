@@ -175,7 +175,7 @@ typedef	struct
 	int tls_refused;
 }	Server;
 
-void	clear_tls_refusals(void);
+void	tls_user_command(int);
 int	get_server_tls_refused(int);
 /* fjutjur (FJU-57): see find_in_server_list() */
 extern	int	server_match_exact;
