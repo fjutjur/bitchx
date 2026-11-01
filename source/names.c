@@ -548,7 +548,7 @@ int		add = 0,
 char		*tmp = NULL, 
 		*rest = NULL, 
 		nmodes[64], 
-		nargs[100];
+		nargs[BIG_BUFFER_SIZE+1];	/* fjutjur (FJU-57): never cut arguments while keeping their mode letters */
 UserChanModes	*ucm = NULL, 
 		*tucm = NULL;
 BanList		*tbl = NULL;
