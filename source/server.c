@@ -628,7 +628,6 @@ static int finalize_server_connect(int refnum, int c_server)
 			close_server(refnum, NULL);
 			return -2;
 		}
-		server_list[refnum].tls_refused = 0;
 		/* fjutjur (FJU-57): from here on tls_ready() lets data through */
 		SSL_set_app_data(server_list[refnum].ssl_fd, (char *)"verified");
 
@@ -638,6 +637,9 @@ static int finalize_server_connect(int refnum, int c_server)
 			SSL_get_cipher(server_list[refnum].ssl_fd));
 	}
 #endif
+
+	/* fjutjur (FJU-57): connected (TLS checked, or plaintext): retry as usual again */
+	server_list[refnum].tls_refused = 0;
 
 	if (!server_list[refnum].d_nickname)
 		malloc_strcpy(&(server_list[refnum].d_nickname), nickname);
@@ -1556,6 +1558,18 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 		return -1;		/* XXXX */
 	}
 
+	/*
+	 * fjutjur (FJU-57): every way of connecting ends up here; only the
+	 * user's /server, /reconnect and /window server clear the mark first.
+	 */
+	if (refnum < number_of_servers && server_list[refnum].tls_refused && server_list[refnum].read == -1)
+	{
+		if (server_list[refnum].tls_refused == 1)
+			say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[refnum].name);
+		server_list[refnum].tls_refused = 2;
+		return -1;
+	}
+
 	sname = server_list[refnum].name;
 	sport = server_list[refnum].port;
 
@@ -1791,6 +1805,17 @@ void BX_display_server_list (void)
 /*
  * server: the /SERVER command. Read the SERVER help page about 
  */
+/*
+ * fjutjur (FJU-57): /server as typed by the user (the command table points
+ * here) may retry a refused server.  Internal callers of servercmd() (a
+ * KILL with AUTO_RECONNECT, a server collision) must not.
+ */
+BUILT_IN_COMMAND(servercmd_user)
+{
+	clear_tls_refusals();
+	servercmd(command, args, subargs, helparg);
+}
+
 BUILT_IN_COMMAND(servercmd)
 {
 	char	*server = NULL;
@@ -1799,9 +1824,6 @@ BUILT_IN_COMMAND(servercmd)
 	int     ssl_connect = 0;
 #endif
 
-	/* fjutjur (FJU-57): an explicit /server or /reconnect may retry a refused server */
-	for (i = 0; i < number_of_servers; i++)
-		server_list[i].tls_refused = 0;
 
 	if (!(server = next_arg(args, &args)))
 	{
@@ -3418,6 +3440,15 @@ void set_server_reconnecting(int s, int val)
 {
 	if (s > -1 && s < number_of_servers)
 		server_list[s].reconnecting = val;
+}
+
+/* fjutjur (FJU-57): the user asked to (re)connect: refused servers may be tried again */
+void clear_tls_refusals(void)
+{
+	int i;
+
+	for (i = 0; i < number_of_servers; i++)
+		server_list[i].tls_refused = 0;
 }
 
 void set_server_reconnect(int s, int val)

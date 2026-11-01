@@ -175,6 +175,8 @@ typedef	struct
 	int tls_refused;
 }	Server;
 
+void	clear_tls_refusals(void);
+
 typedef struct ser_group_list
 {
 	struct ser_group_list	*next;
@@ -213,6 +215,7 @@ extern	int	parsing_server_index;
 extern	SGroup	*server_group_list;
 
 	void	servercmd (char *, char *, char *, char *);
+	void	servercmd_user (char *, char *, char *, char *);
 	char	*BX_get_server_nickname (int);
 	char	*BX_get_server_name (int);
 	char	*BX_get_server_itsname (int);

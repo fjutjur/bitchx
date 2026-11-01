@@ -593,7 +593,7 @@ IrcCommand irc_command[] =
 	{ "SCANV",	"ScanV",	do_scan,		0,	"%R[%Bchannel%R]%n\n- Scans %R[%Bchannel%R]%n or current channel for voice" },
 	{ "SEND",	NULL,		do_send_text,		0,	NULL },
 	{ "SENDLINE",	empty_string,	sendlinecmd,		0,	NULL },
-	{ "SERVER",	NULL,		servercmd,		0,	"%Y<%nserver%Y>%n\n- Changes to %Y<%nserver%Y>%n" },
+	{ "SERVER",	NULL,		servercmd_user,		0,	"%Y<%nserver%Y>%n\n- Changes to %Y<%nserver%Y>%n" },
 	{ "SERVLIST",	"SERVLIST",	send_comm,		SERVERREQ,	"- Displays available services" },
 	{ "SET",	NULL,		setcmd,			0,	"- Set Variables" },
 	{ "SETAR",	NULL,		set_autoreply,		0,	"%Y<%n-|d|pat1 pat2 ..%Y>%n\n- Adds or removes from your auto-response" },
@@ -1064,6 +1064,7 @@ BUILT_IN_COMMAND(reconnect_cmd)
 		put_it("%s", convert_output_format("$G Reconnecting to server %K[%W$1%K]", "%s %d", update_clock(GET_TIME), from_server));
 
 	snprintf(scommnd, 5, "+%i", from_server);
+	clear_tls_refusals();	/* fjutjur (FJU-57): the user asked */
 
 	/* close server will take care of the .reconnect variable */
 	set_server_reconnecting(from_server, 1);
