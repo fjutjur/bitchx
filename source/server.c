@@ -865,6 +865,15 @@ void server_lag_reply(int s, unsigned long cookie, struct timeval lag_recv, stru
  * names in the server list, returning the index into the list if found, or
  * -1 if not found 
  */
+/*
+ * fjutjur (FJU-57): set while /server -SSL looks up the name typed.  The
+ * certificate is checked against the entry's name, so a prefix match
+ * ("irc.ef" -> "irc.efnet.org") or a match on the name the server gave
+ * itself (itsname) would connect to, and verify, a host other than the
+ * one typed.  Only an exact match on the name counts then.
+ */
+static int server_match_exact = 0;
+
 extern	int	BX_find_in_server_list (char *server, int port)
 {
 	int	i,
@@ -876,6 +885,13 @@ extern	int	BX_find_in_server_list (char *server, int port)
 	{
 		if (port && server_list[i].port && port != server_list[i].port && port != -1)
 			continue;
+
+		if (server_match_exact)
+		{
+			if (!my_stricmp(server, server_list[i].name))
+				return i;
+			continue;
+		}
 
 #if 0
 #define MATCH_WITH_COMPLETION(n1, n2) 			\
@@ -1884,7 +1900,11 @@ BUILT_IN_COMMAND(servercmd)
 	{
 		if (*++server)
 		{
+#ifdef HAVE_LIBSSL
+			server_match_exact = ssl_connect;
+#endif
 			i = find_server_refnum(server, &args);
+			server_match_exact = 0;
 #ifdef HAVE_LIBSSL
 			if(ssl_connect)
 				set_server_ssl(i, 1);
@@ -1919,7 +1939,11 @@ BUILT_IN_COMMAND(servercmd)
 	 */
 	else
 	{
+#ifdef HAVE_LIBSSL
+		server_match_exact = ssl_connect;
+#endif
 		i = find_server_refnum(server, &args);
+		server_match_exact = 0;
 #ifdef HAVE_LIBSSL
 		if(ssl_connect)
 			set_server_ssl(i, 1);
