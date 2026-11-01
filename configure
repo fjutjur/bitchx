@@ -1354,6 +1354,7 @@ RELEASE_TAG="bitchx-1.2.1"
 RELEASE="1.2.1"
 VERSION_NUMBER="$RELEASE`"$srcdir/gitversion.sh" "$RELEASE_TAG" "$srcdir"`"
 VERSION="$_VERSION_-$VERSION_NUMBER"
+RELEASE_NUMBER="$RELEASE`"$srcdir/gitversion.sh" "$RELEASE_TAG" "$srcdir" release`"
 
 cat >>confdefs.h <<_ACEOF
 #define VERSION_NUMBER "$VERSION_NUMBER"
@@ -10784,6 +10785,11 @@ _ACEOF
 
 cat >>confdefs.h <<_ACEOF
 #define _VERSION_ "$_VERSION_"
+_ACEOF
+
+
+cat >>confdefs.h <<_ACEOF
+#define PUBLIC_VERSION "$_VERSION_-$RELEASE_NUMBER"
 _ACEOF
 
 

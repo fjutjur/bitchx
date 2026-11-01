@@ -423,6 +423,9 @@
 /* Define long BitchX version here. */
 #undef VERSION
 
+/* Define the version shown to others here. */
+#undef PUBLIC_VERSION
+
 /* Define BitchX version number here. */
 #undef VERSION_NUMBER
 

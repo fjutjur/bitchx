@@ -2656,7 +2656,7 @@ BUILT_IN_COMMAND(version1)
 		send_to_server("%s %s", command, host);
 	else
 	{ 
-		bitchsay("Client: %s (internal version %s)", irc_version, internal_version);
+		bitchsay("Client: %s (internal version %s)", irc_version_full, internal_version);
 		send_to_server("%s", command);
 	}
 }

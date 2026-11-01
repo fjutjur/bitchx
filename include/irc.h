@@ -18,6 +18,7 @@
 
 #ifndef __irc_c
 extern const char irc_version[];
+extern const char irc_version_full[];
 extern const char internal_version[];
 #endif
 extern char	*thing_ansi;

@@ -61,7 +61,16 @@ CVS_REVISION(irc_c)
 #include <signame.h>
 #endif
 
-const char irc_version[] = VERSION;
+/*
+ * fjutjur: irc_version is what others see (CTCP VERSION, the default quit
+ * message, $J for scripts): the release, e.g. BitchX-1.2.1-FJUTJUR-1.0.0.
+ * irc_version_full adds the commit between releases; /version and -v show it.
+ */
+#ifndef PUBLIC_VERSION
+#define PUBLIC_VERSION VERSION
+#endif
+const char irc_version[] = PUBLIC_VERSION;
+const char irc_version_full[] = VERSION;
 
 /* Format of bitchx_numver: MMmmpp
  * MM = major version (eg 10 = 1.0)
@@ -1605,7 +1614,7 @@ int main(int argc, char *argv[], char *envp[])
 #endif
 
 	printf("BitchX - Based on EPIC Software Labs epic ircII (1998).\r\n");
-	printf("Version (%s) -- Date (%s).\r\n", irc_version, internal_version);
+	printf("Version (%s) -- Date (%s).\r\n", irc_version_full, internal_version);
 	printf("Process [%d]", getpid());
 #if !defined(GUI) 
 	if ((isatty(0) && !background) || (!isatty(0) && background))

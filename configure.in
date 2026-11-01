@@ -14,6 +14,8 @@ RELEASE_TAG="bitchx-1.2.1"
 RELEASE="1.2.1"
 VERSION_NUMBER="$RELEASE`"$srcdir/gitversion.sh" "$RELEASE_TAG" "$srcdir"`"
 VERSION="$_VERSION_-$VERSION_NUMBER"
+dnl fjutjur: the version shown to others (CTCP VERSION, /quit): no commit
+RELEASE_NUMBER="$RELEASE`"$srcdir/gitversion.sh" "$RELEASE_TAG" "$srcdir" release`"
 AC_DEFINE_UNQUOTED(VERSION_NUMBER, "$VERSION_NUMBER", Define BitchX version number here.)
 AC_SUBST(VERSION_NUMBER)
 echo Welcome to the "$VERSION" configuration
@@ -588,6 +590,7 @@ AC_SUBST(VERSION)
 AC_DEFINE_UNQUOTED(VERSION, "$VERSION", Define long BitchX version here.)
 AC_SUBST(_VERSION_)
 AC_DEFINE_UNQUOTED(_VERSION_, "$_VERSION_", Define short BitchX version here.)
+AC_DEFINE_UNQUOTED(PUBLIC_VERSION, "$_VERSION_-$RELEASE_NUMBER", Define the version shown to others here.)
 AC_SUBST(EXTRAS)
 AC_SUBST(INSTALL_EXTRAS)
 
