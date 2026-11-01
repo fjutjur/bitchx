@@ -4728,6 +4728,9 @@ void check_server_connect(int server)
 		return;
 	if (server == -2)
 		return;
+	/* fjutjur (FJU-57): a refused TLS server is reconnected only by the user */
+	if (get_server_tls_refused(server))
+		return;
 	if ((server == -1) || (!get_server_in_timed(server) && get_server_lastmsg(server) + 50 < now))
 	{
 		if (!timer_callback_exists(timed_server))
