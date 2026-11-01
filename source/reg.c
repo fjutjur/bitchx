@@ -387,6 +387,21 @@ int BX_wild_match (const char *p, const char *str)
 	{
 		char *pattern, *ptr, *ptr2, *arg, *placeholder;
 		int nest = 0;
+		/*
+		 * fjutjur (FJU-57): every \[..\] group recurses once per word in
+		 * it; patterns can come from remote text (ban masks, quit
+		 * reasons).  Bound the depth.  Each level uses up one group of
+		 * at least 4 bytes ("\[\]") of a pattern that fits in my_buff,
+		 * so a pattern that fits never reaches this; it only bounds the
+		 * stack.
+		 */
+		static int depth = 0, budget = 0;
+
+		if (depth > BIG_BUFFER_SIZE / 4)
+			return 0;
+		/* and bound the total: groups of many "" words multiply */
+		if (depth == 0)
+			budget = 4096;
 
 		/*
 		 * Only make the copy if we're going to be tearing it apart.
@@ -403,6 +418,12 @@ int BX_wild_match (const char *p, const char *str)
 		 */
 		do
 		{
+			/* fjutjur (FJU-57): a trailing backslash; ptr + 2 would be past the end */
+			if (!ptr[1])
+			{
+				ptr = NULL;
+				break;
+			}
 			switch (ptr[1]) 
 			{
 					/* step over it and add to nest */
@@ -452,7 +473,12 @@ int BX_wild_match (const char *p, const char *str)
 				 * The total_explicit we return is whatever
 				 * sub-pattern has the highest total_explicit
 				 */
-				if ((tmpval = wild_match(my_buff, str)))
+				if (--budget < 0)
+					break;
+				depth++;
+				tmpval = wild_match(my_buff, str);
+				depth--;
+				if (tmpval)
 				{
 					if (tmpval > best_total)
 						best_total = tmpval;

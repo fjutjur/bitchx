@@ -1353,6 +1353,9 @@ static	void p_nick(char *from, char **ArgList)
 	char	*line;
 	
 	line = ArgList[0];
+	/* fjutjur (FJU-57): not a nick (whitespace, comma, CR/LF, or a leading '/' or ':') */
+	if (!line || !*line || *line == '/' || *line == ':' || strpbrk(line, " \t\r\n,"))
+		return;
 	if (!my_stricmp(from, get_server_nickname(from_server)))
 	{
 		accept_server_nickname(from_server, line);
