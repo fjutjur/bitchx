@@ -2638,7 +2638,7 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 					   sizeof(ar_hostbuf)-1 )) < 0)
 				return ans;	/* fjutjur (FJU-57): was cp += n, i.e. backwards */
 			ar_hostbuf[HOSTLEN] = 0;
-			cp += n;
+			cp += dlen;	/* fjutjur (FJU-57): the record's length, not the name's */
 			len = strlen(ar_hostbuf)+1;
 			/*
 			 * copy the returned hostname into the host name
@@ -2693,7 +2693,7 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 	int	rc, i, n, a;
 
 	rc = recv(ar_resfd, ar_rcvbuf, sizeof(ar_rcvbuf), 0);
-	if (rc <= 0)
+	if (rc < HFIXEDSZ)	/* fjutjur (FJU-57): shorter than a DNS header */
 		goto getres_err;
 
 	ar_reinfo.re_replies++;
@@ -2750,6 +2750,12 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 	    }
 
 	a = ar_procanswer(rptr, &hptr, ar_rcvbuf, ar_rcvbuf+rc);
+	/*
+	 * fjutjur (FJU-57): an answer that was cut short or malformed is a
+	 * failure, not an empty success (and RES_CHECKPTR needs h_name).
+	 */
+	if (a <= 0 || (!rptr->re_he.h_name && !rptr->re_he.h_addr_list[0].s_addr))
+		goto getres_err;
 
 	if ((rptr->re_type == T_PTR) && (_res.options & RES_CHECKPTR))
 	    {
