@@ -26,7 +26,8 @@
  * fingerprint is 64 hex digits, colons optional, as printed by
  *     openssl x509 -noout -fingerprint -sha256
  * Several lines for the same host and port are allowed; any may match.
- * See doc/tls.txt.
+ * /TLS PIN, /TLS UNPIN and /TLS PINS edit and list the file from the
+ * client.  See doc/tls.txt.
  */
 
 #ifndef TLS_UNIT_TEST
@@ -46,6 +47,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <sys/select.h>
 
 #include "tls.h"
 
@@ -194,25 +201,561 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 	return found ? -1 : 0;
 }
 
-#if defined(HAVE_LIBSSL) && !defined(TLS_UNIT_TEST)
+/*
+ * Editing the pins file: /TLS PIN, /TLS UNPIN, /TLS PINS (fjutjur, FJU-57).
+ *
+ * The editor is stricter than the reader: it changes the file only when
+ * every line is blank, a comment, or a complete entry, so the result reads
+ * back exactly as meant.  Other lines, comments included, are kept byte for
+ * byte.  The new contents go to a new file (mode 0600) in the same
+ * directory, are checked with tls_pin_check(), and then replace the old
+ * file with rename().  An fcntl() lock on the pins file keeps two clients
+ * editing at the same time from losing each other's change.
+ */
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <fcntl.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <time.h>
-#include <openssl/x509v3.h>
+#define PINS_FILE_MAX	(256 * 1024)
 
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-#error "TLS certificate checks need OpenSSL 1.1.0 or later; configure --without-ssl"
+/* A host name as an entry may hold it: 1-255 printable ASCII, no '#'. */
+int tls_pin_host_ok(const char *h)
+{
+	size_t n;
+
+	for (n = 0; h[n]; n++)
+		if ((unsigned char)h[n] <= ' ' || (unsigned char)h[n] > '~' || h[n] == '#')
+			return 0;
+	return n > 0 && n <= 255;
+}
+
+/*
+ * One line (len bytes, no newline), split the way tls_pin_check() splits
+ * it.  Returns 0 for a blank or comment line, 1 for a complete entry
+ * (host, port and fp set; host has room for 256 bytes), -1 otherwise.
+ */
+static int parse_pin_entry(const char *line, size_t len, char *host, int *port, unsigned char fp[32])
+{
+	char buf[PIN_LINE_MAX], *h, *p, *fps, *extra, *end, *save = NULL, *c;
+	long lport;
+
+	if (len >= PIN_LINE_MAX || memchr(line, '\0', len))
+		return -1;
+	memcpy(buf, line, len);
+	buf[len] = '\0';
+	if ((c = strchr(buf, '#')))
+		*c = '\0';
+	if (!(h = strtok_r(buf, " \t\r\n", &save)))
+		return 0;
+	p = strtok_r(NULL, " \t\r\n", &save);
+	fps = strtok_r(NULL, " \t\r\n", &save);
+	extra = strtok_r(NULL, " \t\r\n", &save);
+	if (!p || !fps || extra || !tls_pin_host_ok(h))
+		return -1;
+	errno = 0;
+	lport = strtol(p, &end, 10);
+	if (*end || errno || lport < 1 || lport > 65535)
+		return -1;
+	if (tls_parse_fingerprint(fps, fp) < 0)
+		return -1;
+	strcpy(host, h);		/* at most 255 bytes, see tls_pin_host_ok() */
+	*port = (int)lport;
+	return 1;
+}
+
+/* The whole file into a new buffer (caller frees).  errno EFBIG if too big. */
+static int read_fd_all(int fd, char **out, size_t *outlen)
+{
+	char *buf;
+	size_t len = 0;
+	ssize_t r;
+
+	if (!(buf = malloc(PINS_FILE_MAX + 1)))
+		return -1;
+	while (len < PINS_FILE_MAX + 1)
+	{
+		if ((r = read(fd, buf + len, PINS_FILE_MAX + 1 - len)) < 0)
+		{
+			if (errno == EINTR)
+				continue;
+			free(buf);
+			return -1;
+		}
+		if (r == 0)
+			break;
+		len += r;
+	}
+	if (len > PINS_FILE_MAX)
+	{
+		free(buf);
+		errno = EFBIG;
+		return -1;
+	}
+	*out = buf;
+	*outlen = len;
+	return 0;
+}
+
+/*
+ * Call fn for every line of data: kind 1 with the entry, kind -1 (host
+ * NULL) for a line that is not a valid entry.  Stops and returns fn's
+ * result if it is nonzero.
+ */
+typedef int (*pin_line_fn)(void *, int, int, const char *, size_t, const char *, int, const unsigned char *);
+
+static int scan_pins(const char *data, size_t len, pin_line_fn fn, void *arg)
+{
+	char host[256];
+	unsigned char fp[32];
+	size_t start, i, l;
+	int lineno = 0, kind, port = 0, r;
+
+	memset(fp, 0, sizeof fp);
+	for (start = 0; start < len; start = i + 1)
+	{
+		for (i = start; i < len && data[i] != '\n'; i++)
+			;
+		l = i - start;
+		lineno++;
+		kind = parse_pin_entry(data + start, l, host, &port, fp);
+		if ((r = fn(arg, lineno, kind, data + start, l + (i < len), kind == 1 ? host : NULL, port, fp)))
+			return r;
+	}
+	return 0;
+}
+
+static void pin_err(char *err, size_t errlen, const char *fmt, const char *path, const char *what)
+{
+	snprintf(err, errlen, fmt, path, what);
+}
+
+/*
+ * Open the pins file for editing and lock it.  Returns the descriptor,
+ * -2 if it doesn't exist and create is 0, or -1 with err set.
+ */
+static int open_pins_locked(const char *path, int create, char *err, size_t errlen)
+{
+	struct stat st, now;
+	struct flock fl;
+	int fd, tries, waits;
+
+	for (tries = 0; tries < 10; tries++)
+	{
+#ifdef O_NOFOLLOW
+		fd = open(path, O_RDWR | (create ? O_CREAT : 0) | O_NOFOLLOW, 0600);
+#else
+		if (lstat(path, &st) == 0 && S_ISLNK(st.st_mode))
+		{
+			errno = ELOOP;
+			fd = -1;
+		}
+		else
+			fd = open(path, O_RDWR | (create ? O_CREAT : 0), 0600);
 #endif
-#ifndef SSL_OP_NO_RENEGOTIATION
-/* fjutjur (FJU-57): without it a renegotiation could change the checked certificate */
-#error "TLS certificate checks need SSL_OP_NO_RENEGOTIATION (OpenSSL 1.1.0h or later); configure --without-ssl"
-#endif
+		if (fd < 0)
+		{
+			if (errno == ENOENT && !create)
+				return -2;
+			if (errno == ELOOP)
+				pin_err(err, errlen, "%s is a symbolic link%s; edit it by hand", path, "");
+			else
+				pin_err(err, errlen, "can't open %s: %s", path, strerror(errno));
+			return -1;
+		}
+		if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid())
+		{
+			pin_err(err, errlen, "%s is not a regular file of yours%s; edit it by hand", path, "");
+			close(fd);
+			return -1;
+		}
+		memset(&fl, 0, sizeof fl);
+		fl.l_type = F_WRLCK;
+		fl.l_whence = SEEK_SET;
+		/* another client holds it only for a moment; wait up to 2 s */
+		for (waits = 0; fcntl(fd, F_SETLK, &fl) < 0; waits++)
+		{
+			struct timeval tv;
 
+			if ((errno != EACCES && errno != EAGAIN && errno != EINTR) || waits >= 20)
+			{
+				pin_err(err, errlen, "can't lock %s: %s", path, strerror(errno));
+				close(fd);
+				return -1;
+			}
+			tv.tv_sec = 0;
+			tv.tv_usec = 100000;
+			select(0, NULL, NULL, NULL, &tv);
+		}
+		/* still the file at path, not one another client renamed away? */
+		if (lstat(path, &now) == 0 && now.st_dev == st.st_dev && now.st_ino == st.st_ino)
+			return fd;
+		close(fd);
+	}
+	pin_err(err, errlen, "%s keeps changing%s; try again", path, "");
+	return -1;
+}
+
+/* Write data to a new file next to path; its name in *tmp (caller frees). */
+static int write_pins_tmp(const char *path, const char *data, size_t len, char **tmp, char *err, size_t errlen)
+{
+	size_t off = 0, n = strlen(path) + 8;
+	ssize_t w;
+	int fd;
+
+	if (!(*tmp = malloc(n)))
+	{
+		pin_err(err, errlen, "can't write %s: %s", path, strerror(ENOMEM));
+		return -1;
+	}
+	snprintf(*tmp, n, "%s.XXXXXX", path);
+	if ((fd = mkstemp(*tmp)) < 0)
+	{
+		pin_err(err, errlen, "can't create a new file next to %s: %s", path, strerror(errno));
+		free(*tmp);
+		*tmp = NULL;
+		return -1;
+	}
+	if (fchmod(fd, 0600) < 0)
+		goto fail;
+	while (off < len)
+	{
+		if ((w = write(fd, data + off, len - off)) < 0)
+		{
+			if (errno == EINTR)
+				continue;
+			goto fail;
+		}
+		off += w;
+	}
+	if (fsync(fd) < 0)
+		goto fail;
+	if (close(fd) < 0)
+	{
+		fd = -1;
+		goto fail;
+	}
+	return 0;
+fail:
+	pin_err(err, errlen, "can't write %s: %s", *tmp, strerror(errno));
+	if (fd >= 0)
+		close(fd);
+	unlink(*tmp);
+	free(*tmp);
+	*tmp = NULL;
+	return -1;
+}
+
+struct pin_edit {
+	const char *host;
+	int port;			/* 0: any port (removing only) */
+	const unsigned char *fp;	/* NULL: any fingerprint (removing only) */
+	int add;
+	int bad;			/* first line that is not a valid entry */
+	int matches;			/* entries for host/port (and fp, if given) */
+	int others;			/* adding: entries for host/port with another fp */
+	char *out;
+	size_t outlen;
+	tls_pin_fn fn;
+	void *arg;
+};
+
+static int pin_matches(const struct pin_edit *e, const char *host, int port, const unsigned char *fp)
+{
+	return host && !strcasecmp(host, e->host) && (!e->port || port == e->port)
+		&& (!e->fp || !memcmp(fp, e->fp, 32));
+}
+
+static int edit_line(void *arg, int lineno, int kind, const char *line, size_t len, const char *host, int port, const unsigned char *fp)
+{
+	struct pin_edit *e = arg;
+
+	if (kind < 0)
+	{
+		e->bad = lineno;
+		return 1;
+	}
+	if (kind == 1 && pin_matches(e, host, port, fp))
+	{
+		e->matches++;
+		if (!e->add)
+			return 0;	/* drop the line */
+	}
+	else if (kind == 1 && e->add && !strcasecmp(host, e->host) && port == e->port)
+		e->others++;
+	memcpy(e->out + e->outlen, line, len);
+	e->outlen += len;
+	return 0;
+}
+
+static int report_line(void *arg, int lineno, int kind, const char *line, size_t len, const char *host, int port, const unsigned char *fp)
+{
+	struct pin_edit *e = arg;
+
+	if (kind == 1 && pin_matches(e, host, port, fp) && e->fn)
+		e->fn(e->arg, lineno, host, port, fp);
+	return 0;
+}
+
+static int count_line(void *arg, int lineno, int kind, const char *line, size_t len, const char *host, int port, const unsigned char *fp)
+{
+	struct pin_edit *e = arg;
+
+	if (kind < 0)
+		e->bad = lineno;
+	else if (kind == 1 && pin_matches(e, host, port, fp))
+		e->matches++;
+	return 0;
+}
+
+/*
+ * The new file at tmp: every line valid, and the entry there once (adding)
+ * or gone (removing); tls_pin_check() agrees where it can tell.
+ */
+static int pins_written_ok(const char *tmp, const struct pin_edit *want)
+{
+	static const unsigned char zero[32];
+	struct pin_edit c;
+	char *data;
+	size_t len;
+	int fd, r;
+
+	if ((fd = open(tmp, O_RDONLY)) < 0)
+		return 0;
+	r = read_fd_all(fd, &data, &len);
+	close(fd);
+	if (r < 0)
+		return 0;
+	memset(&c, 0, sizeof c);
+	c.host = want->host;
+	c.port = want->port;
+	c.fp = want->fp;
+	scan_pins(data, len, count_line, &c);
+	free(data);
+	if (c.bad || c.matches != (want->add ? 1 : 0))
+		return 0;
+	if (want->add)
+		return tls_pin_check(tmp, want->host, want->port, want->fp) == 1;
+	if (want->port && want->fp)
+		return tls_pin_check(tmp, want->host, want->port, want->fp) != 1;
+	if (want->port)		/* no entry left for host/port: any fingerprint gives 0 */
+		return tls_pin_check(tmp, want->host, want->port, zero) == 0;
+	return 1;
+}
+
+/*
+ * Add the entry host port fp (add != 0), or remove the entries for host
+ * (port 0: on any port; fp NULL: with any fingerprint).  Calls fn for each
+ * removed entry once the file has been replaced.  Returns 1 if the entry
+ * was added, 0 if it was there already, or the number of entries removed;
+ * -1 with err set if nothing could be changed.  *others: entries for
+ * host/port with another fingerprint (adding only).
+ */
+int tls_pins_edit(const char *path, const char *host, int port, const unsigned char *fp, int add,
+		  tls_pin_fn fn, void *arg, int *others, char *err, size_t errlen)
+{
+	struct pin_edit e;
+	char *data = NULL, *tmp = NULL, fps[96];
+	size_t len;
+	int fd, result = -1;
+
+	memset(&e, 0, sizeof e);
+	if (others)
+		*others = 0;
+	if (!tls_pin_host_ok(host) || port < (add ? 1 : 0) || port > 65535 || (add && !fp))
+	{
+		pin_err(err, errlen, "not a valid pin for %s%s", path, "");
+		return -1;
+	}
+	if ((fd = open_pins_locked(path, add, err, errlen)) == -2)
+		return 0;		/* removing: no file, no pins */
+	if (fd < 0)
+		return -1;
+	if (read_fd_all(fd, &data, &len) < 0)
+	{
+		if (errno == EFBIG)
+			pin_err(err, errlen, "%s is larger than 256 KB%s; edit it by hand", path, "");
+		else
+			pin_err(err, errlen, "can't read %s: %s", path, strerror(errno));
+		goto done;
+	}
+
+	e.host = host;
+	e.port = port;
+	e.fp = fp;
+	e.add = add;
+	e.fn = fn;
+	e.arg = arg;
+	/* adding: the old contents, a newline, "host port fp\n" (at most 359 bytes) */
+	if (!(e.out = malloc(len + 400)))
+	{
+		pin_err(err, errlen, "can't edit %s: %s", path, strerror(ENOMEM));
+		goto done;
+	}
+	scan_pins(data, len, edit_line, &e);
+	if (e.bad)
+	{
+		snprintf(err, errlen, "line %d of %s is not a valid entry; fix or remove it by hand first", e.bad, path);
+		goto done;
+	}
+	if (add)
+	{
+		if (others)
+			*others = e.others;
+		if (e.matches)
+		{
+			result = 0;
+			goto done;
+		}
+		if (e.outlen && e.out[e.outlen - 1] != '\n')
+			e.out[e.outlen++] = '\n';
+		tls_format_fingerprint(fp, fps);
+		e.outlen += sprintf(e.out + e.outlen, "%s %d %s\n", host, port, fps);
+	}
+	else if (!e.matches)
+	{
+		result = 0;
+		goto done;
+	}
+
+	if (write_pins_tmp(path, e.out, e.outlen, &tmp, err, errlen) < 0)
+		goto done;
+	/* read the new file back, strictly and the way a connection will */
+	if (!pins_written_ok(tmp, &e))
+	{
+		pin_err(err, errlen, "the new %s did not read back as expected%s; nothing changed", path, "");
+		unlink(tmp);
+		goto done;
+	}
+	if (rename(tmp, path) < 0)
+	{
+		pin_err(err, errlen, "can't replace %s: %s", path, strerror(errno));
+		unlink(tmp);
+		goto done;
+	}
+	if (add)
+		result = 1;
+	else
+	{
+		result = e.matches;
+		scan_pins(data, len, report_line, &e);
+	}
+done:
+	free(tmp);
+	free(data);
+	free(e.out);
+	close(fd);		/* drops the lock */
+	return result;
+}
+
+struct pin_list {
+	tls_pin_fn fn;
+	void *arg;
+	int n;
+};
+
+static int list_line(void *arg, int lineno, int kind, const char *line, size_t len, const char *host, int port, const unsigned char *fp)
+{
+	struct pin_list *l = arg;
+
+	if (kind == 1)
+		l->n++;
+	if (kind && l->fn)
+		l->fn(l->arg, lineno, host, kind == 1 ? port : 0, kind == 1 ? fp : NULL);
+	return 0;
+}
+
+/*
+ * Call fn for every entry in the pins file, and with host NULL for every
+ * line that is not a valid entry.  Returns the number of entries, -2 if
+ * there is no pins file, -1 with err set if it can't be read.
+ */
+int tls_pins_list(const char *path, tls_pin_fn fn, void *arg, char *err, size_t errlen)
+{
+	struct pin_list l;
+	char *data;
+	size_t len;
+	int fd, r;
+
+	if ((fd = open(path, O_RDONLY)) < 0)
+	{
+		if (errno == ENOENT)
+			return -2;
+		pin_err(err, errlen, "can't open %s: %s", path, strerror(errno));
+		return -1;
+	}
+	r = read_fd_all(fd, &data, &len);
+	if (r < 0)
+	{
+		if (errno == EFBIG)
+			pin_err(err, errlen, "%s is larger than 256 KB%s", path, "");
+		else
+			pin_err(err, errlen, "can't read %s: %s", path, strerror(errno));
+		close(fd);
+		return -1;
+	}
+	close(fd);
+	memset(&l, 0, sizeof l);
+	l.fn = fn;
+	l.arg = arg;
+	scan_pins(data, len, list_line, &l);
+	free(data);
+	return l.n;
+}
+
+/*
+ * Certificates refused in this session, by host and port, so that
+ * /TLS PIN can check that the fingerprint the user typed is the one the
+ * server actually sent.  The last few are kept.
+ */
+#define TLS_REFUSALS	8
+
+static struct tls_refusal {
+	char host[256];
+	int port;
+	unsigned char fp[32];
+	int used;
+} tls_refusals[TLS_REFUSALS];
+static unsigned int tls_refusal_next;
+
+void tls_note_refusal(const char *host, int port, const unsigned char fp[32])
+{
+	struct tls_refusal *r = NULL;
+	int i;
+
+	if (!host || !tls_pin_host_ok(host) || port < 1 || port > 65535)
+		return;
+	for (i = 0; i < TLS_REFUSALS && !r; i++)
+		if (tls_refusals[i].used && tls_refusals[i].port == port && !strcasecmp(tls_refusals[i].host, host))
+			r = &tls_refusals[i];
+	if (!r)
+		r = &tls_refusals[tls_refusal_next++ % TLS_REFUSALS];
+	strcpy(r->host, host);
+	r->port = port;
+	memcpy(r->fp, fp, 32);
+	r->used = 1;
+}
+
+/*
+ * port > 0: 1 and the refused fingerprint in fp if host:port was refused,
+ * else 0.  port 0: the number of ports host was refused on, the last one
+ * found in *found_port and its fingerprint in fp.
+ */
+int tls_refusal_find(const char *host, int port, unsigned char fp[32], int *found_port)
+{
+	int i, n = 0;
+
+	for (i = 0; i < TLS_REFUSALS; i++)
+	{
+		if (!tls_refusals[i].used || strcasecmp(tls_refusals[i].host, host))
+			continue;
+		if (port && tls_refusals[i].port != port)
+			continue;
+		n++;
+		memcpy(fp, tls_refusals[i].fp, 32);
+		if (found_port)
+			*found_port = tls_refusals[i].port;
+	}
+	return n;
+}
+
+#ifndef TLS_UNIT_TEST
 /* Caller frees the result. */
 static char *pins_path(void)
 {
@@ -237,6 +780,251 @@ static char *pins_path(void)
 	new_free(&exp);
 	return path;
 }
+
+/* "host:port", or "[host]:port" for an IPv6 address (which has colons). */
+static void tls_hostport(char *buf, size_t size, const char *host, int port)
+{
+	if (port)
+		snprintf(buf, size, strchr(host, ':') ? "[%s]:%d" : "%s:%d", host, port);
+	else
+		snprintf(buf, size, "%s", host);
+}
+
+/*
+ * Split "host:port", "[host]:port" or "host" (port 0) in place.
+ * Returns 0, or -1 if it is not a valid host (and port).
+ */
+static int split_hostport(char *arg, char **host, int *port)
+{
+	char *c, *end;
+	long l;
+
+	*port = 0;
+	*host = arg;
+	if (*arg == '[')
+	{
+		if (!(c = strchr(arg, ']')))
+			return -1;
+		*c++ = '\0';
+		*host = arg + 1;
+		if (!*c)
+			return tls_pin_host_ok(*host) ? 0 : -1;
+		if (*c++ != ':')
+			return -1;
+	}
+	else if ((c = strchr(arg, ':')) && c == strrchr(arg, ':'))
+		*c++ = '\0';
+	else
+		return tls_pin_host_ok(arg) ? 0 : -1;	/* no port, or a bare IPv6 address */
+
+	if (!isdigit((unsigned char)*c))
+		return -1;
+	errno = 0;
+	l = strtol(c, &end, 10);
+	if (*end || errno || l < 1 || l > 65535)
+		return -1;
+	*port = (int)l;
+	return tls_pin_host_ok(*host) ? 0 : -1;
+}
+
+/* A fingerprint as typed, or as openssl prints it ("Fingerprint=AB:CD:...") */
+static int tls_read_fingerprint(const char *arg, unsigned char fp[32])
+{
+	const char *eq = strrchr(arg, '=');
+
+	return tls_parse_fingerprint(eq ? eq + 1 : arg, fp);
+}
+
+static void tls_usage(void)
+{
+	say("Usage: /TLS PIN host[:port] fingerprint, /TLS PINS, /TLS UNPIN host[:port] [fingerprint]");
+	say("TLS: see doc/tls.txt (the pins file and how to check a fingerprint)");
+}
+
+static void tls_say_pin(void *arg, int lineno, const char *host, int port, const unsigned char *fp)
+{
+	char fps[96];
+
+	if (!host)
+	{
+		say("TLS:   line %d: not a valid entry; BitchX may refuse servers because of it", lineno);
+		return;
+	}
+	tls_format_fingerprint(fp, fps);
+	say("TLS:   %s %d %s", host, port, fps);
+}
+
+static void tls_say_removed(void *arg, int lineno, const char *host, int port, const unsigned char *fp)
+{
+	char fps[96];
+
+	tls_format_fingerprint(fp, fps);
+	say("TLS: removed %s %d %s", host, port, fps);
+}
+
+static void tls_pin_cmd(const char *path, char *args)
+{
+	char *hp = next_arg(args, &args), *fparg = next_arg(args, &args), *host;
+	char err[BIG_BUFFER_SIZE/2], where[300], fps[96];
+	unsigned char fp[32], sent[32];
+	int port, n, others;
+
+	/* openssl x509 -fingerprint prints "sha256 Fingerprint=AB:CD:..." */
+	if (fparg && !my_stricmp(fparg, "sha256") && args && *args)
+		fparg = next_arg(args, &args);
+	if (!hp || !fparg || (args && *args))
+	{
+		tls_usage();
+		return;
+	}
+	if (split_hostport(hp, &host, &port) < 0)
+	{
+		say("TLS: not a server name (host or host:port)");
+		return;
+	}
+	if (tls_read_fingerprint(fparg, fp) < 0)
+	{
+		say("TLS: not a SHA-256 fingerprint (64 hex digits, colons optional)");
+		return;
+	}
+#ifndef HAVE_LIBSSL
+	say("TLS: this BitchX was built without TLS (configure --with-ssl); there is nothing to pin");
+	return;
+#endif
+	/*
+	 * Only the certificate this server was refused with: a fingerprint
+	 * that has not been compared with anything is not pinned.
+	 */
+	n = tls_refusal_find(host, port, sent, port ? NULL : &port);
+	tls_hostport(where, sizeof where, host, port);
+	if (n == 0)
+	{
+		say("TLS: no certificate from %s was refused in this session", where);
+		say("TLS: /TLS PIN pins only the certificate of a refused connection; try /server -SSL %s first", where);
+		return;
+	}
+	if (n > 1)
+	{
+		say("TLS: %s was refused on more than one port; say which: /TLS PIN %s:port <fingerprint>", host, host);
+		return;
+	}
+	if (memcmp(fp, sent, 32))
+	{
+		say("TLS: that is not the fingerprint %s sent; nothing changed", where);
+		return;
+	}
+	tls_format_fingerprint(fp, fps);
+	say("TLS: pinning %s to the fingerprint you checked: %s", where, fps);
+	n = tls_pins_edit(path, host, port, fp, 1, NULL, NULL, &others, err, sizeof err);
+	if (n < 0)
+	{
+		say("TLS: %s", err);
+		return;
+	}
+	if (n == 0)
+		say("TLS: %s already has that pin in %s", where, path);
+	else
+		say("TLS: pinned: added \"%s %d %s\" to %s", host, port, fps, path);
+	if (others)
+		say("TLS: %s has %d other pin(s); /TLS PINS lists them, /TLS UNPIN %s <fingerprint> removes one", where, others, where);
+	say("TLS: connect with /server -SSL %s", where);
+}
+
+static void tls_unpin_cmd(const char *path, char *args)
+{
+	char *hp = next_arg(args, &args), *fparg = next_arg(args, &args), *host;
+	char err[BIG_BUFFER_SIZE/2], where[300];
+	unsigned char fp[32];
+	int port, n;
+
+	if (!hp || (args && *args))
+	{
+		tls_usage();
+		return;
+	}
+	if (split_hostport(hp, &host, &port) < 0)
+	{
+		say("TLS: not a server name (host or host:port)");
+		return;
+	}
+	if (fparg && tls_read_fingerprint(fparg, fp) < 0)
+	{
+		say("TLS: not a SHA-256 fingerprint (64 hex digits, colons optional)");
+		return;
+	}
+	tls_hostport(where, sizeof where, host, port);
+	n = tls_pins_edit(path, host, port, fparg ? fp : NULL, 0, tls_say_removed, NULL, NULL, err, sizeof err);
+	if (n < 0)
+		say("TLS: %s; nothing changed", err);
+	else if (n == 0)
+		say("TLS: no pin for %s%s in %s", where, fparg ? " with that fingerprint" : "", path);
+	else
+		say("TLS: %d pin(s) removed from %s", n, path);
+}
+
+static void tls_pins_cmd(const char *path)
+{
+	char err[BIG_BUFFER_SIZE/2];
+	int n;
+
+	say("TLS: pins in %s:", path);
+	n = tls_pins_list(path, tls_say_pin, NULL, err, sizeof err);
+	if (n == -2)
+		say("TLS:   none (no pins file)");
+	else if (n < 0)
+		say("TLS: %s", err);
+	else if (n == 0)
+		say("TLS:   none");
+}
+
+/*
+ * /TLS PIN host[:port] fingerprint, /TLS PINS, /TLS UNPIN host[:port]
+ * [fingerprint] (fjutjur, FJU-57): edit the pins file from the client.
+ */
+BUILT_IN_COMMAND(tlscmd)
+{
+	char *sub = next_arg(args, &args), *path;
+
+	if (!sub)
+	{
+		tls_usage();
+		return;
+	}
+	if (!(path = pins_path()))
+	{
+		say("TLS: can't tell where the pins file is (the CTOOLZ_DIR setting)");
+		return;
+	}
+	if (!my_stricmp(sub, "PIN"))
+		tls_pin_cmd(path, args);
+	else if (!my_stricmp(sub, "UNPIN"))
+		tls_unpin_cmd(path, args);
+	else if (!my_stricmp(sub, "PINS"))
+		tls_pins_cmd(path);
+	else
+		tls_usage();
+	new_free(&path);
+}
+#endif /* !TLS_UNIT_TEST */
+
+#if defined(HAVE_LIBSSL) && !defined(TLS_UNIT_TEST)
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <fcntl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <time.h>
+#include <openssl/x509v3.h>
+
+#if OPENSSL_VERSION_NUMBER < 0x10100000L
+#error "TLS certificate checks need OpenSSL 1.1.0 or later; configure --without-ssl"
+#endif
+#ifndef SSL_OP_NO_RENEGOTIATION
+/* fjutjur (FJU-57): without it a renegotiation could change the checked certificate */
+#error "TLS certificate checks need SSL_OP_NO_RENEGOTIATION (OpenSSL 1.1.0h or later); configure --without-ssl"
+#endif
 
 /*
  * SSL_connect() on a socket that is otherwise blocking, but with a total
@@ -333,7 +1121,7 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 {
 	unsigned char fp[32];
 	unsigned int fplen = 0;
-	char fps[96];
+	char fps[96], hp[300];
 	char *path;
 	X509 *cert;
 	long vr;
@@ -357,6 +1145,7 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 	}
 	X509_free(cert);
 	tls_format_fingerprint(fp, fps);
+	tls_hostport(hp, sizeof hp, host, port);
 
 	path = pins_path();
 	pin = path ? tls_pin_check(path, host, port, fp) : -2;
@@ -372,7 +1161,9 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 			say("TLS: refusing %s:%d: the certificate does not match the pinned fingerprint in %s", host, port, path);
 			say("TLS: the server's certificate fingerprint is %s", fps);
 			say("TLS: the server may have changed its certificate, or someone may be intercepting the connection");
-			say("TLS: check the new fingerprint with a source you trust before you change the pin");
+			say("TLS: check the new fingerprint with a source you trust before you change the pin:");
+			say("TLS: /TLS PIN %s <fingerprint> adds it, /TLS UNPIN %s <old fingerprint> removes the old one", hp, hp);
+			tls_note_refusal(host, port, fp);
 			break;
 		case -2:
 			say("TLS: refusing %s:%d: %s can't be read, or its entry for this server is malformed", host, port, path ? path : "the pins file");
@@ -385,10 +1176,12 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 				break;
 			}
 			say("TLS: refusing %s:%d: certificate verification failed: %s", host, port, X509_verify_cert_error_string(vr));
+			if (vr == X509_V_ERR_HOSTNAME_MISMATCH)
+				say("TLS: %s may be a round-robin name: connect to one server by its own name", host);
 			say("TLS: the server's certificate fingerprint is %s", fps);
 			say("TLS: if you trust this server, check that fingerprint with a source you trust (for example its operators)");
-			say("TLS: and then add this line to %s:", path);
-			say("TLS:   %s %d %s", host, port, fps);
+			say("TLS: and then pin it: /TLS PIN %s <fingerprint>", hp);
+			tls_note_refusal(host, port, fp);
 			break;
 	}
 	new_free(&path);

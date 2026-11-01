@@ -42,6 +42,9 @@ Differences you may notice
    without the usual cleanup.
  - After a refused TLS certificate BitchX does not reconnect on its own,
    and /server -SSL takes the full server name (see tls.txt).
+ - New command /TLS: PIN, PINS and UNPIN manage certificate pins from
+   inside BitchX (see tls.txt).  Because of it, /TL no longer abbreviates
+   /TLOCK; type /TLO.
 
 
 Keep INPUT_ALIASES off
