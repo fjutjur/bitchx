@@ -344,10 +344,46 @@ static SIGNAL_HANDLER(sig_refresh_screen)
 	refresh_screen(0, NULL);
 }
 
-/* irc_exit: cleans up and leaves */
+/*
+ * fjutjur (FJU-57): SIGHUP and SIGTERM used to run irc_exit() inside the
+ * handler, that is inside whatever was executing.  When a tmux pane
+ * closes, the tty EOF starts one irc_exit() and the SIGHUP a second one,
+ * which freed the server buffers twice; a signal that lands inside
+ * ctime() deadlocks on glibc's lock and leaves the client stuck forever.
+ * The handler now only notes the signal and wakes the main loop through
+ * a pipe; io() calls irc_exit().  A second signal while one is pending
+ * ends the client at once, so a client that never gets back to the main
+ * loop can still be stopped.
+ */
+static volatile sig_atomic_t exit_signal = 0;
+static int exit_pipe[2] = { -1, -1 };
+
 static SIGNAL_HANDLER(irc_exit_old)
 {
-	irc_exit(1,NULL, NULL);
+	int saved_errno = errno;
+	ssize_t unused_result = 0;
+
+	if (exit_signal)
+		_exit(1);
+	exit_signal = 1;
+	if (exit_pipe[1] != -1)
+		unused_result = write(exit_pipe[1], "x", 1);
+	(void)unused_result;
+	errno = saved_errno;
+}
+
+static void init_exit_pipe(void)
+{
+	if (pipe(exit_pipe) == -1)
+	{
+		/* io() still sees the flag, just later */
+		exit_pipe[0] = exit_pipe[1] = -1;
+		return;
+	}
+	fcntl(exit_pipe[0], F_SETFD, FD_CLOEXEC);
+	fcntl(exit_pipe[1], F_SETFD, FD_CLOEXEC);
+	fcntl(exit_pipe[1], F_SETFL, O_NONBLOCK);
+	new_open(exit_pipe[0]);
 }
 
 volatile int dead_children_processes;
@@ -390,6 +426,15 @@ static SIGNAL_HANDLER(sigusr3)
 void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 {
 	char buffer[BIG_BUFFER_SIZE];
+	static int in_exit = 0;
+
+	/*
+	 * fjutjur (FJU-57): an exit started during the exit (from an EXIT
+	 * hook, or the main loop seeing a signal): the outer call finishes it.
+	 */
+	if (in_exit)
+		return;
+	in_exit = 1;
 		
 	logger(current_window, NULL, 0);
 	if (get_int_var(MSGLOG_VAR))
@@ -447,6 +492,7 @@ void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 		exit(0);
 #endif
 	}
+	in_exit = 0;
 }
 
 #ifndef WANT_CORE
@@ -1219,6 +1265,9 @@ void BX_io (const char *what)
 #ifdef GUI
 	gui_setfd(&rd);
 #endif
+	/* fjutjur (FJU-57): SIGHUP/SIGTERM wake us through this pipe */
+	if (exit_pipe[0] != -1)
+		FD_SET(exit_pipe[0], &rd);
 
 	clock_timeout = 60 - (my_now.tv_sec % 60);
 	if (cpu_saver && get_int_var(CPU_SAVER_EVERY_VAR))
@@ -1291,6 +1340,10 @@ void BX_io (const char *what)
 			break;
 		} 
 	}
+
+	/* fjutjur (FJU-57): leave here, outside any signal handler */
+	if (exit_signal)
+		irc_exit(1, NULL, NULL);
 
 	get_time(&my_now);
 	now = my_now.tv_sec;
@@ -1509,6 +1562,7 @@ int main(int argc, char *argv[], char *envp[])
 	my_signal(SIGBUS, coredump, 0);
 #endif
 	my_signal(SIGQUIT, SIG_IGN, 0);
+	init_exit_pipe();
 #ifdef WANT_DETACH
 	set_detach_on_hup(NULL, NULL, DEFAULT_DETACH_ON_HUP);
 #else
