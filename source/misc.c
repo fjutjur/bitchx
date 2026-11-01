@@ -3472,6 +3472,9 @@ void BX_close_socketread(int s)
 
 int BX_check_socket(int s)
 {
+	/* fjutjur (FJU-57): script functions pass any number */
+	if (s < 0 || s >= FD_SETSIZE)
+		return 0;
 	if (s != -1 && sock_manager.count && sock_manager.sockets[s].is_read)
 		return 1;
 	return 0;
