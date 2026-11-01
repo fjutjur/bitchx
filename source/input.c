@@ -343,6 +343,13 @@ extern void	BX_update_input (int update)
 			INPUT_ONSCREEN = 0;
 		else
 			INPUT_ONSCREEN = START_ZONE - WIDTH - INPUT_PROMPT_LEN;
+		/*
+		 * fjutjur (FJU-57): a prompt longer than a zone (e.g. "[$C] " for
+		 * a very long channel name from the server) made this negative,
+		 * and the input line was drawn from before the buffer.
+		 */
+		if (INPUT_ONSCREEN < 0)
+			INPUT_ONSCREEN = 0;
 
 		/*
 		 * And the cursor is simply how many characters away THIS_POS is

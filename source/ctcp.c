@@ -1392,7 +1392,7 @@ extern 	char *do_ctcp (char *from, char *to, char *str)
 	reset_display_target();
 
 	in_ctcp_flag--;
-	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);
+	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);	/* callers pass BIG_BUFFER_SIZE+1 bytes (fjutjur FJU-57) */
 	return str;
 }
 
@@ -1518,7 +1518,7 @@ extern 	char *do_notice_ctcp (char *from, char *to, char *str)
 	/* Reset the window level/logging */
 	reset_display_target();
 
-	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);
+	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);	/* callers pass BIG_BUFFER_SIZE+1 bytes (fjutjur FJU-57) */
 	return str;
 }
 

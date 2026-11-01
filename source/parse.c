@@ -489,6 +489,7 @@ static void p_privmsg(char *from, char **Args)
 	char *high;
 	ChannelList *channel = NULL;
 	NickList *tmpnick = NULL;
+	char	ctcp_text[BIG_BUFFER_SIZE + 1];
 	
 	if (!from)
 		return;
@@ -501,7 +502,13 @@ static void p_privmsg(char *from, char **Args)
 
 	doing_privmsg = 1;
 
-	ptr = do_ctcp(from, to, ptr);
+	/*
+	 * fjutjur (FJU-57): do_ctcp() writes its expanded text back, up to
+	 * BIG_BUFFER_SIZE bytes; ptr points well into the server's line
+	 * buffer, so give it a buffer of its own.
+	 */
+	strlcpy(ctcp_text, ptr, sizeof ctcp_text);
+	ptr = do_ctcp(from, to, ctcp_text);
 	if (!ptr || !*ptr)
 	{
 		doing_privmsg = 0;
@@ -1003,6 +1010,18 @@ static	void p_channel(char *from, char **ArgList)
 			     if (*c == 'o') op = 1;
 			else if (*c == 'v') vo = 1;
 		}
+	}
+	/*
+	 * fjutjur (FJU-57): a channel name has no space, comma, CR or LF.
+	 * The server could make us "join" "#c,//exec x;#"; it became the
+	 * current channel, and the next line typed there was split at the
+	 * comma and the second part run as a command.
+	 */
+	if (!*channel || !is_channel(channel) || strpbrk(channel, " ,\t\a\r\n"))
+	{
+		reset_display_target();
+		fake();
+		return;
 	}
 	if (op)
 		strcat(extra, " (+o)");
