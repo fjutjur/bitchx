@@ -2665,7 +2665,9 @@ char *BX_strip_ansi(const char *str)
 					     isdigit((unsigned char)this_char());
 					     next_char())
 					{
-					    n = n * 10 + (this_char() - '0');
+					    /* Stop growing at a value no code uses (FJU-57). */
+					    if (n < 100000)
+						n = n * 10 + (this_char() - '0');
 					}
 
 					args[nargs++] = n;
