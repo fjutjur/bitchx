@@ -99,35 +99,56 @@ void tls_format_fingerprint(const unsigned char fp[32], char out[96])
 }
 
 /*
+ * Read one line of at most size-1 characters into buf, without the newline.
+ * Returns -1 at end of file, 1 if the line was too long or contained a NUL
+ * byte (buf then holds only part of it), 0 otherwise.
+ */
+static int read_pin_line(FILE *f, char *buf, size_t size)
+{
+	size_t n = 0;
+	int c, bad = 0;
+
+	if ((c = getc(f)) == EOF)
+		return -1;
+	for (; c != EOF && c != '\n'; c = getc(f))
+	{
+		if (c == '\0' || n + 1 >= size)
+			bad = 1;
+		else
+			buf[n++] = c;
+	}
+	buf[n] = '\0';
+	return bad;
+}
+
+/*
  * Look host/port up in the pins file at 'path'.  Returns
  *    1  there is an entry for host/port and one of them matches fp
  *    0  no entry for host/port (or no pins file at all)
  *   -1  there are entries for host/port, none matches fp
- *   -2  the file can't be read, or an entry for host/port is malformed
+ *   -2  the file can't be read, an entry for host/port is malformed, or
+ *       a line is too long or contains a NUL byte (it might be an entry
+ *       for host/port that can't be read whole)
  * Both negative results mean: refuse the connection.
  */
 int tls_pin_check(const char *path, const char *host, int port, const unsigned char fp[32])
 {
 	char line[PIN_LINE_MAX];
 	FILE *f;
-	int found = 0, result = 0;
+	int found = 0, result = 0, bad;
 
 	if (!(f = fopen(path, "r")))
 		return (errno == ENOENT) ? 0 : -2;
 
-	while (fgets(line, sizeof line, f))
+	while ((bad = read_pin_line(f, line, sizeof line)) >= 0)
 	{
 		char *h, *p, *fps, *extra, *end, *save = NULL;
 		unsigned char want[32];
 		long lport;
 
-		if (!strchr(line, '\n') && !feof(f))
+		if (bad)
 		{
-			int c;
-
-			/* Too long to be a pin: skip the rest of it. */
-			while ((c = getc(f)) != EOF && c != '\n')
-				;
+			result = -2;
 			continue;
 		}
 		if ((h = strchr(line, '#')))
@@ -177,10 +198,19 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <fcntl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <time.h>
 #include <openssl/x509v3.h>
 
 #if OPENSSL_VERSION_NUMBER < 0x10100000L
 #error "TLS certificate checks need OpenSSL 1.1.0 or later; configure --without-ssl"
+#endif
+#ifndef SSL_OP_NO_RENEGOTIATION
+/* fjutjur (FJU-57): without it a renegotiation could change the checked certificate */
+#error "TLS certificate checks need SSL_OP_NO_RENEGOTIATION (OpenSSL 1.1.0h or later); configure --without-ssl"
 #endif
 
 /* Caller frees the result. */
@@ -194,9 +224,57 @@ static char *pins_path(void)
 	new_free(&copy);
 	if (!exp)
 		return NULL;
+	/*
+	 * expand_twiddle() cuts at BIG_BUFFER_SIZE/4 bytes; a cut path could
+	 * name a missing file, which would read as "no pins".  Refuse instead.
+	 */
+	if (strlen(exp) >= BIG_BUFFER_SIZE/4)
+	{
+		new_free(&exp);
+		return NULL;
+	}
 	path = m_sprintf("%s/tls_pins", exp);
 	new_free(&exp);
 	return path;
+}
+
+/*
+ * SSL_connect() on a socket that is otherwise blocking, but with a total
+ * deadline: the socket is non-blocking during the handshake and we wait
+ * in select() for at most what is left of 'seconds' (30 if 0).  A peer
+ * that stalls or drips bytes, or a signal (^C), ends the handshake.
+ * Returns SSL_connect()'s last result; anything but 1 is a failure.
+ */
+int tls_connect_deadline(SSL *ssl, int fd, int seconds)
+{
+	time_t end = time(NULL) + (seconds > 0 ? seconds : 30);
+	int flags = fcntl(fd, F_GETFL), r;
+
+	fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+	for (;;)
+	{
+		fd_set fds;
+		struct timeval tv;
+		time_t left;
+		int e;
+
+		if ((r = SSL_connect(ssl)) == 1)
+			break;
+		e = SSL_get_error(ssl, r);
+		if (e != SSL_ERROR_WANT_READ && e != SSL_ERROR_WANT_WRITE)
+			break;
+		if ((left = end - time(NULL)) <= 0)
+			break;
+		FD_ZERO(&fds);
+		FD_SET(fd, &fds);
+		tv.tv_sec = left;
+		tv.tv_usec = 0;
+		if (select(fd + 1, e == SSL_ERROR_WANT_READ ? &fds : NULL,
+				   e == SSL_ERROR_WANT_WRITE ? &fds : NULL, NULL, &tv) <= 0)
+			break;
+	}
+	fcntl(fd, F_SETFL, flags);
+	return r;
 }
 
 SSL_CTX *tls_client_ctx(void)
@@ -218,6 +296,8 @@ SSL_CTX *tls_client_ctx(void)
 	 * good or a pin matches.  Nothing is sent before that check.
 	 */
 	SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
+	/* fjutjur (FJU-57): the certificate is checked once; don't let it change */
+	SSL_CTX_set_options(ctx, SSL_OP_NO_RENEGOTIATION);
 	return ctx;
 }
 

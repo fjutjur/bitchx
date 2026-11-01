@@ -15,6 +15,7 @@ int	tls_pin_check(const char *, const char *, int, const unsigned char [32]);
 SSL_CTX	*tls_client_ctx(void);
 int	tls_prepare(SSL *, const char *);
 int	tls_verify_peer(SSL *, const char *, int);
+int	tls_connect_deadline(SSL *, int, int);
 #endif
 
 #endif /* TLS_H_ */

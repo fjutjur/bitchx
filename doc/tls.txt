@@ -55,6 +55,8 @@ normally ~/.BitchX/tls_pins).  Plain text, one entry per line:
    may match.
  - A malformed entry for a server, or a pins file that exists but cannot
    be read, makes BitchX refuse that server rather than ignore the entry.
+ - A line longer than 511 characters or containing a NUL byte cannot be
+   read safely, so while the file has one BitchX refuses every TLS server.
 
 Pins are for servers whose certificates your system cannot verify,
 typically self-signed ones.  A pin also protects a CA-signed server
@@ -90,3 +92,12 @@ expected when the server has renewed or replaced its certificate, and it
 is exactly what you would also see if someone were intercepting the
 connection.  Confirm the new fingerprint as above before you replace the
 old line.
+
+
+When the handshake does not finish
+----------------------------------
+
+If the server accepts the connection but does not complete the TLS
+handshake within CONNECT_TIMEOUT seconds (default 30), or you interrupt
+it with ^C, BitchX gives up on that connection.  It never finishes a
+handshake later without checking the certificate.

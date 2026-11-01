@@ -95,6 +95,45 @@ int (*serv_close_func) (int, struct sockaddr_foobar, int) = NULL;
 
 static QueueSend *serverqueue = NULL;
 
+#ifdef HAVE_LIBSSL
+/*
+ * fjutjur (FJU-57): true once finalize_server_connect() has finished the
+ * TLS handshake, and so has run tls_verify_peer() on it.  SSL_read() or
+ * SSL_write() on an unfinished handshake would finish it without the
+ * certificate check, and ssl_fd is NULL if TLS was switched on for an open
+ * plaintext connection.
+ */
+static int tls_ready(int i)
+{
+	/* app data is set only after tls_verify_peer() accepted the peer */
+	return server_list[i].ssl_fd && SSL_is_init_finished(server_list[i].ssl_fd) &&
+		SSL_get_app_data(server_list[i].ssl_fd) != NULL;
+}
+
+/*
+ * fjutjur (FJU-57): use the TLS path whenever this connection has a TLS
+ * session or TLS is wanted.  /server and /window server can flip
+ * enable_ssl on an open connection; that must never make the client
+ * write cleartext on a TLS socket, or read TLS records as lines.
+ */
+static int server_tls(int i)
+{
+	return get_server_ssl(i) || server_list[i].ssl_fd;
+}
+
+static void tls_drop(int i)
+{
+	if (server_list[i].ssl_fd)
+	{
+		/* close_notify only while the descriptor is still ours */
+		if (server_list[i].write > -1 && SSL_is_init_finished(server_list[i].ssl_fd))
+			SSL_shutdown(server_list[i].ssl_fd);
+		SSL_free(server_list[i].ssl_fd);
+		server_list[i].ssl_fd = NULL;
+	}
+}
+#endif
+
 /*
  * close_server: Given an index into the server list, this closes the
  * connection to the corresponding server.  It does no checking on the
@@ -151,22 +190,22 @@ void	BX_close_server (int cs_index, char *message)
 			snprintf(buffer, MAX_PROTOCOL_SIZE + 1, "QUIT :%s", message);
 			strlcat(buffer, "\r\n", sizeof buffer);
 #ifdef HAVE_LIBSSL
-			if (get_server_ssl(cs_index))
-				SSL_write(server_list[cs_index].ssl_fd, buffer, strlen(buffer));
+			if (server_tls(cs_index))
+			{
+				if (tls_ready(cs_index))
+					SSL_write(server_list[cs_index].ssl_fd, buffer, strlen(buffer));
+			}
 			else
 #endif
 				write(server_list[cs_index].write, buffer, strlen(buffer));
 		}
-#ifdef HAVE_LIBSSL
-		if (server_list[cs_index].ssl_fd)
-		{
-			SSL_shutdown(server_list[cs_index].ssl_fd);
-			SSL_free(server_list[cs_index].ssl_fd);
-			server_list[cs_index].ssl_fd = NULL;
-		}
-#endif
-		new_close(server_list[cs_index].write);
 	}
+#ifdef HAVE_LIBSSL
+	/* fjutjur (FJU-57): free it even when the socket is already closed */
+	tls_drop(cs_index);
+#endif
+	if (server_list[cs_index].write > -1)
+		new_close(server_list[cs_index].write);
 	if (server_list[cs_index].read > -1)
 		new_close(server_list[cs_index].read);
 	server_list[cs_index].write = server_list[cs_index].read = -1;
@@ -402,6 +441,9 @@ static void scan_nonblocking(void)
 		     (server_list[i].write > -1)) &&
 		    !(server_list[i].login_flags & SF_LOGGED_IN) &&
 		    time_since(&server_list[i].connect_time) > connect_timeout) {
+#ifdef HAVE_LIBSSL
+			tls_drop(i);	/* fjutjur (FJU-57): don't reuse a stale handshake */
+#endif
 			if (server_list[i].read > -1)
 				new_close(server_list[i].read);
 			if (server_list[i].write > -1)
@@ -483,7 +525,7 @@ static int finalize_server_connect(int refnum, int c_server)
 #ifdef HAVE_LIBSSL
 	if (get_server_ssl(refnum))
 	{
-		int err = 0;
+		int err = 0, fl, blocking;
 
 		if (!server_list[refnum].ssl_fd)
 		{
@@ -526,7 +568,18 @@ static int finalize_server_connect(int refnum, int c_server)
 			}
 		}
 
-		err = SSL_connect(server_list[refnum].ssl_fd);
+		/*
+		 * fjutjur (FJU-57): a blocking socket (always without
+		 * NON_BLOCKING_CONNECTS, and after a SOCKS proxy with it) runs
+		 * the handshake against a deadline: a peer that accepts and then
+		 * stalls (or drips one byte at a time) must not freeze the client.
+		 */
+		fl = fcntl(server_list[refnum].read, F_GETFL);
+		blocking = (fl < 0 || !(fl & O_NONBLOCK));
+		if (blocking)
+			err = tls_connect_deadline(server_list[refnum].ssl_fd, server_list[refnum].read, get_int_var(CONNECT_TIMEOUT_VAR));
+		else
+			err = SSL_connect(server_list[refnum].ssl_fd);
 
 		if (err < 1)
 		{
@@ -538,7 +591,19 @@ static int finalize_server_connect(int refnum, int c_server)
 			 */
 			if (server_list[refnum].ssl_error == SSL_ERROR_WANT_READ ||
 			    server_list[refnum].ssl_error == SSL_ERROR_WANT_WRITE)
-				return 0;
+			{
+				if (!blocking)
+					return 0;
+				/*
+				 * fjutjur (FJU-57): on a blocking socket this means the
+				 * handshake timed out or a signal (^C) interrupted it.
+				 * Nothing would call us again, and a later SSL_read()
+				 * would finish the handshake unchecked: give up.
+				 */
+				say("SSL connection failed to %s: handshake timed out or was interrupted", server_list[refnum].name);
+				close_server(refnum, NULL);
+				return -2;
+			}
 
 			if (server_list[refnum].ssl_error == SSL_ERROR_SYSCALL)
 				err_string = strerror(errno);
@@ -561,6 +626,8 @@ static int finalize_server_connect(int refnum, int c_server)
 			close_server(refnum, NULL);
 			return -2;
 		}
+		/* fjutjur (FJU-57): from here on tls_ready() lets data through */
+		SSL_set_app_data(server_list[refnum].ssl_fd, (char *)"verified");
 
 		say("SSL server %s connected using %s (%s)",
 			server_list[refnum].name,
@@ -707,7 +774,7 @@ void	do_server (fd_set *rd, fd_set *wr)
 			else
 			{
 #ifdef HAVE_LIBSSL
-				if(get_server_ssl(i))
+				if(server_tls(i))
 				{
 #ifdef NON_BLOCKING_CONNECTS
 					/* If we get here before getting above we have problems. */
@@ -723,6 +790,13 @@ void	do_server (fd_set *rd, fd_set *wr)
 					}
 					else
 #endif
+					if (!tls_ready(i))
+					{
+						/* fjutjur (FJU-57): see tls_ready() */
+						dgets_errno = -1;
+						junk = -1;
+					}
+					else
 						junk = dgets(bufptr, des, 1, BIG_BUFFER_SIZE, server_list[i].ssl_fd);
 				}
 				else
@@ -1013,6 +1087,7 @@ void 	remove_from_server_list (int i)
 	new_free(&server_list[i].sent_nick);
 	new_free(&server_list[i].sent_body);
 #ifdef HAVE_LIBSSL
+	tls_drop(i);	/* fjutjur (FJU-57) */
 	if (server_list[i].ctx)
 		SSL_CTX_free(server_list[i].ctx);
 #endif
@@ -1866,8 +1941,14 @@ void BX_flush_server (void)
 	int	des;
 	char	buffer[BIG_BUFFER_SIZE + 1];
 
-	if ((des = server_list[from_server].read) == -1)
+	/* fjutjur (FJU-57): from_server is -1 when not connected */
+	if (from_server < 0 || from_server >= number_of_servers || (des = server_list[from_server].read) == -1)
 		return;
+#ifdef HAVE_LIBSSL
+	/* fjutjur (FJU-57): read TLS through SSL_read(), and only once verified */
+	if (server_tls(from_server) && !tls_ready(from_server))
+		return;
+#endif
 	timeout.tv_usec = 0;
 	timeout.tv_sec = 1;
 	while (flushing)
@@ -1883,7 +1964,12 @@ void BX_flush_server (void)
 			default:
 				if (FD_ISSET(des, &rd))
 				{
-					if (!dgets(buffer, des, 0, BIG_BUFFER_SIZE, NULL))
+					/* fjutjur (FJU-57): stop on EOF/error (-1) too, not only on 0 */
+#ifdef HAVE_LIBSSL
+					if (dgets(buffer, des, 0, BIG_BUFFER_SIZE, server_list[from_server].ssl_fd) <= 0)
+#else
+					if (dgets(buffer, des, 0, BIG_BUFFER_SIZE, NULL) <= 0)
+#endif
 						flushing = 0;
 				}
 				break;
@@ -1893,7 +1979,11 @@ void BX_flush_server (void)
 	FD_ZERO(&rd);
 	FD_SET(des, &rd);
 	if (new_select(&rd, NULL, &timeout) > 0)
+#ifdef HAVE_LIBSSL
+		dgets(buffer, des, 1, BIG_BUFFER_SIZE, server_list[from_server].ssl_fd);	/* fjutjur (FJU-57) */
+#else
 		dgets(buffer, des, 1, BIG_BUFFER_SIZE, NULL);
+#endif
 }
 
 
@@ -2544,10 +2634,15 @@ static int write_to_server(int server, int des, char *buffer)
 		else
 		{
 #ifdef HAVE_LIBSSL
-			if (get_server_ssl(server))
+			if (server_tls(server))
 			{
-				int ret = SSL_write(server_list[server].ssl_fd, buffer, strlen(buffer));
+				int ret = -1;
 
+				/* fjutjur (FJU-57): see tls_ready() */
+				if (tls_ready(server))
+					ret = SSL_write(server_list[server].ssl_fd, buffer, strlen(buffer));
+				else
+					errno = ENOTCONN;
 				if (ret <= 0)
 					err = -1;
 			}
