@@ -1622,6 +1622,10 @@ static int next_server_ok(int server, const char *snetwork)
 	if (snetwork && (!server_list[server].snetwork || strcmp(server_list[server].snetwork, snetwork)))
 		return 0;
 
+	/* fjutjur (FJU-57): cycle past a refused TLS server, don't stop at it */
+	if (server_list[server].tls_refused)
+		return 0;
+
 	return 1;
 }
 
