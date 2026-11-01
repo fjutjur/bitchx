@@ -1941,7 +1941,8 @@ void BX_flush_server (void)
 	int	des;
 	char	buffer[BIG_BUFFER_SIZE + 1];
 
-	if ((des = server_list[from_server].read) == -1)
+	/* fjutjur (FJU-57): from_server is -1 when not connected */
+	if (from_server < 0 || from_server >= number_of_servers || (des = server_list[from_server].read) == -1)
 		return;
 #ifdef HAVE_LIBSSL
 	/* fjutjur (FJU-57): read TLS through SSL_read(), and only once verified */
@@ -1963,10 +1964,11 @@ void BX_flush_server (void)
 			default:
 				if (FD_ISSET(des, &rd))
 				{
+					/* fjutjur (FJU-57): stop on EOF/error (-1) too, not only on 0 */
 #ifdef HAVE_LIBSSL
-					if (!dgets(buffer, des, 0, BIG_BUFFER_SIZE, server_list[from_server].ssl_fd))
+					if (dgets(buffer, des, 0, BIG_BUFFER_SIZE, server_list[from_server].ssl_fd) <= 0)
 #else
-					if (!dgets(buffer, des, 0, BIG_BUFFER_SIZE, NULL))
+					if (dgets(buffer, des, 0, BIG_BUFFER_SIZE, NULL) <= 0)
 #endif
 						flushing = 0;
 				}
@@ -1977,7 +1979,11 @@ void BX_flush_server (void)
 	FD_ZERO(&rd);
 	FD_SET(des, &rd);
 	if (new_select(&rd, NULL, &timeout) > 0)
+#ifdef HAVE_LIBSSL
+		dgets(buffer, des, 1, BIG_BUFFER_SIZE, server_list[from_server].ssl_fd);	/* fjutjur (FJU-57) */
+#else
 		dgets(buffer, des, 1, BIG_BUFFER_SIZE, NULL);
+#endif
 }
 
 
