@@ -940,6 +940,8 @@ SocketList *sl;
 
 	flags = get_socketflags(s);
 	nick =  get_socketserver(s);
+	if (nick)	/* fjutjur (FJU-57): a hook may close the socket and free it */
+		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);
 
@@ -3252,6 +3254,7 @@ extern void dcc_reject (char *from, char *type, char *args)
 			new_free(&n->user);
 			new_free(&n->encrypt);
 			new_free(&n->filename);
+			new_free(&n);	/* fjutjur (FJU-57): as dcc_check_idle() does */
 			new_free(&s1);
 		}
 #ifdef WANT_CDCC
