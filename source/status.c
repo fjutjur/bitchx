@@ -1037,9 +1037,9 @@ static	char	my_buffer[IRCD_BUFFER_SIZE + 1];
 			hebrew_process((char *)&channel);
 		#endif
 
-		if ((num = get_int_var(CHANNEL_NAME_WIDTH_VAR)) &&
-		    ((int) strlen(channel) > num))
-			channel[num] = (char) 0;
+		/* fjutjur (FJU-57): cut at a column, never inside a UTF-8 character */
+		if ((num = get_int_var(CHANNEL_NAME_WIDTH_VAR)) > 0)
+			*(char *)utf8_walk(channel, num, NULL) = (char) 0;
 		snprintf(my_buffer, IRCD_BUFFER_SIZE, window->wset->channel_format, channel);
 		return my_buffer;
 	}
