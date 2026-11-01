@@ -623,9 +623,12 @@ static int finalize_server_connect(int refnum, int c_server)
 		 */
 		if (!tls_verify_peer(server_list[refnum].ssl_fd, server_list[refnum].name, server_list[refnum].port))
 		{
+			/* fjutjur (FJU-57): no automatic retry, see set_server_reconnect() */
+			server_list[refnum].tls_refused = 1;
 			close_server(refnum, NULL);
 			return -2;
 		}
+		server_list[refnum].tls_refused = 0;
 		/* fjutjur (FJU-57): from here on tls_ready() lets data through */
 		SSL_set_app_data(server_list[refnum].ssl_fd, (char *)"verified");
 
@@ -1795,6 +1798,10 @@ BUILT_IN_COMMAND(servercmd)
 #ifdef HAVE_LIBSSL 
 	int     ssl_connect = 0;
 #endif
+
+	/* fjutjur (FJU-57): an explicit /server or /reconnect may retry a refused server */
+	for (i = 0; i < number_of_servers; i++)
+		server_list[i].tls_refused = 0;
 
 	if (!(server = next_arg(args, &args)))
 	{
@@ -3415,6 +3422,18 @@ void set_server_reconnecting(int s, int val)
 
 void set_server_reconnect(int s, int val)
 {
+	/*
+	 * fjutjur (FJU-57): after a refused certificate or pin, retrying
+	 * every few seconds only repeats the refusal (and keeps knocking on
+	 * a server that may be an impostor).  Leave it to the user.
+	 */
+	if (val > 0 && s > -1 && s < number_of_servers && server_list[s].tls_refused)
+	{
+		if (server_list[s].tls_refused == 1)	/* say it once per refusal */
+			say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[s].name);
+		server_list[s].tls_refused = 2;
+		val = 0;
+	}
 	if (s > -1 && s < number_of_servers)
 	{
 		server_list[s].reconnect = val;
