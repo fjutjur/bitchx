@@ -1937,6 +1937,20 @@ void parse_server(char *orig_line)
 	if (*end == '\r')
 		*end-- = 0;
 
+	/*
+	 * fjutjur (FJU-57): CR is only a line terminator.  parse_line()
+	 * splits commands at CR, and remote text ends up in command lines
+	 * (the flood code's unignore timer is built from the sender's
+	 * user@host): a prefix like "a!u@h\r/quit\r" ran /quit when the
+	 * timer fired.  No valid IRC line has a CR inside; drop it.
+	 */
+	if (strchr(orig_line, '\r'))
+	{
+		if (x_debug & DEBUG_INBOUND)
+			yell("Dropped a server line with a CR inside");
+		return;
+	}
+
 	if (x_debug & DEBUG_INBOUND)
 		yell("[%d] <- [%s]", get_server_read(from_server), orig_line);
                                                                                                                                                                                                     

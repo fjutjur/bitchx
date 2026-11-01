@@ -3742,8 +3742,12 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 	if ((arg = next_arg(args, &args)))
 	{
 		char tmp[BIG_BUFFER_SIZE+1];
-		sprintf(tmp, "%s ^IGNORE %s NONE", arg, ignorebuf);
-		timercmd("TIMER", tmp, NULL, NULL);
+		/* fjutjur (FJU-57): ignorebuf holds a host from the server and goes into a command line */
+		if (!strpbrk(ignorebuf, "\r\n"))
+		{
+			snprintf(tmp, sizeof tmp, "%s ^IGNORE %s NONE", arg, ignorebuf);
+			timercmd("TIMER", tmp, NULL, NULL);
+		}
 	}
 	window_display = old_window_display;
 	if ((p = strchr(ignorebuf, ' ')))
