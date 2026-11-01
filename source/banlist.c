@@ -41,6 +41,18 @@ static int mode_str_len = 0;
 static int push_len = 0;
 static char plus_mode[20] = "\0";
 
+/*
+ * fjutjur (FJU-57): format the batched MODE line.  The nicks come from
+ * the server and have no length limit; a line that does not fit is
+ * dropped (cut, it would lose its CRLF and run into the next command).
+ */
+static int mode_line(char *buffer, size_t size, const char *channel)
+{
+	int n = snprintf(buffer, size, "MODE %s %s%s %s\r\n", channel, plus_mode, mode_str, user);
+
+	return n > 0 && (size_t)n < size;
+}
+
 void add_mode_buffer(char *buffer, int mode_str_len)
 {
 	malloc_strcat(&mode_buf, buffer);
@@ -67,9 +79,11 @@ int delay_flush_all(void *arg, char *sub)
 		from_server = atoi(serv_num);
 	if (channel && *channel && mode_str && user)
 	{
-		sprintf(buffer, "MODE %s %s%s %s\r\n", channel, plus_mode, mode_str, user);
-		push_len = strlen(buffer);
-		add_mode_buffer(buffer, push_len);
+		if (mode_line(buffer, sizeof buffer, channel))
+		{
+			push_len = strlen(buffer);
+			add_mode_buffer(buffer, push_len);
+		}
 		mode_str_len = 0;
 		new_free(&mode_str);
 		new_free(&user);
@@ -88,9 +102,11 @@ void flush_mode_all(ChannelList *chan)
 	
 	if (mode_str && user)
 	{
-		sprintf(buffer, "MODE %s %s%s %s\r\n", chan->channel, plus_mode, mode_str, user);
-		push_len = strlen(buffer);
-		add_mode_buffer(buffer, push_len);
+		if (mode_line(buffer, sizeof buffer, chan->channel))
+		{
+			push_len = strlen(buffer);
+			add_mode_buffer(buffer, push_len);
+		}
 		mode_str_len = 0;
 		new_free(&mode_str);
 		new_free(&user);
@@ -112,21 +128,30 @@ void add_mode(ChannelList *chan, char *mode, int plus, char *nick, char *reason,
 
 	if (reason)
 	{
-		sprintf(buffer, "KICK %s %s :%s\r\n", chan->channel, nick, reason);
-		push_len = strlen(buffer);
-		add_mode_buffer(buffer, push_len);
+		/* fjutjur (FJU-57): drop a KICK that would not fit, as for MODE */
+		int n = snprintf(buffer, sizeof buffer, "KICK %s %s :%s\r\n", chan->channel, nick, reason);
+
+		if (n > 0 && (size_t)n < sizeof buffer)
+		{
+			push_len = strlen(buffer);
+			add_mode_buffer(buffer, push_len);
+		}
 	}
 	else
 	{
 		mode_str_len++;
-		strcat(plus_mode, plus ? "+" : "-");
+		/* fjutjur (FJU-57): plus_mode holds 19 signs; NUM_OPMODES can be set higher */
+		if (strlen(plus_mode) < sizeof plus_mode - 1)
+			strcat(plus_mode, plus ? "+" : "-");
 		malloc_strcat(&mode_str, mode);
 		m_s3cat(&user, space, nick);
 		if (mode_str_len >= max_modes)
 		{
-			sprintf(buffer, "MODE %s %s%s %s\r\n", chan->channel, plus_mode, mode_str, user);
-			push_len = strlen(buffer);
-			add_mode_buffer(buffer, push_len);
+			if (mode_line(buffer, sizeof buffer, chan->channel))
+			{
+				push_len = strlen(buffer);
+				add_mode_buffer(buffer, push_len);
+			}
 			new_free(&mode_str);
 			new_free(&user);
 			memset(plus_mode, 0, sizeof(plus_mode));
@@ -513,7 +538,7 @@ BUILT_IN_COMMAND(massdeop)
 
 	for (nicks = next_nicklist(chan, NULL); nicks; nicks = next_nicklist(chan, nicks))
 	{
-		sprintf(buffer, "%s!%s", nicks->nick, nicks->host);
+		snprintf(buffer, sizeof buffer, "%s!%s", nicks->nick, nicks->host);
 		if ((all || (!isvoice && nick_isop(nicks)) || (isvoice && nick_isvoice(nicks))) &&
 		    my_stricmp(nicks->nick, get_server_nickname(from_server)) &&
 		    wild_match(spec, buffer))
@@ -625,7 +650,7 @@ BUILT_IN_COMMAND(massop)
 
 	for (nicks = next_nicklist(chan, NULL); nicks; nicks = next_nicklist(chan, nicks))
 	{
-		sprintf(buffer, "%s!%s", nicks->nick, nicks->host);
+		snprintf(buffer, sizeof buffer, "%s!%s", nicks->nick, nicks->host);
 		if ((my_stricmp(nicks->nick, get_server_nickname(from_server)) && wild_match(spec, buffer)))
 		{
 			if (!(nick_isop(nicks) || (massvoice && nick_isvoice(nicks))))
