@@ -208,6 +208,10 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 #if OPENSSL_VERSION_NUMBER < 0x10100000L
 #error "TLS certificate checks need OpenSSL 1.1.0 or later; configure --without-ssl"
 #endif
+#ifndef SSL_OP_NO_RENEGOTIATION
+/* fjutjur (FJU-57): without it a renegotiation could change the checked certificate */
+#error "TLS certificate checks need SSL_OP_NO_RENEGOTIATION (OpenSSL 1.1.0h or later); configure --without-ssl"
+#endif
 
 /* Caller frees the result. */
 static char *pins_path(void)
@@ -220,6 +224,15 @@ static char *pins_path(void)
 	new_free(&copy);
 	if (!exp)
 		return NULL;
+	/*
+	 * expand_twiddle() cuts at BIG_BUFFER_SIZE/4 bytes; a cut path could
+	 * name a missing file, which would read as "no pins".  Refuse instead.
+	 */
+	if (strlen(exp) >= BIG_BUFFER_SIZE/4)
+	{
+		new_free(&exp);
+		return NULL;
+	}
 	path = m_sprintf("%s/tls_pins", exp);
 	new_free(&exp);
 	return path;
@@ -283,10 +296,8 @@ SSL_CTX *tls_client_ctx(void)
 	 * good or a pin matches.  Nothing is sent before that check.
 	 */
 	SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
-#ifdef SSL_OP_NO_RENEGOTIATION
 	/* fjutjur (FJU-57): the certificate is checked once; don't let it change */
 	SSL_CTX_set_options(ctx, SSL_OP_NO_RENEGOTIATION);
-#endif
 	return ctx;
 }
 

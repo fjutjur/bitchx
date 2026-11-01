@@ -525,7 +525,7 @@ static int finalize_server_connect(int refnum, int c_server)
 #ifdef HAVE_LIBSSL
 	if (get_server_ssl(refnum))
 	{
-		int err = 0;
+		int err = 0, fl, blocking;
 
 		if (!server_list[refnum].ssl_fd)
 		{
@@ -568,16 +568,18 @@ static int finalize_server_connect(int refnum, int c_server)
 			}
 		}
 
-#ifndef NON_BLOCKING_CONNECTS
 		/*
-		 * fjutjur (FJU-57): the socket blocks here, so run the handshake
-		 * against a deadline: a peer that accepts and then stalls (or
-		 * drips one byte at a time) must not freeze the client.
+		 * fjutjur (FJU-57): a blocking socket (always without
+		 * NON_BLOCKING_CONNECTS, and after a SOCKS proxy with it) runs
+		 * the handshake against a deadline: a peer that accepts and then
+		 * stalls (or drips one byte at a time) must not freeze the client.
 		 */
-		err = tls_connect_deadline(server_list[refnum].ssl_fd, server_list[refnum].read, get_int_var(CONNECT_TIMEOUT_VAR));
-#else
-		err = SSL_connect(server_list[refnum].ssl_fd);
-#endif
+		fl = fcntl(server_list[refnum].read, F_GETFL);
+		blocking = (fl < 0 || !(fl & O_NONBLOCK));
+		if (blocking)
+			err = tls_connect_deadline(server_list[refnum].ssl_fd, server_list[refnum].read, get_int_var(CONNECT_TIMEOUT_VAR));
+		else
+			err = SSL_connect(server_list[refnum].ssl_fd);
 
 		if (err < 1)
 		{
@@ -590,9 +592,8 @@ static int finalize_server_connect(int refnum, int c_server)
 			if (server_list[refnum].ssl_error == SSL_ERROR_WANT_READ ||
 			    server_list[refnum].ssl_error == SSL_ERROR_WANT_WRITE)
 			{
-#ifdef NON_BLOCKING_CONNECTS
-				return 0;
-#else
+				if (!blocking)
+					return 0;
 				/*
 				 * fjutjur (FJU-57): on a blocking socket this means the
 				 * handshake timed out or a signal (^C) interrupted it.
@@ -602,7 +603,6 @@ static int finalize_server_connect(int refnum, int c_server)
 				say("SSL connection failed to %s: handshake timed out or was interrupted", server_list[refnum].name);
 				close_server(refnum, NULL);
 				return -2;
-#endif
 			}
 
 			if (server_list[refnum].ssl_error == SSL_ERROR_SYSCALL)
