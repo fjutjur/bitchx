@@ -415,7 +415,7 @@ static	int 	norm = 0,
 	 * two entries into parse_server()'s TrueArgs[MAXPARA + 1]; splitting
 	 * a 20-word reply into it wrote past the end of that stack array.
 	 */
-	char	*sargs[MAXPARA + 1];
+	char	*sargs[MAXPARA + 1] = { NULL };
 
 	/* ArgList[0] has been verified non-NULL by the caller. */
 
