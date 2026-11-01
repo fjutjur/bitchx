@@ -548,8 +548,8 @@ int		add = 0,
 		mod = -1;
 char		*tmp = NULL, 
 		*rest = NULL, 
-		nmodes[16], 
-		nargs[100];
+		nmodes[64], 
+		nargs[BIG_BUFFER_SIZE+1];	/* fjutjur (FJU-57): never cut arguments while keeping their mode letters */
 UserChanModes	*ucm = NULL, 
 		*tucm = NULL;
 BanList		*tbl = NULL;
@@ -733,7 +733,8 @@ NickList	*tnl = NULL;
 
    /* modes which can be done multiple times are added here */
 
-	for (tucm = ucm; tucm && (strlen(nmodes) + 2) < sizeof nmodes; 
+	/* fjutjur (FJU-57, BX-09): one pass appends up to six characters */
+	for (tucm = ucm; tucm && (strlen(nmodes) + 7) < sizeof nmodes; 
 		tucm = tucm->next) 
 	{
 		if (tucm->o_ed) 
