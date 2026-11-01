@@ -1500,6 +1500,7 @@ static	void p_mode(char *from, char **ArgList)
 	char *display_uh = FromUserHost[0] ? FromUserHost : "*";
 #ifdef COMPRESS_MODES
 	char *tmpbuf = NULL;
+	char cmodes[BIG_BUFFER_SIZE+1];
 #endif
 	
 	PasteArgs(ArgList, 1);
@@ -1524,8 +1525,17 @@ static	void p_mode(char *from, char **ArgList)
 			if (chan && get_cset_int_var(chan->csets, COMPRESS_MODES_CSET))
 			{
 				tmpbuf = do_compress_modes(chan, from_server, target, line);
+				/*
+				 * fjutjur (FJU-57, BX-09): the result can be longer than
+				 * the argument it replaced in the server's line; keep it
+				 * here instead of writing it back (and free it).
+				 */
 				if (tmpbuf)
-					strcpy(line, tmpbuf);
+				{
+					strlcpy(cmodes, tmpbuf, sizeof cmodes);
+					new_free(&tmpbuf);
+					line = cmodes;
+				}
 				else
 					flag = IGNORED;
 			}
