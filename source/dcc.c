@@ -599,6 +599,18 @@ DCC_List		*new_i;
 						inet_ntoa(remaddr.sin_addr), (int)ntohs(remaddr.sin_port)));
 			}
 		}
+		/*
+		 * fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC
+		 * (e.g. "/dcc close chat $0"), which frees 'new'.
+		 */
+		if (get_socketinfo(new_s) != new)
+		{
+			new_free(&new_i->nick);
+			new_free(&new_i);
+			reset_display_target();
+			from_server = ofs;
+			return NULL;
+		}
 		if (dcc_types[type]->dcc_ops->open)
 			(*dcc_types[type]->dcc_ops->open)(new_s, type, new->remote.s_addr, ntohs(remaddr.sin_port));
 		if (type == DCC_REFILEREAD)
@@ -783,6 +795,26 @@ void	(*func)(int) = dcc_chat_socketread;
 			dcc_types[type]->name,
 			nick, n->userhost?n->userhost:"u@h",
 			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port)));
+	/*
+	 * fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which
+	 * frees n.  Both sockets point to it: close what is left without
+	 * touching n.
+	 */
+	if (get_socketinfo(new_s) != n || get_socketinfo(s) != n)
+	{
+		if (get_socketinfo(new_s) == n)
+		{
+			set_socketinfo(new_s, NULL);
+			close_socketread(new_s);
+		}
+		if (get_socketinfo(s) == n)
+		{
+			set_socketinfo(s, NULL);
+			close_socketread(s);
+		}
+		reset_display_target();
+		return;
+	}
 	if ((type == DCC_BOTMODE) && n->encrypt)
 		new_free(&n->encrypt);
 	get_time(&n->starttime);
@@ -2297,7 +2329,8 @@ void start_dcc_get(int snum)
 	}	
 	if (n->filesize)
 	{
-		if (n->bytes_read + n->transfer_orders.byteoffset > n->filesize)
+		/* fjutjur (FJU-57): sum in 64 bits; a resume near 4 GB wrapped and let any size through */
+		if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset > n->filesize)
 		{
 			put_it("%s", convert_output_format("$G %RDCC%n Warning: incoming file is larger than the handshake said", NULL, NULL));
 			put_it("%s", convert_output_format("$G %RDCC%n Warning: GET: closing connection", NULL, NULL));
@@ -2306,7 +2339,7 @@ void start_dcc_get(int snum)
 			reset_display_target();
 			return;		/* fjutjur (FJU-57): n is freed */
 		}
-		else if ((n->bytes_read + n->transfer_orders.byteoffset) == n->filesize)
+		else if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
 		{
 			close_dcc_file(snum);
 			reset_display_target();
