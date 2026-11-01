@@ -2,7 +2,7 @@ TLS server connections and certificate checks
 =============================================
 
 BitchX can connect to IRC servers over TLS when it is built with OpenSSL
-1.1.0 or later (./configure --with-ssl).  Ask for TLS in any of these ways:
+1.1.0h or later (./configure --with-ssl).  Ask for TLS in any of these ways:
 
     BitchX -s nick irc.example.net:6697      (command line: -s marks the
                                               next server as TLS)
