@@ -4457,7 +4457,8 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
                 subformat = new_str;
 #endif
                 /* Ensure sufficient buffer space */
-                if (COF_BUFFER_FREE(s) < strlen(subformat) + 1)
+                /* fjutjur (FJU-57): keep the headroom; convert_output_format() appends a colour reset */
+                if (COF_BUFFER_FREE(s) < strlen(subformat) + COF_BUFFER_HEADROOM)
                 {
                     size_t s_pos = s - cof_buffer[cparse_recurse];
 
