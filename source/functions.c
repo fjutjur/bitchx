@@ -4978,7 +4978,7 @@ int socket_num = -1;
 					buffer[strlen(buffer)-1] = 0;
 				if ((buffer[strlen(buffer)-1] == '\r') || (buffer[strlen(buffer)-1] == '\n'))
 					buffer[strlen(buffer)-1] = 0;
-				s = m_sprintf("%d %s", strlen(buffer), buffer);
+				s = m_sprintf("%d %s", (int)strlen(buffer), buffer);
 				return s;
 		}
 	}

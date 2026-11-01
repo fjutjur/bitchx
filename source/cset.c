@@ -836,7 +836,7 @@ BUILT_IN_COMMAND(wset_variable)
 				{
 					if (isdigit((unsigned char)*name))
 					{
-						say("No such window refnum %d", my_atol(name));
+						say("No such window refnum %ld", (long)my_atol(name));
 						return;
 					}
 				} 

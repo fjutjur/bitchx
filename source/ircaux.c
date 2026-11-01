@@ -2961,7 +2961,7 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 		if (strlcpy(incoming, output, how_much) > how_much)
 			say("Mangle_line truncating results (%d > %d) - "
 				"please email " BUG_EMAIL,
-				strlen(output), how_much);
+				(int)strlen(output), (int)how_much);
 		new_free(&output);
 	}
 

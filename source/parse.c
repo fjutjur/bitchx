@@ -1879,7 +1879,7 @@ int i;
 unsigned long total = 0;
 	for (i = 0; rfc1459[i].command; i++)
 	{
-		put_it("DEBUG_MSG: %10s[%03lu] # %ld -> %ld bytes", rfc1459[i].command, i, rfc1459[i].count, rfc1459[i].bytes);
+		put_it("DEBUG_MSG: %10s[%03lu] # %lu -> %lu bytes", rfc1459[i].command, (unsigned long)i, rfc1459[i].count, rfc1459[i].bytes);
 		total += rfc1459[i].bytes;
 	}
 	put_it("DEBUG_MSG: Total bytes received %ld", total);
