@@ -779,6 +779,13 @@ int	show;
 	flags |= DCC_ACTIVE;
 	set_socketflags(new_s, flags);
 	set_socketinfo(new_s, n);
+	/*
+	 * fjutjur (FJU-57): from here on only new_s holds n; the listening
+	 * socket is closed on every path below.  Otherwise "/dcc close" (in
+	 * a DCC_CONNECT hook, or later) frees n through one socket and then
+	 * reads it through the other.
+	 */
+	set_socketinfo(s, NULL);
 
 	new_sa = get_socket(new_s);
 #ifdef HAVE_LIBSSL
@@ -786,17 +793,11 @@ int	show;
 	{
 		say("SSL_accept failed.");
 		SSL_show_errors();
+		close_socketread(s);	/* fjutjur (FJU-57): it no longer holds n */
 		return;
 	}
 #endif
 
-	/*
-	 * fjutjur (FJU-57): the listening socket is closed below; detach n
-	 * from it first, so that only new_s holds n while the hook runs.
-	 * Otherwise "/dcc close" in the hook frees n through one socket and
-	 * then reads it through the other.
-	 */
-	set_socketinfo(s, NULL);
 	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
 		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port));
 	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
@@ -2024,6 +2025,13 @@ void start_dcc_send(int s)
 	flags |= DCC_ACTIVE;
 	set_socketflags(new_s, flags);
 	set_socketinfo(new_s, n);
+	/*
+	 * fjutjur (FJU-57): from here on only new_s holds n; the listening
+	 * socket is closed on every path below.  Two sockets holding n meant
+	 * that freeing it through one (an open() failure, a DCC_CONNECT
+	 * hook) left the other pointing at freed memory.
+	 */
+	set_socketinfo(s, NULL);
 	if ((n->file = open(n->filename, O_RDONLY | O_BINARY)) == -1)
 	{
 		erase_dcc_info(new_s, 1, "%s", convert_output_format("$G %RDCC%n Unable to open $0: $1-", "%s %s", n->filename, errno ? strerror(errno) : "Unknown Host"));
@@ -2070,12 +2078,7 @@ void start_dcc_send(int s)
 	lseek(n->file, n->transfer_orders.byteoffset, SEEK_SET);
 	errno = 0;
 	type_name = dcc_type_name(type, tdcc);
-	/*
-	 * fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which
-	 * frees n.  Only new_s may hold n while it runs (the listening socket
-	 * is closed below anyway), and n is not used after it if it is gone.
-	 */
-	set_socketinfo(s, NULL);
+	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
 	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d %ld %s", nick, type_name,
 		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port), (unsigned long)n->filesize, n->filename) && !dcc_quiet;
 	if (get_socketinfo(new_s) != n)
