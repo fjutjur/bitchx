@@ -3479,6 +3479,9 @@ int BX_check_socket(int s)
 
 int check_dcc_socket(int s)
 {
+	/* fjutjur (FJU-57): s can come from a linked bot (tand_priv) */
+	if (s < 0 || s >= FD_SETSIZE)
+		return 0;
 	if (sock_manager.count && sock_manager.sockets[s].is_read && sock_manager.sockets[s].info)
 	{
 		if ( ((dcc_struct_type *)sock_manager.sockets[s].info)->struct_type == DCC_STRUCT_TYPE)

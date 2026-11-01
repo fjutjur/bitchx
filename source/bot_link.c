@@ -645,11 +645,16 @@ SocketList *s;
 	/* fjutjur (FJU-57): find_dcc(NULL, ...) matches anyone's chat */
 	if (!from || !nick)
 		return 0;
-	if ((s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1)))
+	if ((s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1)) && (s->flags & DCC_BOTCHAT))	/* fjutjur (FJU-57): partyline only */
 	{
 		chanout_but(s->is_read, "%s has booted %s out of the TwilightZone for (%s)\n", from, s->server, reason);
 		dcc_printf(s->is_read, "You have been booted by %s for %s\n", from, reason);
-		erase_dcc_info(s->is_read, 0, NULL);
+		{
+			int fd = s->is_read;
+
+			erase_dcc_info(fd, 0, NULL);
+			close_socketread(fd);	/* fjutjur (FJU-57): erase alone left it polled with no info */
+		}
 	}
 	else
 		tandout_but(idx, "boot %s %s %s\n", from, nick, args);	
@@ -710,8 +715,10 @@ int cmd_boot(int idx, char *par)
 	if (!nick)	/* fjutjur (FJU-57): find_dcc(NULL, ...) matches anyone's chat */
 		return 0;
 	s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1);
+	if (s && !(s->flags & DCC_BOTCHAT))	/* fjutjur (FJU-57): partyline only */
+		s = NULL;
 	if ((check_dcc_socket(idx)))
-		s1 = get_socketinfo(idx);
+		s1 = get_socket(idx);	/* fjutjur (FJU-57): the socket, not its DCC_int */
 
 	if (my_stricmp(nick, get_server_nickname(from_server)))
 	{
@@ -725,7 +732,12 @@ int cmd_boot(int idx, char *par)
 		{
 			dcc_printf(s->is_read, "You have been booted by %s for (%s)\n", s1? s1->server:get_server_nickname(from_server), reason);
 			chanout_but(s->is_read, "%s booting %s out of the TwilightZone (%s)\n", s1? s1->server:get_server_nickname(from_server), s->server, reason);
-			erase_dcc_info(s->is_read, 0, NULL);
+			{
+				int fd = s->is_read;
+
+				erase_dcc_info(fd, 0, NULL);
+				close_socketread(fd);	/* fjutjur (FJU-57) */
+			}
 		}
 	} else
 		dcc_printf(idx, "Can't boot a bot\n");
