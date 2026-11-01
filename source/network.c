@@ -27,6 +27,7 @@ CVS_REVISION(network_c)
 #ifdef HAVE_SYS_FILIO_H
 #include <sys/filio.h>
 #endif
+#include <time.h>
 #ifdef PARANOID
 /* NaiL^d0d: no hijack please, we need random bytes, in stdlib.h */
 #include <stdlib.h>
@@ -141,50 +142,144 @@ char *socks5_error(char cd)
 	}
 }
 
+/* A single deadline covers the whole proxy exchange, including short I/O.
+ * The socket is nonblocking while select waits, so a slow peer cannot trap
+ * a later read or write past the deadline. */
+typedef struct {
+	int fd, flags;
+	struct timespec end;
+} SocksIO;
+
+static int socks_begin(SocksIO *sx, int fd)
+{
+	int seconds = get_int_var(CONNECT_TIMEOUT_VAR);
+	if (fd < 0 || fd >= FD_SETSIZE || clock_gettime(CLOCK_MONOTONIC, &sx->end) < 0)
+		return -1;
+	sx->fd = fd;
+	sx->end.tv_sec += seconds > 0 ? seconds : 30;
+#if defined(O_NONBLOCK) || defined(O_NDELAY)
+	sx->flags = fcntl(fd, F_GETFL);
+	if (sx->flags < 0 || fcntl(fd, F_SETFL, sx->flags |
+#ifdef O_NONBLOCK
+		O_NONBLOCK
+#else
+		O_NDELAY
+#endif
+		) < 0)
+		return -1;
+#else
+	sx->flags = 0;
+	{
+		int enabled = 1;
+		if (ioctl(fd, FIONBIO, &enabled) < 0)
+			return -1;
+	}
+#endif
+	return 0;
+}
+
+static int socks_end(SocksIO *sx, int ok)
+{
+	int saved_errno = errno, rc;
+#if defined(O_NONBLOCK) || defined(O_NDELAY)
+	rc = fcntl(sx->fd, F_SETFL, sx->flags);
+#else
+	int enabled = 0;
+	rc = ioctl(sx->fd, FIONBIO, &enabled);
+#endif
+	if (rc < 0)
+		return 0;
+	errno = saved_errno;
+	return ok;
+}
+
+static int socks_transfer(SocksIO *sx, void *data, size_t len, int writing)
+{
+	size_t used = 0;
+	while (used < len)
+	{
+		struct timespec now;
+		struct timeval wait;
+		fd_set ready;
+		ssize_t n;
+		if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
+			return -1;
+		wait.tv_sec = sx->end.tv_sec - now.tv_sec;
+		wait.tv_usec = (sx->end.tv_nsec - now.tv_nsec) / 1000;
+		if (wait.tv_usec < 0)
+		{
+			wait.tv_usec += 1000000;
+			wait.tv_sec--;
+		}
+		if (wait.tv_sec < 0 || (!wait.tv_sec && !wait.tv_usec))
+		{
+			errno = ETIMEDOUT;
+			return -1;
+		}
+		FD_ZERO(&ready);
+		FD_SET(sx->fd, &ready);
+		n = select(sx->fd + 1, writing ? NULL : &ready,
+			writing ? &ready : NULL, NULL, &wait);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+		{
+			if (!n) errno = ETIMEDOUT;
+			return -1;
+		}
+		if (writing)
+			n = send(sx->fd, (char *)data + used, len - used,
+#ifdef MSG_NOSIGNAL
+				MSG_NOSIGNAL
+#else
+				0
+#endif
+			);
+		else
+			n = recv(sx->fd, (char *)data + used, len - used, 0);
+		if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+			continue;
+		if (n <= 0)
+		{
+			if (!n) errno = ECONNRESET;
+			return -1;
+		}
+		used += n;
+	}
+	return 0;
+}
+
 /*
  * try to negotiate a SOCKS4 connection.
  *
  */
 int socks4_connect(int s, int portnum, struct sockaddr_in *server)
 {
-struct _sock_connect {
-	char version;
-	char type;
-	unsigned short port;
-	unsigned long address;
-	char username[NAME_LEN+1];
-} sock4_connect;
-char socksreq[10];
-char *p;
-int red;
-
-	memset(&sock4_connect, 0, sizeof(sock4_connect));
-	sock4_connect.version = SOCKS4_VERSION;
-	sock4_connect.type = SOCKS_CONNECT;
-	sock4_connect.port = server->sin_port;
-
-	strncpy(sock4_connect.username, socks_user? socks_user: getenv("USER") ? getenv("USER") : username, NAME_LEN);
-	p = inet_ntoa(server->sin_addr);
-	sock4_connect.address = inet_addr(p);
-	if ((red = write(s, &sock4_connect, 8 + strlen(sock4_connect.username) + 1)) == -1)
-	{
-		bitchsay("Cannot write to socks proxy: %s", strerror(errno));
+	SocksIO sx;
+	unsigned char req[8 + NAME_LEN + 1] = {SOCKS4_VERSION, SOCKS_CONNECT};
+	unsigned char reply[8];
+	const char *user = socks_user ? socks_user : getenv("USER");
+	size_t user_len;
+	int ok = 0;
+	(void)portnum;
+	if (!user) user = username;
+	user_len = strlen(user);
+	if (user_len > NAME_LEN) user_len = NAME_LEN;
+	memcpy(req + 2, &server->sin_port, 2);
+	memcpy(req + 4, &server->sin_addr, 4);
+	memcpy(req + 8, user, user_len);
+	if (socks_begin(&sx, s) < 0)
 		return 0;
-	}
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	if ((red = read(s, socksreq, 8)) == -1)
-	{
-		alarm(0);
-		bitchsay("Cannot read from socks proxy: %s", strerror(errno));
-		return 0;
-	}
-	alarm(0);
-	if (socksreq[1] != 90)
-	{
-		bitchsay("Cannot connect to SOCKS4 proxy: %s", socks4_error(socksreq[1]));
-		return 0;
-	}
-	return 1;
+	if (socks_transfer(&sx, req, 9 + user_len, 1) < 0 ||
+	    socks_transfer(&sx, reply, sizeof reply, 0) < 0)
+		bitchsay("Cannot exchange SOCKS4 proxy frames: %s", strerror(errno));
+	else if (reply[0] != 0)
+		bitchsay("Invalid SOCKS4 proxy response");
+	else if (reply[1] != 90)
+		bitchsay("Cannot connect to SOCKS4 proxy: %s", socks4_error(reply[1]));
+	else
+		ok = 1;
+	return socks_end(&sx, ok);
 }
 
 /*
@@ -192,122 +287,86 @@ int red;
  */
 int socks5_connect(int s, int portnum, struct sockaddr_in *server)
 {
-struct _sock_connect {
-	char version;
-	char type;
-	char authtype;
-	char addrtype;
-	unsigned long address;
+	SocksIO sx;
+	unsigned char method[3] = {SOCKS5_VERSION, 1, AUTH_NONE};
+	unsigned char choice[2], req[10] = {SOCKS5_VERSION, SOCKS_CONNECT, 0, SOCKS5_IPV4ADDR};
+	unsigned char reply[4], addr[16], namelen;
+	char domain[256];
 	unsigned short port;
-	char username[NAME_LEN+1];
-} sock5_connect;
-char tmpbuf[25], *p;
-struct in_addr tmpAddr;
-unsigned short tmpI;
-int red;
-
-	/* propose any authentication */
-	memset(&sock5_connect, 0, sizeof(sock5_connect));
-	sock5_connect.version = SOCKS5_VERSION;
-	sock5_connect.type = SOCKS_CONNECT;
-	sock5_connect.authtype = AUTH_NONE; /* AUTH_PASSWD, AUTH_GSSAPI, AUTH_CHAP */
-
-	if ((red = write(s, &sock5_connect, 4)) == -1)
-	{
-		bitchsay("Cannot write to proxy: %s", strerror(errno));
+	int ok = 0;
+	(void)portnum;
+	memcpy(req + 4, &server->sin_addr, 4);
+	memcpy(req + 8, &server->sin_port, 2);
+	if (socks_begin(&sx, s) < 0)
 		return 0;
-	}
-
-	memset(tmpbuf, 0, sizeof(tmpbuf));
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	if ((red = read(s, tmpbuf, sizeof(tmpbuf)-1)) == -1)
+	if (socks_transfer(&sx, method, sizeof method, 1) < 0 ||
+	    socks_transfer(&sx, choice, sizeof choice, 0) < 0)
 	{
-		alarm(0);
-		bitchsay("Cannot use SOCKS5 proxy, read failed during auth: %s", strerror(errno));
-		return 0;
+		bitchsay("Cannot exchange SOCKS5 proxy method: %s", strerror(errno));
+		goto done;
 	}
-	alarm(0);
-	/* report server desired authentication (if not none) */
-	if (tmpbuf[1] != AUTH_NONE)
+	if (choice[0] != SOCKS5_VERSION)
 	{
-		bitchsay("Cannot use SOCKS5 proxy, server wants type %x authentication.", tmpbuf[1]);
-		return 0;
+		bitchsay("Invalid SOCKS5 proxy version");
+		goto done;
 	}
-
-	/* try to bounce to target */
-	memset(&sock5_connect, 0, sizeof(sock5_connect));
-	sock5_connect.version = SOCKS5_VERSION;
-	sock5_connect.type = SOCKS_CONNECT;
-	sock5_connect.addrtype = SOCKS5_IPV4ADDR;
-	p = inet_ntoa(server->sin_addr);
-	sock5_connect.address = inet_addr(p);
-	sock5_connect.port = server->sin_port;
-
-	if ((red = write(s, &sock5_connect, 10)) == -1)
+	if (choice[1] != AUTH_NONE)
 	{
-		bitchsay("Cannot write to the proxy: %s", strerror(errno));
-		return 0;
+		bitchsay("Cannot use SOCKS5 proxy, server wants type %x authentication", choice[1]);
+		goto done;
 	}
-	memset(tmpbuf, 0, sizeof(tmpbuf)-1);
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	if ((red = read(s, tmpbuf, sizeof(tmpbuf)-1)) == -1)
+	if (socks_transfer(&sx, req, sizeof req, 1) < 0 ||
+	    socks_transfer(&sx, reply, sizeof reply, 0) < 0)
 	{
-		alarm(0);
-		bitchsay("Cannot use SOCKS5 proxy, read failed during bounce: %s. Attempting SOCKS4", strerror(errno));
-		return 0;
+		bitchsay("Cannot exchange SOCKS5 proxy frames: %s", strerror(errno));
+		goto done;
 	}
-	alarm(0);
-	if (tmpbuf[0] != SOCKS5_VERSION)
+	if (reply[0] != SOCKS5_VERSION || reply[2] != 0)
 	{
-		bitchsay("This is not a SOCKS5 proxy.");
-		return 0;
+		bitchsay("Invalid SOCKS5 proxy response");
+		goto done;
 	}
-	if (tmpbuf[1] != SOCKS5_NOERR)
+	if (reply[1] != SOCKS5_NOERR)
 	{
-		bitchsay("Cannot use SOCKS5 proxy, server failed: %s", socks5_error(tmpbuf[1]));
-		return 0;
+		bitchsay("Cannot use SOCKS5 proxy, server failed: %s", socks5_error(reply[1]));
+		goto done;
 	}
-	/*
-	 * read the rest of the response (depending on what type of address they use)
-	 */
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	switch (tmpbuf[3])
+	switch (reply[3])
 	{
-		case 1:
-			read(s, tmpbuf, 4);
-			memcpy(&tmpAddr.s_addr, tmpbuf, 4);
-			read(s, tmpbuf, 2);
-			tmpbuf[3] = '\0';
-			tmpI = atoi(tmpbuf);
-			bitchsay("SOCKS5 bounce successful, your address will be: %s:%d", inet_ntoa(tmpAddr), ntohs(tmpI));
+		case SOCKS5_IPV4ADDR:
+			if (socks_transfer(&sx, addr, 4, 0) < 0) goto bad_body;
 			break;
-		case 3:
-		{
-			char buffer[256];
-			read(s, tmpbuf, 1);
-			tmpbuf[1] = '\0';
-			tmpI = atoi(tmpbuf);
-			read(s, tmpbuf, tmpI);
-			tmpbuf[tmpI] = '\0';
-			strncpy(buffer, tmpbuf, sizeof(buffer));
-			read(s, tmpbuf, 2);
-			tmpbuf[3] = '\0';
-			tmpI = atoi(tmpbuf);
-			bitchsay("SOCKS5 bounce successful, your address will be: %s:%d", buffer, ntohs(tmpI));
+		case SOCKS5_HOSTNAME:
+			if (socks_transfer(&sx, &namelen, 1, 0) < 0) goto bad_body;
+			if (!namelen) { errno = EINVAL; goto bad_body; }
+			if (socks_transfer(&sx, domain, namelen, 0) < 0) goto bad_body;
+			domain[namelen] = 0;
 			break;
-		}
-		case 4:
-			read(s, tmpbuf, 18);
-			/* don't report address of ipv6 addresses. */
-			bitchsay("SOCKS5 bounce successful. [ipv6]");
+		case SOCKS5_IPV6ADDR:
+			if (socks_transfer(&sx, addr, 16, 0) < 0) goto bad_body;
 			break;
 		default:
-			bitchsay("error tmpbuf[3]: %x", tmpbuf[3]);
-			alarm(0);
-			return 0;
+			bitchsay("Invalid SOCKS5 proxy address type %u", reply[3]);
+			goto done;
 	}
-	alarm(0);
-	return 1;
+	if (socks_transfer(&sx, &port, 2, 0) < 0) goto bad_body;
+	port = ntohs(port);
+	if (reply[3] == SOCKS5_IPV4ADDR)
+	{
+		struct in_addr ip;
+		memcpy(&ip, addr, 4);
+		bitchsay("SOCKS5 bounce successful, your address will be: %s:%u", inet_ntoa(ip), port);
+	}
+	else if (reply[3] == SOCKS5_HOSTNAME)
+		bitchsay("SOCKS5 bounce successful, your address will be: %s:%u", domain, port);
+	else
+		bitchsay("SOCKS5 bounce successful. [ipv6]");
+	ok = 1;
+	goto done;
+bad_body:
+	bitchsay("Incomplete SOCKS5 proxy address: %s", strerror(errno));
+done:
+	return socks_end(&sx, ok);
 }
 
 int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)

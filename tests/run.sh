@@ -114,6 +114,7 @@ run() {
 for test in private_file download_file display-boundaries identd-request test_sasl checkpass help_show; do
     run sh "tests/$test.sh"
 done
+run sh tests/socks_io.sh
 run python3 tests/network_regression.py "$client"
 run python3 tests/server_hook_identity.py "$client"
 run python3 tests/exec_write_hook.py "$client"

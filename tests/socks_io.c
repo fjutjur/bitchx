@@ -1,0 +1,258 @@
+/* Loopback SOCKS protocol tests. See COPYRIGHT for the project license. */
+#include "../source/network.c"
+#include <assert.h>
+#include <stdarg.h>
+#include <sys/wait.h>
+
+char hostname[NAME_LEN + 1];
+char username[NAME_LEN + 1] = "review";
+int use_socks;
+static Function_ptr functions[GET_INT_VAR + 1];
+Function_ptr *global = functions;
+
+static int timeout_var(enum VAR_TYPES var)
+{
+	(void)var;
+	return 2;
+}
+
+static void quiet(const char *format, ...)
+{
+	(void)format;
+}
+
+static void exact(int fd, void *buffer, size_t len)
+{
+	size_t used = 0;
+	while (used < len)
+	{
+		ssize_t n = read(fd, (char *)buffer + used, len - used);
+		assert(n > 0);
+		used += n;
+	}
+}
+
+static void pieces(int fd, const unsigned char *buffer, size_t len)
+{
+	size_t i;
+	for (i = 0; i < len; i++)
+	{
+		assert(write(fd, buffer + i, 1) == 1);
+		usleep(1000);
+	}
+}
+
+enum case_id {
+	S4_OK, S4_SHORT, S4_VERSION, S4_STATUS,
+	S5_OK, S5_EMPTY, S5_METHOD, S5_STATUS, S5_REPLY_VERSION,
+	S5_DOMAIN_255, S5_DOMAIN_SHORT, S5_DOMAIN_ZERO, S5_IPV6,
+	S5_ATYP, S5_RESERVED, S5_STALL
+};
+
+static void serve(int fd, enum case_id which)
+{
+	unsigned char frame[10], reply[8] = {0, 90, 0, 0, 0, 0, 0, 0};
+	if (which <= S4_STATUS)
+	{
+		unsigned char c;
+		exact(fd, frame, 8);
+		assert(frame[0] == 4 && frame[1] == 1);
+		assert(frame[4] == 127 && frame[5] == 0 && frame[6] == 0 && frame[7] == 1);
+		do { exact(fd, &c, 1); } while (c);
+		if (which == S4_SHORT) { pieces(fd, reply, 2); return; }
+		if (which == S4_VERSION) reply[0] = 4;
+		if (which == S4_STATUS) reply[1] = 91;
+		pieces(fd, reply, sizeof reply);
+		return;
+	}
+	if (which == S5_EMPTY)
+		return;
+	exact(fd, frame, 3);
+	assert(frame[0] == 5 && frame[1] == 1 && frame[2] == 0);
+	frame[0] = which == S5_METHOD ? 4 : 5;
+	frame[1] = 0;
+	pieces(fd, frame, 2);
+	if (which == S5_METHOD)
+		return;
+	exact(fd, frame, 10);
+	assert(frame[0] == 5 && frame[1] == 1 && frame[2] == 0 && frame[3] == 1);
+	assert(frame[4] == 127 && frame[5] == 0 && frame[6] == 0 && frame[7] == 1);
+	if (which == S5_STALL) { pieces(fd, frame, 1); sleep(3); return; }
+	reply[0] = which == S5_REPLY_VERSION ? 4 : 5;
+	reply[1] = which == S5_STATUS ? 2 : 0;
+	reply[2] = which == S5_RESERVED ? 1 : 0;
+	reply[3] = which == S5_ATYP ? 9 : which == S5_IPV6 ? 4 :
+		(which == S5_DOMAIN_255 || which == S5_DOMAIN_SHORT || which == S5_DOMAIN_ZERO ? 3 : 1);
+	pieces(fd, reply, 4);
+	if (which == S5_STATUS || which == S5_REPLY_VERSION || which == S5_ATYP || which == S5_RESERVED)
+		return;
+	if (which == S5_DOMAIN_255 || which == S5_DOMAIN_SHORT || which == S5_DOMAIN_ZERO)
+	{
+		unsigned char domain[255];
+		unsigned char len = which == S5_DOMAIN_ZERO ? 0 : 255;
+		memset(domain, 'a', sizeof domain);
+		pieces(fd, &len, 1);
+		if (which == S5_DOMAIN_ZERO) return;
+		if (which == S5_DOMAIN_SHORT) { pieces(fd, domain, 25); return; }
+		pieces(fd, domain, sizeof domain);
+	}
+	else if (which == S5_IPV6)
+	{
+		unsigned char ip[16] = {0};
+		ip[15] = 1;
+		pieces(fd, ip, sizeof ip);
+	}
+	else
+	{
+		const unsigned char ip[4] = {127, 0, 0, 1};
+		pieces(fd, ip, sizeof ip);
+	}
+	{
+		const unsigned char port[3] = {0x1a, 0x0b, 'X'};
+		pieces(fd, port, which == S5_OK ? 3 : 2);
+	}
+}
+
+static void run_fallback(void)
+{
+	int listener, client, accepted, result, status;
+	struct sockaddr_in addr, target;
+	socklen_t len = sizeof addr;
+	pid_t child;
+	unsigned char method[3], bad_choice[2] = {4, 0};
+	listener = socket(AF_INET, SOCK_STREAM, 0);
+	assert(listener >= 0);
+	memset(&addr, 0, sizeof addr);
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
+	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+	assert(listen(listener, 2) == 0);
+	child = fork();
+	assert(child >= 0);
+	if (!child)
+	{
+		accepted = accept(listener, NULL, NULL);
+		assert(accepted >= 0);
+		exact(accepted, method, sizeof method);
+		pieces(accepted, bad_choice, sizeof bad_choice);
+		close(accepted);
+		accepted = accept(listener, NULL, NULL);
+		assert(accepted >= 0);
+		serve(accepted, S4_OK);
+		close(accepted);
+		_exit(0);
+	}
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	memset(&target, 0, sizeof target);
+	target.sin_family = AF_INET;
+	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sin_port = htons(6667);
+	result = handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port));
+	assert(result >= 0);
+	close(result);
+	close(listener);
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+static void run_case(enum case_id which, int success)
+{
+	int listener, client, accepted, status, flags;
+	struct sockaddr_in addr, target;
+	socklen_t len = sizeof addr;
+	pid_t child;
+	unsigned char extra;
+	listener = socket(AF_INET, SOCK_STREAM, 0);
+	assert(listener >= 0);
+	memset(&addr, 0, sizeof addr);
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
+	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+	assert(listen(listener, 1) == 0);
+	child = fork();
+	assert(child >= 0);
+	if (!child)
+	{
+		accepted = accept(listener, NULL, NULL);
+		assert(accepted >= 0);
+		serve(accepted, which);
+		close(accepted);
+		_exit(0);
+	}
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	assert(connect(client, (struct sockaddr *)&addr, sizeof addr) == 0);
+	flags = fcntl(client, F_GETFL);
+	assert(flags >= 0);
+	memset(&target, 0, sizeof target);
+	target.sin_family = AF_INET;
+	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sin_port = htons(6667);
+	assert((which <= S4_STATUS ? socks4_connect(client, 0, &target) :
+		socks5_connect(client, 0, &target)) == success);
+	assert(fcntl(client, F_GETFL) == flags);
+	if (which == S5_OK)
+	{
+		exact(client, &extra, 1);
+		assert(extra == 'X'); /* The parser consumed exactly its reply. */
+	}
+	close(client);
+	close(listener);
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+static void run_large_write(void)
+{
+	int listener, client, accepted, status, small = 1024;
+	struct sockaddr_in addr;
+	socklen_t len = sizeof addr;
+	pid_t child;
+	SocksIO sx;
+	char data[100000];
+	listener = socket(AF_INET, SOCK_STREAM, 0);
+	assert(listener >= 0);
+	memset(&addr, 0, sizeof addr);
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
+	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+	assert(listen(listener, 1) == 0);
+	child = fork();
+	assert(child >= 0);
+	if (!child)
+	{
+		accepted = accept(listener, NULL, NULL);
+		assert(accepted >= 0);
+		exact(accepted, data, sizeof data);
+		for (size_t i = 0; i < sizeof data; i++) assert(data[i] == 'Z');
+		close(accepted);
+		_exit(0);
+	}
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	assert(setsockopt(client, SOL_SOCKET, SO_SNDBUF, &small, sizeof small) == 0);
+	assert(connect(client, (struct sockaddr *)&addr, sizeof addr) == 0);
+	memset(data, 'Z', sizeof data);
+	assert(socks_begin(&sx, client) == 0);
+	assert(socks_transfer(&sx, data, sizeof data, 1) == 0);
+	assert(socks_end(&sx, 1) == 1);
+	close(client);
+	close(listener);
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+int main(void)
+{
+	int which;
+	functions[BITCHSAY] = (Function_ptr)quiet;
+	functions[GET_INT_VAR] = (Function_ptr)timeout_var;
+	for (which = S4_OK; which <= S5_STALL; which++)
+		run_case((enum case_id)which,
+			which == S4_OK || which == S5_OK || which == S5_DOMAIN_255 || which == S5_IPV6);
+	run_fallback();
+	run_large_write();
+	puts("SOCKS4/5 exact frames, short writes, timeout, fallback and malformed replies: PASS");
+	return 0;
+}
