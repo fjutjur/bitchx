@@ -1344,10 +1344,6 @@ void BX_io (const char *what)
 	FromUserHost = empty_string;
 	
 	
-	/* fjutjur (FJU-57): free closed DCCs, now that no DCC code is running */
-	if (level == 1)
-		dcc_reap();
-
 	alloca(0);
 	caller[level] = NULL;
 	level--;
@@ -1645,7 +1641,15 @@ int main(int argc, char *argv[], char *envp[])
 	run_level = 2;
 
 	for (;;)
+	{
 		io("main");
+		/*
+		 * fjutjur (FJU-57): free closed DCCs here, between main-loop
+		 * turns, when no command, hook or DCC code is on the stack.
+		 * (io() also runs nested, and from startup scripts.)
+		 */
+		dcc_reap();
+	}
 #ifdef GUI
 	gui_exit();
 #else
