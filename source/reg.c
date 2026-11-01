@@ -390,11 +390,14 @@ int BX_wild_match (const char *p, const char *str)
 		/*
 		 * fjutjur (FJU-57): every \[..\] group recurses once per word in
 		 * it; patterns can come from remote text (ban masks, quit
-		 * reasons).  Bound the depth.
+		 * reasons).  Bound the depth.  Each level uses up one group of
+		 * at least 4 bytes ("\[\]") of a pattern that fits in my_buff,
+		 * so a pattern that fits never reaches this; it only bounds the
+		 * stack.
 		 */
 		static int depth = 0, budget = 0;
 
-		if (depth > 8)
+		if (depth > BIG_BUFFER_SIZE / 4)
 			return 0;
 		/* and bound the total: groups of many "" words multiply */
 		if (depth == 0)
