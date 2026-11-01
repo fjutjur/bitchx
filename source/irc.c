@@ -1790,6 +1790,12 @@ int main(int argc, char *argv[], char *envp[])
 	{
 		io("main");
 		handle_usr1_signal();	/* fjutjur (FJU-57) */
+		/*
+		 * fjutjur (FJU-57): free closed DCCs here, between main-loop
+		 * turns, when no command, hook or DCC code is on the stack.
+		 * (io() also runs nested, and from startup scripts.)
+		 */
+		dcc_reap();
 	}
 #ifdef GUI
 	gui_exit();

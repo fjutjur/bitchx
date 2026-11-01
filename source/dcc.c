@@ -345,6 +345,70 @@ void send_reject_ctcp(char *nick, char *type, char *name)
 	userhostbase(nick, output_reject_ctcp, 1, "%s %s %s", nick, type, name ? name : "<any>");
 }
 
+/*
+ * fjutjur (FJU-57): DCC records are freed only from the main loop.
+ * Hooks run in the middle of DCC code (DCC_CONNECT, DCC_OFFER,
+ * DCC_UPDATE, and WINDOW on any line printed), a hook can close the DCC,
+ * and the code that ran the hook still holds the record.
+ * erase_dcc_info() closes the DCC at once but parks the record here;
+ * dcc_reap() frees it from io() at the outermost level, when no DCC code
+ * is on the stack.
+ */
+struct dcc_dead
+{
+	DCC_int		*n;
+	DCC_List	*l;		/* a pending offer's list entry, or NULL */
+	struct dcc_dead	*next;
+};
+static struct dcc_dead *dcc_dead_list = NULL;
+
+static void dcc_park(DCC_int *n, DCC_List *l)
+{
+	struct dcc_dead *d = new_malloc(sizeof(struct dcc_dead));
+
+	d->n = n;
+	d->l = l;
+	d->next = dcc_dead_list;
+	dcc_dead_list = d;
+}
+
+/*
+ * A pending offer that is dropped: unlinked by the caller, its socket
+ * closed here, its record and list entry parked like a closed DCC's.
+ */
+static void dcc_park_pending(DCC_List *s1)
+{
+	close_socketread(s1->sock.is_read);
+	dcc_park((DCC_int *)s1->sock.info, s1);
+}
+
+void dcc_reap(void)
+{
+	struct dcc_dead *d;
+
+	while ((d = dcc_dead_list))
+	{
+		DCC_int *n = d->n;
+
+		dcc_dead_list = d->next;
+		if (n)
+		{
+			new_free(&n->user);
+			new_free(&n->userhost);
+			new_free(&n->encrypt);
+			new_free(&n->filename);
+			new_free(&n->othername);
+			new_free(&n);
+		}
+		if (d->l)
+		{
+			new_free(&d->l->sock.server);
+			new_free(&d->l);
+		}
+		new_free(&d);
+	}
+}
+
 void BX_erase_dcc_info(int s, int reject, char *format, ...)
 {
 DCC_int *n = NULL;
@@ -365,6 +429,11 @@ static time_t last_reject = 0;
 	s1 = get_socket(s);
 	if (check_dcc_socket(s) && (n = (DCC_int *)get_socketinfo(s)))
 	{
+		/*
+		 * fjutjur (FJU-57): take n off the socket first, so that a hook
+		 * run from here (the reject CTCP) cannot erase and park it again.
+		 */
+		set_socketinfo(s, NULL);
 		if (dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)
 			(*dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)(s, n->remote.s_addr, n->remport);
 		if (reject && ((now - last_reject) < 2))
@@ -374,13 +443,14 @@ static time_t last_reject = 0;
 				   dcc_types[s1->flags & DCC_TYPES]->name),
 				n->filename);
 		last_reject = now;
-		new_free(&n->user);
-		new_free(&n->userhost);
-		new_free(&n->encrypt);
-		new_free(&n->filename);
-		new_free(&n->othername);
+		/*
+		 * fjutjur (FJU-57): close the file now; -1 makes a later write
+		 * by code still holding n fail, not land in a reused descriptor.
+		 * The record itself is freed by dcc_reap().
+		 */
 		if (n->file > 0) close(n->file);
-		new_free(&n);
+		n->file = -1;
+		dcc_park(n, NULL);
 	}
 	set_socketinfo(s, NULL);
 	update_transfer();
@@ -567,8 +637,7 @@ DCC_List		*new_i;
 			erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to create connection: $0-", "%s", errno ? strerror(errno) : "Unknown Host"));
 			close_socketread(s->is_read);
 			from_server = ofs;
-			new_free(&new_i->nick);
-			new_free(&new_i);
+			dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 			reset_display_target();
 			return NULL;
 		}
@@ -600,8 +669,7 @@ DCC_List		*new_i;
 				 */
 				if (get_socketinfo(new_s) != new)
 				{
-					new_free(&new_i->nick);
-					new_free(&new_i);
+					dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 					reset_display_target();
 					from_server = ofs;
 					return NULL;
@@ -610,6 +678,14 @@ DCC_List		*new_i;
 					put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET), 
 						"%s %s %s %s %s %d", update_clock(GET_TIME), dcc_types[type]->name, nick, new->userhost?new->userhost:"u@h", 
 						inet_ntoa(remaddr.sin_addr), (int)ntohs(remaddr.sin_port)));
+				/* fjutjur (FJU-57): and a WINDOW hook on that line */
+				if (get_socketinfo(new_s) != new)
+				{
+					dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
+					reset_display_target();
+					from_server = ofs;
+					return NULL;
+				}
 			}
 		}
 		if (dcc_types[type]->dcc_ops->open)
@@ -628,8 +704,7 @@ DCC_List		*new_i;
 		set_socketflags(new_s, flags|type);
 		get_time(&new->starttime);
 		get_time(&new->lasttime);
-		new_free(&new_i->nick);
-		new_free(&new_i);
+		dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 	}
 	else
 	{
@@ -2092,6 +2167,13 @@ void start_dcc_send(int s)
 			"%s %s %s %s %s %d %d", update_clock(GET_TIME),
 			type_name, nick, n->userhost?n->userhost:"u@h",
 			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port),n->transfer_orders.byteoffset ));
+	/* fjutjur (FJU-57): a WINDOW hook on that line can close it too */
+	if (get_socketinfo(new_s) != n)
+	{
+		close_socketread(s);
+		reset_display_target();
+		return;
+	}
 	get_time(&n->starttime);
 	get_time(&n->lasttime);
 	close_socketread(s);
@@ -3301,15 +3383,7 @@ extern void dcc_reject (char *from, char *type, char *args)
 			erase_dcc_info(s->is_read, 0, NULL);
 		close_socketread(s->is_read);
 		if (s1)
-		{
-			new_free(&s->server);
-			new_free(&n->userhost);
-			new_free(&n->user);
-			new_free(&n->encrypt);
-			new_free(&n->filename);
-			new_free(&n);	/* fjutjur (FJU-57): as dcc_check_idle() does */
-			new_free(&s1);
-		}
+			dcc_park_pending(s1);	/* fjutjur (FJU-57): socket closed above */
 #ifdef WANT_CDCC
 		dcc_sendfrom_queue();
 #endif
@@ -3414,14 +3488,7 @@ unsigned long flags;
 					last->next = s1->next;
 				else
 					pending_dcc = s1->next;
-				new_free(&s->server);
-				new_free(&n->user);
-				new_free(&n->filename);
-				new_free(&n->userhost);
-				new_free(&n->encrypt);
-				close_socketread(s->is_read);
-				new_free(&n);
-				new_free(&s1);
+				dcc_park_pending(s1);	/* fjutjur (FJU-57) */
 				break;
 			}
 			last = s1;
@@ -3577,14 +3644,7 @@ int num = -1;
 			   dcc_types[s->flags & DCC_TYPES]->name),
 			n->filename);
 
-		new_free(&s->server);
-		new_free(&n->user);
-		new_free(&n->filename);
-		new_free(&n->userhost);
-		new_free(&n->encrypt);
-		close_socketread(s->is_read);
-		new_free(&n);
-		new_free(&s1);
+		dcc_park_pending(s1);	/* fjutjur (FJU-57) */
 	}
 	if (!count)
 		put_it("%s", convert_output_format("$G %RDCC%n No DCC $0:$1 to $2 found", "%s %s %s",
