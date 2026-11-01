@@ -2754,7 +2754,7 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 	 * fjutjur (FJU-57): an answer that was cut short or malformed is a
 	 * failure, not an empty success (and RES_CHECKPTR needs h_name).
 	 */
-	if (a <= 0 || (!rptr->re_he.h_name && !rptr->re_he.h_addr_list[0].s_addr))
+	if (a <= 0 || !rptr->re_he.h_name || !rptr->re_he.h_addr_list[0].s_addr)
 		goto getres_err;
 
 	if ((rptr->re_type == T_PTR) && (_res.options & RES_CHECKPTR))
