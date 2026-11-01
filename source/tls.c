@@ -941,7 +941,8 @@ static void tls_pin_cmd(const char *path, char *args)
 	}
 	if (n > 1)
 	{
-		say("TLS: %s was refused on more than one port; say which: /TLS PIN %s:port <fingerprint>", host, host);
+		say(strchr(host, ':') ? "TLS: %s was refused on more than one port; say which: /TLS PIN %s,port <fingerprint>"
+				      : "TLS: %s was refused on more than one port; say which: /TLS PIN %s:port <fingerprint>", host, host);
 		return;
 	}
 	if (memcmp(fp, sent, 32))
