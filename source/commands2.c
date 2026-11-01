@@ -2661,6 +2661,7 @@ pid_t pid;
 			break;
 	}
 
+	reset_exit_pid();	/* fjutjur (FJU-57): this child is the client now */
 	setpgid(0, 0);
 	already_detached = 1;
 	use_input = 0;

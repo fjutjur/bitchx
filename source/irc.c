@@ -425,7 +425,18 @@ static void init_exit_pipe(void)
 	new_open(exit_pipe[0]);
 }
 
-/* in io(): act on the signals noted above, outside any handler */
+/* /detach continues the client in a forked child: that is the client now */
+void reset_exit_pid(void)
+{
+	exit_pid = getpid();
+}
+
+/*
+ * in io(), after select(): empty the pipe whenever it is readable, so a
+ * byte written after a flag was handled cannot keep select() waking up;
+ * then leave if an exit was asked for.  (Exiting from a nested io() is
+ * fine: irc_exit() does not return.)
+ */
 static void handle_signal_flags(void)
 {
 	if (exit_pipe[0] != -1)
@@ -435,17 +446,25 @@ static void handle_signal_flags(void)
 		while (read(exit_pipe[0], junk, sizeof junk) > 0)
 			;
 	}
-	if (usr1_signal)
-	{
-		usr1_signal = 0;
-		bitchsay("Got SIGUSR1, closing DCC connections and EXECed processes");
-		close_all_dcc();
-		clean_up_processes();
-	}
 	if (exit_signal == 2)
 		irc_exit(1, "User abort with 5 Ctrl-C's", NULL);
 	else if (exit_signal)
 		irc_exit(1, NULL, NULL);
+}
+
+/*
+ * in main()'s loop, between io() turns: SIGUSR1 closes DCCs and EXEC
+ * processes, which must not happen under a hook that is paused in a
+ * nested io() and still uses them.
+ */
+static void handle_usr1_signal(void)
+{
+	if (!usr1_signal)
+		return;
+	usr1_signal = 0;
+	bitchsay("Got SIGUSR1, closing DCC connections and EXECed processes");
+	close_all_dcc();
+	clean_up_processes();
 }
 
 volatile int dead_children_processes;
@@ -631,7 +650,7 @@ static SIGNAL_HANDLER(cntl_c)
 		kill(getpid(), SIGALRM);
 }
 
-/* fjutjur (FJU-57): the work is done in io(), see handle_signal_flags() */
+/* fjutjur (FJU-57): the work is done in main(), see handle_usr1_signal() */
 static SIGNAL_HANDLER(sig_user1)
 {
 	if (getpid() != exit_pid)
@@ -1415,7 +1434,7 @@ void BX_io (const char *what)
 	}
 
 	/* fjutjur (FJU-57): signals noted by the handlers, handled here */
-	if (exit_signal || usr1_signal)
+	if (exit_signal || (rc > 0 && exit_pipe[0] != -1 && FD_ISSET(exit_pipe[0], &rd)))
 		handle_signal_flags();
 
 	get_time(&my_now);
@@ -1646,7 +1665,7 @@ int main(int argc, char *argv[], char *envp[])
 	exit_signal_handler(SIGINT, cntl_c);
 	my_signal(SIGCHLD, child_reap, 0);
 	my_signal(SIGALRM, nothing, 0);
-	my_signal(SIGUSR1, sig_user1, 0);
+	exit_signal_handler(SIGUSR1, sig_user1);	/* fjutjur (FJU-57): no SA_RESTART */
 #ifdef GTK
 	my_signal(SIGTTOU, SIG_IGN, 0);
 #endif
@@ -1768,7 +1787,10 @@ int main(int argc, char *argv[], char *envp[])
 	run_level = 2;
 
 	for (;;)
+	{
 		io("main");
+		handle_usr1_signal();	/* fjutjur (FJU-57) */
+	}
 #ifdef GUI
 	gui_exit();
 #else

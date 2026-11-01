@@ -323,6 +323,7 @@ extern	struct	sockaddr_foobar	local_ip_address;
 
 int	BX_is_channel (const char *);
 void	BX_irc_exit (int, char *, char *, ...);
+void	reset_exit_pid (void);	/* fjutjur (FJU-57) */
 void	BX_beep_em (int);
 void	got_initial_version (char *);
 void	parse_notice (char *, char **);
