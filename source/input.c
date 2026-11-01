@@ -1051,6 +1051,22 @@ char *cmdchar;
 #endif
 }
 
+/*
+ * fjutjur (FJU-57): may a nick from the server go on the input line?
+ * Not if it would make the line a command, split it, or expand with
+ * INPUT_ALIASES on.  No valid nick has any of these.
+ */
+static int completion_nick_ok(const char *n)
+{
+	const char *cmdchar = get_string_var(CMDCHARS_VAR);
+
+	if (!n || !*n || strpbrk(n, " \t\r\n;,$"))
+		return 0;
+	if (cmdchar && *cmdchar && (strchr(cmdchar, *n) || (*n == '^' && n[1] && strchr(cmdchar, n[1]))))
+		return 0;
+	return 1;
+}
+
 void add_autonick_input(char *nick, char *line)
 {
 char *tmp1 = NULL;
@@ -1090,20 +1106,21 @@ char *line = NULL;
 		if (t)
 			tmp = t->nick;
 	}
-	if (tmp && *tmp)
+	/* fjutjur (FJU-57): nicks are from the server; new_nick is NICKNAME_LEN+1 */
+	if (tmp && *tmp && completion_nick_ok(tmp))
 	{
 		add_autonick_input(tmp, line);
-		strcpy(new_nick, tmp);
+		strlcpy(new_nick, tmp, sizeof new_nick);
 	}
 	else
 	{
 		tmp = getchannick(input_lastmsg, nick);	
 		if (*new_nick && !tmp)
 			tmp = getchannick(input_lastmsg, new_nick);		
-		if (tmp)
+		if (tmp && completion_nick_ok(tmp))
 		{
 			add_autonick_input(tmp, line);
-			strcpy(new_nick, tmp);
+			strlcpy(new_nick, tmp, sizeof new_nick);
 		}
 	}
 	malloc_strcpy(&input_lastmsg, nick);
@@ -1198,7 +1215,7 @@ BUILT_IN_KEYBINDING(send_line)
 					 * server can give a "nick" like "//eval ...", and the
 					 * completed line would have run as a command.
 					 */
-					if (nick && (!nick->nick || *nick->nick == *cmdchar || strpbrk(nick->nick, " \t\r\n;,")))
+					if (nick && !completion_nick_ok(nick->nick))
 						nick = NULL;
 					if (nick)
 					{
@@ -1754,7 +1771,8 @@ char *nick = NULL, *tmp;
 		line[strlen(line)-strlen(nick)] = 0;
 	else
 		*line = 0;
-	if ((tmp = getchannick(input_lastmsg, nick && *nick ? nick : NULL)))
+	/* fjutjur (FJU-57): the completed nick goes on the input line */
+	if ((tmp = getchannick(input_lastmsg, nick && *nick ? nick : NULL)) && completion_nick_ok(tmp))
 	{
 		malloc_strcat(&q, tmp);
 		set_input(q);
