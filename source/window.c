@@ -3872,8 +3872,13 @@ BUILT_IN_WINDOW(window_server)
 		}
 		if(arg)
 		{
+			/* fjutjur (FJU-57): -SSL takes the exact name, see server.c */
+			server_match_exact = withSSL;
 #endif
 			int i = find_server_refnum(arg, NULL);
+#ifdef HAVE_LIBSSL
+			server_match_exact = 0;
+#endif
 
 #ifdef HAVE_LIBSSL
 			if(i != -1)

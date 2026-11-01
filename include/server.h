@@ -176,6 +176,8 @@ typedef	struct
 }	Server;
 
 void	clear_tls_refusals(void);
+/* fjutjur (FJU-57): see find_in_server_list() */
+extern	int	server_match_exact;
 
 typedef struct ser_group_list
 {
