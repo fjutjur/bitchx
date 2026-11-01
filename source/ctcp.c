@@ -376,7 +376,9 @@ int serv = from_server;
 		return NULL;
 
 	tmp = lookup_userlevelc("*", FromUserHost, channel, password);
-	chan = prepare_command(&serv, channel, PC_SILENT);
+	/* fjutjur (FJU-57, BX-22): the network the request came from, not the current window's */
+	serv = from_server;
+	chan = lookup_channel(channel, serv, 0);
 	if (chan && tmp && (tmp->flags & ADD_INVITE) && (check_channel_match(tmp->channels, channel)))
 	{
 		if (tmp->password && !password)
@@ -477,12 +479,15 @@ int serv = from_server;
 	if (is_channel(to))
 		return NULL;
 	channel = next_arg(cmd, &cmd);
-	if (!channel || !*channel)
+	/* fjutjur (FJU-57): "*" would mean the current window's channel */
+	if (!channel || !*channel || !is_channel(channel))
 		return NULL;
 	if (cmd && *cmd)
 		password = next_arg(cmd, &cmd);
 	Nick = lookup_userlevelc("*", FromUserHost, channel, password);
-	chan = prepare_command(&serv, channel, PC_SILENT);
+	/* fjutjur (FJU-57, BX-22): the network the request came from, not the current window's */
+	serv = from_server;
+	chan = lookup_channel(channel, serv, 0);
 	if (chan && get_cset_int_var(chan->csets, USERLIST_CSET) && Nick)
 	{
 		if (Nick->flags & ADD_OPS)
@@ -551,13 +556,16 @@ int server;
 		return NULL;
 
 	channel = next_arg(cmd, &cmd);
-	if (!channel || !*channel)
+	/* fjutjur (FJU-57): "*" would mean the current window's channel */
+	if (!channel || !*channel || !is_channel(channel))
 		return NULL;
 	if (cmd && *cmd)
 		password = next_arg(cmd, &cmd);
 
 	Nick = lookup_userlevelc("*", FromUserHost, channel, password);
-	chan = prepare_command(&server, channel, PC_SILENT);
+	/* fjutjur (FJU-57, BX-22): the network the request came from, not the current window's */
+	server = from_server;
+	chan = lookup_channel(channel, server, 0);
 
 	if (chan && get_cset_int_var(chan->csets, USERLIST_CSET) && Nick && (Nick->flags & ADD_UNBAN))
 	{
