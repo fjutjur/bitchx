@@ -142,10 +142,17 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 {
 	char line[PIN_LINE_MAX];
 	FILE *f;
-	int found = 0, result = 0, bad;
+	struct stat st;
+	int found = 0, result = 0, bad, fd;
 
-	if (!(f = fopen(path, "r")))
+	/* fjutjur (FJU-57): O_NONBLOCK: a FIFO here must not hang the client */
+	if ((fd = open(path, O_RDONLY | O_NONBLOCK)) < 0)
 		return (errno == ENOENT) ? 0 : -2;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || !(f = fdopen(fd, "r")))
+	{
+		close(fd);
+		return -2;
+	}
 
 	while ((bad = read_pin_line(f, line, sizeof line)) >= 0)
 	{
@@ -339,7 +346,7 @@ static int open_pins_locked(const char *path, int create, char *err, size_t errl
 	for (tries = 0; tries < 10; tries++)
 	{
 #ifdef O_NOFOLLOW
-		fd = open(path, O_RDWR | (create ? O_CREAT : 0) | O_NOFOLLOW, 0600);
+		fd = open(path, O_RDWR | O_NONBLOCK | (create ? O_CREAT : 0) | O_NOFOLLOW, 0600);
 #else
 		if (lstat(path, &st) == 0 && S_ISLNK(st.st_mode))
 		{
@@ -347,7 +354,7 @@ static int open_pins_locked(const char *path, int create, char *err, size_t errl
 			fd = -1;
 		}
 		else
-			fd = open(path, O_RDWR | (create ? O_CREAT : 0), 0600);
+			fd = open(path, O_RDWR | O_NONBLOCK | (create ? O_CREAT : 0), 0600);
 #endif
 		if (fd < 0)
 		{
@@ -516,7 +523,7 @@ static int pins_written_ok(const char *tmp, const struct pin_edit *want)
 	size_t len;
 	int fd, r;
 
-	if ((fd = open(tmp, O_RDONLY)) < 0)
+	if ((fd = open(tmp, O_RDONLY | O_NONBLOCK)) < 0)
 		return 0;
 	r = read_fd_all(fd, &data, &len);
 	close(fd);
@@ -673,11 +680,19 @@ int tls_pins_list(const char *path, tls_pin_fn fn, void *arg, char *err, size_t 
 	size_t len;
 	int fd, r;
 
-	if ((fd = open(path, O_RDONLY)) < 0)
+	struct stat st;
+
+	if ((fd = open(path, O_RDONLY | O_NONBLOCK)) < 0)
 	{
 		if (errno == ENOENT)
 			return -2;
 		pin_err(err, errlen, "can't open %s: %s", path, strerror(errno));
+		return -1;
+	}
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode))
+	{
+		pin_err(err, errlen, "%s is not a regular file%s", path, "");
+		close(fd);
 		return -1;
 	}
 	r = read_fd_all(fd, &data, &len);
@@ -730,6 +745,16 @@ void tls_note_refusal(const char *host, int port, const unsigned char fp[32])
 	r->port = port;
 	memcpy(r->fp, fp, 32);
 	r->used = 1;
+}
+
+/* host:port was accepted: its last refusal is no longer "the certificate just refused". */
+void tls_forget_refusal(const char *host, int port)
+{
+	int i;
+
+	for (i = 0; i < TLS_REFUSALS; i++)
+		if (tls_refusals[i].used && tls_refusals[i].port == port && !strcasecmp(tls_refusals[i].host, host))
+			tls_refusals[i].used = 0;
 }
 
 /*
@@ -790,8 +815,15 @@ static void tls_hostport(char *buf, size_t size, const char *host, int port)
 		snprintf(buf, size, "%s", host);
 }
 
+/* The same as /server takes it: "host:port", or "host,port" for IPv6. */
+static void tls_server_arg(char *buf, size_t size, const char *host, int port)
+{
+	snprintf(buf, size, strchr(host, ':') ? "%s,%d" : "%s:%d", host, port);
+}
+
 /*
- * Split "host:port", "[host]:port" or "host" (port 0) in place.
+ * Split "host:port", "[host]:port", "host,port" (as /server takes IPv6
+ * addresses) or "host" (port 0) in place.
  * Returns 0, or -1 if it is not a valid host (and port).
  */
 static int split_hostport(char *arg, char **host, int *port)
@@ -812,7 +844,7 @@ static int split_hostport(char *arg, char **host, int *port)
 		if (*c++ != ':')
 			return -1;
 	}
-	else if ((c = strchr(arg, ':')) && c == strrchr(arg, ':'))
+	else if ((c = strchr(arg, ',')) || ((c = strchr(arg, ':')) && c == strrchr(arg, ':')))
 		*c++ = '\0';
 	else
 		return tls_pin_host_ok(arg) ? 0 : -1;	/* no port, or a bare IPv6 address */
@@ -865,7 +897,7 @@ static void tls_say_removed(void *arg, int lineno, const char *host, int port, c
 static void tls_pin_cmd(const char *path, char *args)
 {
 	char *hp = next_arg(args, &args), *fparg = next_arg(args, &args), *host;
-	char err[BIG_BUFFER_SIZE/2], where[300], fps[96];
+	char err[BIG_BUFFER_SIZE/2], where[300], srv[300], fps[96];
 	unsigned char fp[32], sent[32];
 	int port, n, others;
 
@@ -897,10 +929,14 @@ static void tls_pin_cmd(const char *path, char *args)
 	 */
 	n = tls_refusal_find(host, port, sent, port ? NULL : &port);
 	tls_hostport(where, sizeof where, host, port);
+	tls_server_arg(srv, sizeof srv, host, port);
 	if (n == 0)
 	{
 		say("TLS: no certificate from %s was refused in this session", where);
-		say("TLS: /TLS PIN pins only the certificate of a refused connection; try /server -SSL %s first", where);
+		if (port)
+			say("TLS: /TLS PIN pins only the certificate of a refused connection; try /server -SSL %s first", srv);
+		else
+			say("TLS: /TLS PIN pins only the certificate of a refused connection; connect with /server -SSL first");
 		return;
 	}
 	if (n > 1)
@@ -927,7 +963,7 @@ static void tls_pin_cmd(const char *path, char *args)
 		say("TLS: pinned: added \"%s %d %s\" to %s", host, port, fps, path);
 	if (others)
 		say("TLS: %s has %d other pin(s); /TLS PINS lists them, /TLS UNPIN %s <fingerprint> removes one", where, others, where);
-	say("TLS: connect with /server -SSL %s", where);
+	say("TLS: connect with /server -SSL %s", srv);
 }
 
 static void tls_unpin_cmd(const char *path, char *args)
@@ -1167,6 +1203,7 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 			break;
 		case -2:
 			say("TLS: refusing %s:%d: %s can't be read, or its entry for this server is malformed", host, port, path ? path : "the pins file");
+			tls_note_refusal(host, port, fp);
 			break;
 		default:
 			if (vr == X509_V_OK)
@@ -1185,6 +1222,8 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 			break;
 	}
 	new_free(&path);
+	if (ok)
+		tls_forget_refusal(host, port);
 	return ok;
 }
 

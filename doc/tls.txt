@@ -103,15 +103,16 @@ Pins from inside BitchX
     /TLS PINS                            list the pins file
     /TLS UNPIN host[:port] [fingerprint] remove pins
 
-/TLS PIN adds a pin only for a certificate that BitchX has refused in
-this session, for exactly that server name and port, and only when the
-fingerprint you type is the one that server sent.  There is no way to
+/TLS PIN adds a pin only for the certificate that BitchX refused last
+for exactly that server name and port in this session, and only when
+the fingerprint you type is the one that server sent.  Once a connection
+to that server and port is accepted, there is nothing left to pin.  There is no way to
 trust "the last certificate" without typing (or pasting) its fingerprint;
 checking it elsewhere first is the point.  The port may be left out when
 the server was refused on one port only.  The fingerprint may have
 colons or not, and may be pasted as openssl prints it
 ("sha256 Fingerprint=3F:E7:...").  An IPv6 address with a port is
-written [2001:db8::1]:6697.
+written [2001:db8::1]:6697, or 2001:db8::1,6697 as /server takes it.
 
 /TLS UNPIN removes the pins for a server: with a port only those for that
 port, with a fingerprint only that one.
