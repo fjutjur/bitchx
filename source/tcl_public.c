@@ -1518,11 +1518,12 @@ int check_tcl_dcc(char *cmd, char *nick, char *host, int idx)
 		info->ul = n;
 	}
 #endif
-	if (!cmd || !*cmd)
+	/* fjutjur (FJU-57): a DCC CHAT line of "." and spaces left c NULL; restore from_server */
+	if (!cmd || !*cmd || !(c = next_arg(cmd, &cmd)))
+	{
+		from_server = old_server;
 		return 0;
-	/* fjutjur (FJU-57): a DCC CHAT line of "." and spaces left c NULL */
-	if (!(c = next_arg(cmd, &cmd)))
-		return 0;
+	}
 	args = cmd;
 	for (x = 0; C_dcc[x].func; x++) 
 	{
