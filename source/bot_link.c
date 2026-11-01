@@ -315,6 +315,8 @@ char *opcode;
 #endif
 	from = next_arg(par, &par);
 	to = next_arg(par, &par);
+	if (!from || !to)	/* fjutjur (FJU-57) */
+		return 0;
 	if (!(s = find_dcc(from, "chat", NULL, DCC_BOTMODE, 0, 1, -1)) || s->is_read != idx)
 		return 0;
 #ifdef WANT_TCL
@@ -420,7 +422,9 @@ int tand_who (int idx, char *args)
 {
 char *from, *to, *p;
 char buffer[IRCD_BUFFER_SIZE+1];
-	from = LOCAL_COPY(next_arg(args, &args));
+	if (!(from = next_arg(args, &args)))	/* fjutjur (FJU-57) */
+		return 0;
+	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
@@ -446,7 +450,9 @@ int tand_command (int idx, char *args)
 {
 char *from, *to, *p;
 char buffer[IRCD_BUFFER_SIZE+1];
-	from = LOCAL_COPY(next_arg(args, &args));
+	if (!(from = next_arg(args, &args)))	/* fjutjur (FJU-57) */
+		return 0;
+	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
@@ -467,7 +473,9 @@ int tand_whom (int idx, char *args)
 {
 char *bot, *nick, *from, *p;
 char buffer[IRCD_BUFFER_SIZE+1];
-	from = LOCAL_COPY(next_arg(args, &args));
+	if (!(from = next_arg(args, &args)))	/* fjutjur (FJU-57) */
+		return 0;
+	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
@@ -595,8 +603,10 @@ int send_whom(int idx, char *arg)
 int tand_priv (int idx, char *args)
 {
 char *to, *p, *i_dx;
+int fd;
 	next_arg(args, &args);
-	to = next_arg(args, &args);
+	if (!(to = next_arg(args, &args)))	/* fjutjur (FJU-57) */
+		return 0;
 	p = strchr(to, '@');
 	if (p && !my_stricmp(p+1, get_server_nickname(from_server)))
 	{
@@ -605,7 +615,15 @@ char *to, *p, *i_dx;
 		if (t)
 			*t = 0;
 		/* this ones for me */
-		dcc_printf(atoi(i_dx), "%s\n", args);		
+		/*
+		 * fjutjur (FJU-57, BX-10): the linked bot names the descriptor;
+		 * only write to one of our active DCC CHATs, never to any fd
+		 * (the server socket, a log file ...).
+		 */
+		fd = atoi(i_dx);
+		if (fd >= 0 && check_dcc_socket(fd) &&
+		    (get_socketflags(fd) & (DCC_TYPES|DCC_ACTIVE)) == (DCC_CHAT|DCC_ACTIVE))
+			dcc_printf(fd, "%s\n", args);
 	} 
 	else
 	{
@@ -986,7 +1004,9 @@ int tand_ircii(int idx, char *par)
 char *from, *to, *p = NULL;
 char buffer[IRCD_BUFFER_SIZE+1];
 
-	from = LOCAL_COPY(next_arg(par, &par));
+	if (!(from = next_arg(par, &par)))	/* fjutjur (FJU-57) */
+		return 0;
+	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
