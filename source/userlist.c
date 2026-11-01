@@ -1229,7 +1229,8 @@ int check_prot(char *from, char *person, ChannelList *chan, BanList *thisban, Ni
 		{
 			for (tmp = next_nicklist(chan, NULL); tmp; tmp = next_nicklist(chan, tmp))
 			{
-				if (wild_match(nick, tmp->nick) && wild_match(userhost, tmp->host) && tmp->userlist)
+				/* fjutjur (FJU-57): a mask without '!' or a nick without a known host */
+				if (userhost && tmp->host && wild_match(nick, tmp->nick) && wild_match(userhost, tmp->host) && tmp->userlist)
 				{
 					n = tmp;
 					break;
