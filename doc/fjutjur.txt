@@ -41,7 +41,9 @@ Differences you may notice
    progress), it ends when that returns; a second signal ends it at once,
    without the usual cleanup.
  - After a refused TLS certificate BitchX does not reconnect on its own,
-   and /server -SSL takes the full server name (see tls.txt).
+   and /server -SSL takes the full server name (see tls.txt).  It does
+   not print "Servers exhausted. Restarting." for a refused server
+   either, since nothing is restarted.
 
 
 Keep INPUT_ALIASES off
