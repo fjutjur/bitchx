@@ -90,6 +90,9 @@ ChannelList *tmp = NULL;
 BanList *new;
 int in_join = 0;
 
+	/* fjutjur (FJU-57): a 367/348 without a mask stored a NULL ban; the next -b crashed */
+	if (!channel || !nick || !*nick)
+		return -1;
 	if (!chan)
 		if (!(tmp = lookup_channel(channel, from_server, CHAN_NOUNLINK)))
 			return -1; /* channel lookup problem */
@@ -407,13 +410,21 @@ static	int 	norm = 0,
 	int	ret = 1;
 	char	*line;
 
+	/*
+	 * fjutjur (FJU-57): re-split into our own array.  ArgList is already
+	 * two entries into parse_server()'s TrueArgs[MAXPARA + 1]; splitting
+	 * a 20-word reply into it wrote past the end of that stack array.
+	 */
+	char	*sargs[MAXPARA + 1] = { NULL };
+
 	/* ArgList[0] has been verified non-NULL by the caller. */
 
 	line = LOCAL_COPY(ArgList[0]);
 	switch(comm)
 	{
 		case 251: /* number of users */
-			BreakArgs(line, NULL, ArgList, 1);
+			BreakArgs(line, NULL, sargs, 1);	/* fjutjur (FJU-57) */
+			ArgList = sargs;
 			if (ArgList[2] && ArgList[5] && ArgList[8])
 			{
 				servers = ircops = unknown = chans = 0;
@@ -435,7 +446,8 @@ static	int 	norm = 0,
 			chans = my_atol(ArgList[0]);
 			break;
 		case 255: /* number of local print it out */
-			BreakArgs(line, NULL, ArgList, 1);
+			BreakArgs(line, NULL, sargs, 1);	/* fjutjur (FJU-57) */
+			ArgList = sargs;
 			if (ArgList[2])
 				local_users = my_atol(ArgList[2]);
 			total_users = norm + invisible;
@@ -472,7 +484,8 @@ static	int 	norm = 0,
 		case 250:
 		{
 			char *p;
-			BreakArgs(line, NULL, ArgList, 1);
+			BreakArgs(line, NULL, sargs, 1);	/* fjutjur (FJU-57) */
+			ArgList = sargs;
 			if (ArgList[3] && ArgList[4])
 			{
 				p = ArgList[4]; p++;
@@ -529,12 +542,15 @@ static void get_nat_address(UserhostItem *stuff, char *nick, char *args)
 
 	char *h;
 
-	if (!stuff || !stuff->nick || !strcmp(stuff->user, "<UNKNOWN"))
+	/* fjutjur (FJU-57): "<UNKNOWN" missed the '>', and host_to_ip() can fail */
+	if (!stuff || !stuff->nick || !stuff->host || !strcmp(stuff->user, "<UNKNOWN>"))
 		return;
 	if (isdigit((unsigned char)*stuff->host))
 		h = stuff->host;
 	else
 		h = host_to_ip(stuff->host);
+	if (!h)
+		return;
 	nat_address.s_addr = inet_addr(h); 
 	bitchsay("using NAT address for DCC");
 }
@@ -555,7 +571,7 @@ static void got_initial_version_28(char *server, char *sversion, char *channel_m
 				set_server_version(from_server, Server2_8hybrid);
 			else if (strstr(sversion, "comstud"))
 				set_server_version(from_server, Server2_8comstud);
-			else if (strstr(channel_modes, "che"))
+			else if (channel_modes && strstr(channel_modes, "che"))
 				set_server_version(from_server, Server2_8ts4); 
 			else
 				set_server_version(from_server, Server2_8);
@@ -1463,7 +1479,9 @@ void numbered_command(char *from, int comm, char **ArgList)
 			
 			for (i = len = 0; ArgList[i]; len += strlen(ArgList[i++]))
 				;
-			len += (i - 1);
+			/* fjutjur (FJU-57): no arguments gave len -1, alloca(0), then a write */
+			if (i)
+				len += (i - 1);
 			ArgSpace = alloca(len + 1);
 			ArgSpace[0] = '\0';
 			/* this is cheating */

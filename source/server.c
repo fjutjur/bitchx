@@ -2000,12 +2000,12 @@ static char *set_umode (int du_index)
 			continue;
 		if (i > 31)
 		{
-			if (flags2 & (0x1 << (i - 32)))
+			if (flags2 & (0x1UL << (i - 32)))
 				*c++ = server_list[du_index].umodes[i];
 		}
 		else
 		{
-			if (flags & (0x1 << i))
+			if (flags & (0x1UL << i))
 				*c++ = server_list[du_index].umodes[i];
 		}
 	}
@@ -2971,7 +2971,12 @@ int	is_orignick_pending (int servnum)
 void BX_fudge_nickname(int servnum)
 {
 	char l_nickname[NICKNAME_LEN];
-	Server *s = &server_list[from_server];
+	Server *s;
+
+	/* fjutjur (FJU-57): use the server we were given; p_kill() had set from_server to -1 */
+	if (servnum < 0 || servnum >= number_of_servers)
+		return;
+	s = &server_list[servnum];
 
 	/*
 	 * If we got here because the user did a /NICK command, and

@@ -890,6 +890,11 @@ static	void p_cap(char *from, char **ArgList)
 {
 	char *caps, *p;
 
+	/* fjutjur (FJU-57): "CAP x" with no subcommand crashed */
+	if (!ArgList[1])
+		return;
+	if (!ArgList[2])
+		ArgList[2] = empty_string;
 	if (!strcmp(ArgList[1], "ACK"))
 	{
 		caps = LOCAL_COPY(ArgList[2]);
@@ -1258,7 +1263,10 @@ static void p_silence (char *from, char **ArgList)
 	char *target = ArgList[0];
 	char *mag = target++;
 
-	
+	/* fjutjur (FJU-57): an empty argument made target point past its NUL */
+	if (!*mag)
+		return;
+
 	if (do_hook(SILENCE_LIST, "%c %s", *mag, target))
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_SILENCE_FSET), "%s %c %s", update_clock(GET_TIME), *mag, target));
 }
@@ -1271,6 +1279,7 @@ static	void p_kill(char *from, char **ArgList)
 	int 	serverkill = strchr(from, '.') != NULL;
 	int 	next_server;
 	char	sc[20];
+	int	killed_server = from_server;	/* fjutjur (FJU-57) */
 
 	/*
 	 * Bogorific Microsoft Exchange ``IRC'' server sends out a KILL
@@ -1320,7 +1329,7 @@ static	void p_kill(char *from, char **ArgList)
 				ArgList[1] ? ArgList[1] : "(No Reason)"))
 			put_it("%s", convert_output_format(fget_string_var(FORMAT_KILL_FSET), "%s %s %s", update_clock(GET_TIME), from, ArgList[1]? ArgList[1] : "You have been Killed"));
 		if (get_int_var(CHANGE_NICK_ON_KILL_VAR))
-			fudge_nickname(from_server);
+			fudge_nickname(killed_server);
 		if (get_int_var(AUTO_RECONNECT_VAR))
 			servercmd (NULL, sc, empty_string, NULL);
 		logmsg(LOG_KILL, from, 0, "%s", ArgList[1]?ArgList[1]:"(No Reason)");
@@ -1448,7 +1457,11 @@ static void check_bitch_mode(char *from, char *uh, char *channel, char *line, Ch
 		return;
 	set_display_target(channel, LOG_CRAP);
 	new_mode = LOCAL_COPY(line);
-	new_mode = next_arg(new_mode, &n);
+	if (!(new_mode = next_arg(new_mode, &n)))	/* fjutjur (FJU-57): "MODE #chan :" */
+	{
+		reset_display_target();
+		return;
+	}
 	if (!nick->userlist || !check_channel_match(nick->userlist->channels, channel))
 	{
 		char *p;
@@ -1466,8 +1479,10 @@ static void check_bitch_mode(char *from, char *uh, char *channel, char *line, Ch
 					type_mode = '-';
 					break;
 				case 'o':
-					this_nick = next_arg(list_nicks, &list_nicks);
-					nick = find_nicklist_in_channellist(this_nick, chan, 0);
+					/* fjutjur (FJU-57): a missing or unknown nick crashed here */
+					if (!(this_nick = next_arg(list_nicks, &list_nicks)) ||
+					    !(nick = find_nicklist_in_channellist(this_nick, chan, 0)))
+						break;
 					found += check_mode_change(nick, type_mode, from, this_nick, channel);
 					break;
 				default:
@@ -1602,7 +1617,8 @@ static void strip_modes (char *from, char *channel, char *line)
 	strcpy(free_copy, line);
 	
 	copy = free_copy;
-	mode = next_arg(copy, &copy);
+	if (!(mode = next_arg(copy, &copy)))	/* fjutjur (FJU-57) */
+		return;
 	if (is_channel(channel))
 	{
 		for (pointer = mode; *pointer; pointer++)
