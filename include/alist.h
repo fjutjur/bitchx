@@ -24,17 +24,17 @@ static inline u_32int_t 	cs_alist_hash (const char *s, u_32int_t *mask)
 	}
 	else if (s[1] == 0)
 	{
-		x = (s[0] << 24);
+		x = ((u_32int_t)(unsigned char)s[0] << 24);
 		*mask = 0xff000000;
 	}
 	else if (s[2] == 0)
 	{
-		x = (s[0] << 24) | (s[1] << 16);
+		x = ((u_32int_t)(unsigned char)s[0] << 24) | ((u_32int_t)(unsigned char)s[1] << 16);
 		*mask = 0xffff0000;
 	}
 	else
 	{
-		x = (s[0] << 24) | (s[1] << 16) | (s[2] << 8) | s[3];
+		x = ((u_32int_t)(unsigned char)s[0] << 24) | ((u_32int_t)(unsigned char)s[1] << 16) | ((u_32int_t)(unsigned char)s[2] << 8) | (unsigned char)s[3];
 		*mask = 0xffffff00 | (s[3] ? 0xff : 0x00);
 	}
 
@@ -54,17 +54,17 @@ static inline u_32int_t 	ci_alist_hash (const char *s, u_32int_t *mask)
 	}
 	else if (s[1] == 0)
 	{
-		x = (stricmp_table[(unsigned char)s[0]] << 24);
+		x = ((u_32int_t)stricmp_table[(unsigned char)s[0]] << 24);
 		*mask = 0xff000000;
 	}
 	else if (s[2] == 0)
 	{
-		x = (stricmp_table[(unsigned char)s[0]] << 24) | (stricmp_table[(unsigned char)s[1]] << 16);
+		x = ((u_32int_t)stricmp_table[(unsigned char)s[0]] << 24) | ((u_32int_t)stricmp_table[(unsigned char)s[1]] << 16);
 		*mask = 0xffff0000;
 	}
 	else
 	{
-		x = (stricmp_table[(unsigned char)s[0]] << 24) | (stricmp_table[(unsigned char)s[1]] << 16) | (stricmp_table[(unsigned char)s[2]] << 8) | stricmp_table[(unsigned char)s[3]];
+		x = ((u_32int_t)stricmp_table[(unsigned char)s[0]] << 24) | ((u_32int_t)stricmp_table[(unsigned char)s[1]] << 16) | ((u_32int_t)stricmp_table[(unsigned char)s[2]] << 8) | stricmp_table[(unsigned char)s[3]];
 		*mask = 0xffffff00 | (s[3] ? 0xff : 0x00);
 	}
 
