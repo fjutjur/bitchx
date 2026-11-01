@@ -788,6 +788,13 @@ void	(*func)(int) = dcc_chat_socketread;
 	}
 #endif
 
+	/*
+	 * fjutjur (FJU-57): the listening socket is closed below; detach n
+	 * from it first, so that only new_s holds n while the hook runs.
+	 * Otherwise "/dcc close" in the hook frees n through one socket and
+	 * then reads it through the other.
+	 */
+	set_socketinfo(s, NULL);
 	if (do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
 		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port)))
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET), 
@@ -795,23 +802,10 @@ void	(*func)(int) = dcc_chat_socketread;
 			dcc_types[type]->name,
 			nick, n->userhost?n->userhost:"u@h",
 			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port)));
-	/*
-	 * fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which
-	 * frees n.  Both sockets point to it: close what is left without
-	 * touching n.
-	 */
-	if (get_socketinfo(new_s) != n || get_socketinfo(s) != n)
+	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
+	if (get_socketinfo(new_s) != n)
 	{
-		if (get_socketinfo(new_s) == n)
-		{
-			set_socketinfo(new_s, NULL);
-			close_socketread(new_s);
-		}
-		if (get_socketinfo(s) == n)
-		{
-			set_socketinfo(s, NULL);
-			close_socketread(s);
-		}
+		close_socketread(s);
 		reset_display_target();
 		return;
 	}
