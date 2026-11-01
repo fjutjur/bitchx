@@ -1520,7 +1520,9 @@ int check_tcl_dcc(char *cmd, char *nick, char *host, int idx)
 #endif
 	if (!cmd || !*cmd)
 		return 0;
-	c = next_arg(cmd, &cmd);
+	/* fjutjur (FJU-57): a DCC CHAT line of "." and spaces left c NULL */
+	if (!(c = next_arg(cmd, &cmd)))
+		return 0;
 	args = cmd;
 	for (x = 0; C_dcc[x].func; x++) 
 	{
