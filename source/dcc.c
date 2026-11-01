@@ -637,8 +637,7 @@ DCC_List		*new_i;
 			erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to create connection: $0-", "%s", errno ? strerror(errno) : "Unknown Host"));
 			close_socketread(s->is_read);
 			from_server = ofs;
-			new_free(&new_i->nick);
-			new_free(&new_i);
+			dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 			reset_display_target();
 			return NULL;
 		}
@@ -670,8 +669,7 @@ DCC_List		*new_i;
 				 */
 				if (get_socketinfo(new_s) != new)
 				{
-					new_free(&new_i->nick);
-					new_free(&new_i);
+					dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 					reset_display_target();
 					from_server = ofs;
 					return NULL;
@@ -683,8 +681,7 @@ DCC_List		*new_i;
 				/* fjutjur (FJU-57): and a WINDOW hook on that line */
 				if (get_socketinfo(new_s) != new)
 				{
-					new_free(&new_i->nick);
-					new_free(&new_i);
+					dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 					reset_display_target();
 					from_server = ofs;
 					return NULL;
@@ -707,8 +704,7 @@ DCC_List		*new_i;
 		set_socketflags(new_s, flags|type);
 		get_time(&new->starttime);
 		get_time(&new->lasttime);
-		new_free(&new_i->nick);
-		new_free(&new_i);
+		dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 	}
 	else
 	{
