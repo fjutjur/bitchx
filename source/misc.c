@@ -2581,7 +2581,11 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 	 * in the future. - Brian
 	 */
 	while (hptr->qdcount-- > 0)
-		cp += dn_skipname(cp, eob) + QFIXEDSZ;
+	{
+		/* fjutjur (FJU-57, BX-02): dn_skipname() fails with -1 */
+		if ((n = dn_skipname(cp, eob)) < 0 || (cp += n + QFIXEDSZ) > eob)
+			return 0;
+	}
 #endif
 	/*
 	 * process each answer sent to us. blech.
@@ -2593,6 +2597,9 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 			return ans;
 
 		ans++;
+		/* fjutjur (FJU-57, BX-02): the fixed part and the data must be in the packet */
+		if (cp + RRFIXEDSZ > eob)
+			return ans;
 		/*
 		 * 'skip' past the general dns crap (ttl, class, etc) to get
 		 * the pointer to the right spot.  Some of thse are actually
@@ -2604,6 +2611,8 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 		GETSHORT(dlen, cp);
 		rptr->re_type = type;
 		(void)ttl; /* unused */
+		if (dlen < 0 || cp + dlen > eob)
+			return ans;
 
 		switch(type)
 		{
@@ -2615,9 +2624,12 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 				rptr->re_he.h_addrtype=(class == C_IN) ?
 							AF_INET : AF_UNSPEC;
 			memcpy(&dr, cp, dlen);
+			cp += dlen;
+			/* fjutjur (FJU-57, BX-02): h_addr_list has MAXADDRS entries */
+			if (adr >= (unsigned int *)&rptr->re_he.h_addr_list[MAXADDRS - 1])
+				break;
 			*adr++ = dr;
 			*adr = 0;
-			cp += dlen;
 			len = strlen(ar_hostbuf);
 			if (!rptr->re_he.h_name)
 				malloc_strcpy(&rptr->re_he.h_name, ar_hostbuf);
@@ -2625,12 +2637,9 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 		case T_PTR :
 			if ((n = dn_expand(buf, eob, cp, ar_hostbuf,
 					   sizeof(ar_hostbuf)-1 )) < 0)
-			    {
-				cp += n;
-				continue;
-			    }
+				return ans;	/* fjutjur (FJU-57): was cp += n, i.e. backwards */
 			ar_hostbuf[HOSTLEN] = 0;
-			cp += n;
+			cp += dlen;	/* fjutjur (FJU-57): the record's length, not the name's */
 			len = strlen(ar_hostbuf)+1;
 			/*
 			 * copy the returned hostname into the host name
@@ -2639,7 +2648,8 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 			 */
 			if (!rptr->re_he.h_name)
 				malloc_strcpy(&rptr->re_he.h_name, ar_hostbuf);
-			else
+			/* fjutjur (FJU-57, BX-02): h_aliases has MAXALIASES entries */
+			else if (alias < &(rptr->re_he.h_aliases[MAXALIASES-1]))
 			{
 				*alias = (char *)new_malloc(len);
 				strcpy(*alias++, ar_hostbuf);
@@ -2684,7 +2694,7 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 	int	rc, i, n, a;
 
 	rc = recv(ar_resfd, ar_rcvbuf, sizeof(ar_rcvbuf), 0);
-	if (rc <= 0)
+	if (rc < HFIXEDSZ)	/* fjutjur (FJU-57): shorter than a DNS header */
 		goto getres_err;
 
 	ar_reinfo.re_replies++;
@@ -2741,6 +2751,12 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 	    }
 
 	a = ar_procanswer(rptr, &hptr, ar_rcvbuf, ar_rcvbuf+rc);
+	/*
+	 * fjutjur (FJU-57): an answer that was cut short or malformed is a
+	 * failure, not an empty success (and RES_CHECKPTR needs h_name).
+	 */
+	if (a <= 0 || !rptr->re_he.h_name || !rptr->re_he.h_addr_list[0].s_addr)
+		goto getres_err;
 
 	if ((rptr->re_type == T_PTR) && (_res.options & RES_CHECKPTR))
 	    {
@@ -2763,6 +2779,7 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 		ar_reinfo.re_na_look++;
 		(void)strncpy(rptr->re_name, rptr->re_he.h_name,
 			sizeof(rptr->re_name)-1);
+		rptr->re_name[sizeof(rptr->re_name)-1] = 0;	/* fjutjur (FJU-57) */
 		rptr->re_he.h_name = NULL;
 		rptr->re_retries = MAX_RETRIES;/*_res.retry + 2;*/
 		rptr->re_sends = 1;
