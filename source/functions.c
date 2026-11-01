@@ -5157,9 +5157,16 @@ NickList *n1;
 BUILT_IN_FUNCTION(function_numdiff, word)
 {
 int value1 = 0, value2 = 0;
+char	result[24];
+
 	GET_INT_ARG(value1, word);
 	GET_INT_ARG(value2, word);
-	RETURN_INT(value1-value2);
+	/*
+	 * fjutjur (FJU-57): in long long, so a server's ban time cannot
+	 * overflow, also where long has 32 bits.
+	 */
+	snprintf(result, sizeof result, "%lld", (long long)value1 - value2);
+	RETURN_STR(result);
 }
 
 BUILT_IN_FUNCTION(function_winvisible, word)
