@@ -90,6 +90,9 @@ ChannelList *tmp = NULL;
 BanList *new;
 int in_join = 0;
 
+	/* fjutjur (FJU-57): a 367/348 without a mask stored a NULL ban; the next -b crashed */
+	if (!channel || !nick || !*nick)
+		return -1;
 	if (!chan)
 		if (!(tmp = lookup_channel(channel, from_server, CHAN_NOUNLINK)))
 			return -1; /* channel lookup problem */
