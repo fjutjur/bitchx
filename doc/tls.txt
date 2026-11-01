@@ -27,8 +27,10 @@ or USER), the server's certificate must pass one of two checks:
     trusted by your system's OpenSSL configuration, must not be expired,
     and must be valid for the name (or IP address) you connected to.
 
-If neither holds, BitchX closes the connection and says why.  There is no
-option to skip the check.  TLS versions and ciphers come from your
+If neither holds, BitchX closes the connection and says why.  It does not
+reconnect to that server on its own after such a refusal; /server tries
+again when you are ready.  There is no option to skip
+the check.  TLS versions and ciphers come from your
 system's OpenSSL configuration, not from BitchX.
 
 Use the server's own name.  Round-robin names (irc.network.org) often

@@ -3884,6 +3884,7 @@ BUILT_IN_WINDOW(window_server)
 					set_server_ssl(i, 0);
 			}
 #endif
+			clear_tls_refusals();	/* fjutjur (FJU-57): the user asked */
 			close_unattached_servers();
 			set_server_old_server(i, -2);
 			set_server_try_once(i, 1);

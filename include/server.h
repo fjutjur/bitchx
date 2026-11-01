@@ -171,7 +171,11 @@ typedef	struct
 /* sent_nick: the nickname of the last person to whom you sent a privmsg */
 	char *sent_nick;
 	char *sent_body;
+/* fjutjur (FJU-57): the last TLS attempt was refused (certificate or pin) */
+	int tls_refused;
 }	Server;
+
+void	clear_tls_refusals(void);
 
 typedef struct ser_group_list
 {
@@ -211,6 +215,7 @@ extern	int	parsing_server_index;
 extern	SGroup	*server_group_list;
 
 	void	servercmd (char *, char *, char *, char *);
+	void	servercmd_user (char *, char *, char *, char *);
 	char	*BX_get_server_nickname (int);
 	char	*BX_get_server_name (int);
 	char	*BX_get_server_itsname (int);
