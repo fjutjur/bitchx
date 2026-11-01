@@ -1208,6 +1208,13 @@ BUILT_IN_KEYBINDING(send_line)
 							malloc_sprintf(&tmp, "%s\002%c\002%s", nick->nick, auto_comp_char, p);
 					} else
 						malloc_strcpy(&tmp, line);
+					/*
+					 * fjutjur (FJU-57): check what was built, after any
+					 * escape stripping: if it now starts like a command,
+					 * send what the user typed instead.
+					 */
+					if (*tmp == '^' || strchr(cmdchar, *tmp))
+						malloc_strcpy(&tmp, line);
 				} else
 					malloc_strcpy(&tmp, line);
 			}

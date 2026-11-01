@@ -392,10 +392,13 @@ int BX_wild_match (const char *p, const char *str)
 		 * it; patterns can come from remote text (ban masks, quit
 		 * reasons).  Bound the depth.
 		 */
-		static int depth = 0;
+		static int depth = 0, budget = 0;
 
 		if (depth > 8)
 			return 0;
+		/* and bound the total: groups of many "" words multiply */
+		if (depth == 0)
+			budget = 4096;
 
 		/*
 		 * Only make the copy if we're going to be tearing it apart.
@@ -467,6 +470,8 @@ int BX_wild_match (const char *p, const char *str)
 				 * The total_explicit we return is whatever
 				 * sub-pattern has the highest total_explicit
 				 */
+				if (--budget < 0)
+					break;
 				depth++;
 				tmpval = wild_match(my_buff, str);
 				depth--;
