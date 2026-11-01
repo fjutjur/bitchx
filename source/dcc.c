@@ -593,23 +593,24 @@ DCC_List		*new_i;
 						nick, dcc_types[type]->name, 
 						inet_ntoa(remaddr.sin_addr),
 						ntohs(remaddr.sin_port));
+				/*
+				 * fjutjur (FJU-57): a DCC_CONNECT hook can close
+				 * this DCC (e.g. "/dcc close chat $0"), which frees
+				 * 'new'.
+				 */
+				if (get_socketinfo(new_s) != new)
+				{
+					new_free(&new_i->nick);
+					new_free(&new_i);
+					reset_display_target();
+					from_server = ofs;
+					return NULL;
+				}
 				if (blah && !dcc_quiet)
 					put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET), 
 						"%s %s %s %s %s %d", update_clock(GET_TIME), dcc_types[type]->name, nick, new->userhost?new->userhost:"u@h", 
 						inet_ntoa(remaddr.sin_addr), (int)ntohs(remaddr.sin_port)));
 			}
-		}
-		/*
-		 * fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC
-		 * (e.g. "/dcc close chat $0"), which frees 'new'.
-		 */
-		if (get_socketinfo(new_s) != new)
-		{
-			new_free(&new_i->nick);
-			new_free(&new_i);
-			reset_display_target();
-			from_server = ofs;
-			return NULL;
 		}
 		if (dcc_types[type]->dcc_ops->open)
 			(*dcc_types[type]->dcc_ops->open)(new_s, type, new->remote.s_addr, ntohs(remaddr.sin_port));
@@ -754,6 +755,7 @@ unsigned long flags;
 DCC_int *n = NULL;
 SocketList *sa, *new_sa;
 void	(*func)(int) = dcc_chat_socketread;
+int	show;
 
 	sa = get_socket(s);
 	flags = sa->flags;
@@ -795,13 +797,8 @@ void	(*func)(int) = dcc_chat_socketread;
 	 * then reads it through the other.
 	 */
 	set_socketinfo(s, NULL);
-	if (do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
-		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port)))
-		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET), 
-			"%s %s %s %s %s %d", update_clock(GET_TIME),
-			dcc_types[type]->name,
-			nick, n->userhost?n->userhost:"u@h",
-			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port)));
+	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
+		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port));
 	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
 	if (get_socketinfo(new_s) != n)
 	{
@@ -809,6 +806,12 @@ void	(*func)(int) = dcc_chat_socketread;
 		reset_display_target();
 		return;
 	}
+	if (show)
+		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET), 
+			"%s %s %s %s %s %d", update_clock(GET_TIME),
+			dcc_types[type]->name,
+			nick, n->userhost?n->userhost:"u@h",
+			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port)));
 	if ((type == DCC_BOTMODE) && n->encrypt)
 		new_free(&n->encrypt);
 	get_time(&n->starttime);
@@ -2000,6 +2003,7 @@ void start_dcc_send(int s)
 	DCC_int *n = NULL;
 	struct transfer_struct received = { 0 };
 	const char *type_name;
+	int	show;
                 
 	if (!(flags = get_socketflags(s))) 
 		return; /* wrong place damn it */
@@ -2066,8 +2070,21 @@ void start_dcc_send(int s)
 	lseek(n->file, n->transfer_orders.byteoffset, SEEK_SET);
 	errno = 0;
 	type_name = dcc_type_name(type, tdcc);
-	if (do_hook(DCC_CONNECT_LIST, "%s %s %s %d %ld %s", nick, type_name,
-		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port), (unsigned long)n->filesize, n->filename) && !dcc_quiet)
+	/*
+	 * fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which
+	 * frees n.  Only new_s may hold n while it runs (the listening socket
+	 * is closed below anyway), and n is not used after it if it is gone.
+	 */
+	set_socketinfo(s, NULL);
+	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d %ld %s", nick, type_name,
+		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port), (unsigned long)n->filesize, n->filename) && !dcc_quiet;
+	if (get_socketinfo(new_s) != n)
+	{
+		close_socketread(s);
+		reset_display_target();
+		return;
+	}
+	if (show)
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET),
 			"%s %s %s %s %s %d %d", update_clock(GET_TIME),
 			type_name, nick, n->userhost?n->userhost:"u@h",
@@ -2306,6 +2323,21 @@ void start_dcc_get(int snum)
 			return;
 	}	
 	my_decrypt(buffer, bytes_read, n->encrypt);
+	/*
+	 * fjutjur (FJU-57): check the size before writing, summed in 64
+	 * bits.  After the write, a resume near 4 GB wrapped the 32-bit sum,
+	 * and bytes_read itself could wrap past 4 GB.  Checked here, it never
+	 * exceeds the offered size, and no block past it reaches the file.
+	 */
+	if (n->filesize && (unsigned long long)n->bytes_read + (unsigned)bytes_read + n->transfer_orders.byteoffset > n->filesize)
+	{
+		put_it("%s", convert_output_format("$G %RDCC%n Warning: incoming file is larger than the handshake said", NULL, NULL));
+		put_it("%s", convert_output_format("$G %RDCC%n Warning: GET: closing connection", NULL, NULL));
+		erase_dcc_info(snum, 1, NULL);
+		close_socketread(snum);
+		reset_display_target();
+		return;
+	}
 	err = write(n->file, buffer, bytes_read);
 	if (err == -1)
 	{
@@ -2323,17 +2355,8 @@ void start_dcc_get(int snum)
 	}	
 	if (n->filesize)
 	{
-		/* fjutjur (FJU-57): sum in 64 bits; a resume near 4 GB wrapped and let any size through */
-		if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset > n->filesize)
-		{
-			put_it("%s", convert_output_format("$G %RDCC%n Warning: incoming file is larger than the handshake said", NULL, NULL));
-			put_it("%s", convert_output_format("$G %RDCC%n Warning: GET: closing connection", NULL, NULL));
-			erase_dcc_info(snum, 1, NULL);
-			close_socketread(snum);
-			reset_display_target();
-			return;		/* fjutjur (FJU-57): n is freed */
-		}
-		else if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
+		/* fjutjur (FJU-57): more than the offered size was refused above */
+		if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
 		{
 			close_dcc_file(snum);
 			reset_display_target();
