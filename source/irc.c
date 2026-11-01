@@ -1306,6 +1306,9 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
  */
 extern void set_screens (fd_set *, fd_set *);
 
+/* fjutjur (FJU-57): how deep io() is nested now; see tls_user_command() */
+int io_depth = 0;
+
 void BX_io (const char *what)
 {
 	static int level = 0;
@@ -1320,6 +1323,7 @@ void BX_io (const char *what)
 	static int last_warn = 0;
 
 	level++;
+	io_depth = level;
 
 	if (x_debug & DEBUG_WAITS)
 	{
@@ -1501,6 +1505,7 @@ void BX_io (const char *what)
 	alloca(0);
 	caller[level] = NULL;
 	level--;
+	io_depth = level;
 	return;
 }
 

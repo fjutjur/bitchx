@@ -330,8 +330,25 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 }
 
 /* fjutjur (FJU-57): see tls_user_command() and get_server_tls_refused() */
+extern int io_depth;
 static int tls_user_asked = 0;
+static int tls_user_depth = 0;
+static unsigned long tls_refusal_count = 0;
+static unsigned long tls_user_seq = 0;
 static int tls_last_attempt_refused = 0;
+
+/*
+ * fjutjur (FJU-57): may this connect to refused server s go ahead because
+ * the user asked for it?  Only inside the user's command itself (not in a
+ * nested io() that a hook or /pause starts during it, where automatic
+ * reconnects run), and only for a refusal from before the command began
+ * (a refusal during the command stays).
+ */
+static int tls_user_may_retry(int s)
+{
+	return tls_user_asked && io_depth == tls_user_depth
+		&& server_list[s].tls_refusal_seq <= tls_user_seq;
+}
 
 int timed_server (void *args, char *sub)
 {
@@ -638,6 +655,7 @@ static int finalize_server_connect(int refnum, int c_server)
 		{
 			/* fjutjur (FJU-57): no automatic retry, see set_server_reconnect() */
 			server_list[refnum].tls_refused = 1;
+			server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
 			tls_last_attempt_refused = 1;
 			close_server(refnum, NULL);
 			return -2;
@@ -1602,7 +1620,7 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	 */
 	if (refnum < number_of_servers && server_list[refnum].tls_refused && server_list[refnum].read == -1)
 	{
-		if (!tls_user_asked)
+		if (!tls_user_may_retry(refnum))
 		{
 			if (server_list[refnum].tls_refused == 1)
 				say("TLS: not reconnecting to %s automatically after the refusal; use /server to try again", server_list[refnum].name);
@@ -3541,7 +3559,13 @@ void set_server_reconnecting(int s, int val)
 void tls_user_command(int begin)
 {
 	if (begin)
-		tls_user_asked++;
+	{
+		if (!tls_user_asked++)
+		{
+			tls_user_depth = io_depth;
+			tls_user_seq = tls_refusal_count;
+		}
+	}
 	else if (tls_user_asked > 0)
 		tls_user_asked--;
 }
@@ -3569,7 +3593,7 @@ void set_server_reconnect(int s, int val)
 	 */
 	if (val > 0 && s > -1 && s < number_of_servers && server_list[s].tls_refused)
 	{
-		if (tls_user_asked)
+		if (tls_user_may_retry(s))
 			server_list[s].tls_refused = 0;	/* the user asked for this one */
 		else
 		{
