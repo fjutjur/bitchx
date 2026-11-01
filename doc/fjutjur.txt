@@ -1,0 +1,68 @@
+Notes for the fjutjur build of BitchX
+=====================================
+
+This is BitchX 1.2.1 (upstream eaf6456) with small hardening patches; see
+FJU-56 and FJU-57.  It should behave like upstream for everything valid.
+This file lists what you may notice that does differ, and what to keep in
+mind.  TLS is described in tls.txt.
+
+
+Building
+--------
+
+ - ./configure --with-ssl && make.  TLS needs OpenSSL 1.1.0h or later;
+   --without-ssl builds without TLS.
+ - The hardening flags (PIE, full RELRO, FORTIFY, stack protector, ...)
+   are set unconditionally in source/Makefile.in (HARDEN_CFLAGS and
+   HARDEN_LDFLAGS) and assume x86_64 and gcc 12 or later.  On another
+   platform or compiler, empty those two variables to build.
+
+
+Differences you may notice
+--------------------------
+
+ - Lines from the server or from a DCC CHAT peer that are too long to
+   handle (more than 2047 bytes) are dropped with a notice instead of
+   being shown in pieces.  Splitting them was how text could be smuggled
+   in as a second line.
+ - Nicks that no IRC server allows (containing a space, ',', ';' or '$',
+   or starting with your command character) are not offered by nick
+   completion, ^R or ^].
+ - /mop and the other mode commands drop a batch whose MODE line would
+   not fit in a buffer (only possible with nicks far longer than any
+   server allows); nicks in the same batch are then not changed either.
+ - Wildcard patterns with \[ \] groups have a work limit: a pattern whose
+   alternatives would need more than 4096 sub-matches stops matching.
+   Ordinary patterns are far below it.
+ - A DCC GET stops before writing anything past the size given in the
+   offer.
+ - SIGHUP and SIGTERM end BitchX from its main loop, no longer from
+   inside the signal handler.  If BitchX is busy elsewhere (a connect in
+   progress), it ends when that returns; a second signal ends it at once,
+   without the usual cleanup.
+ - After a refused TLS certificate BitchX does not reconnect on its own,
+   and /server -SSL takes the full server name (see tls.txt).
+
+
+Keep INPUT_ALIASES off
+----------------------
+
+With /set INPUT_ALIASES on, every line you type is expanded like a script
+line: $-expressions run and {} groups and \ escapes are interpreted.  Nick
+completion, ^R and Tab put nicks and other names chosen by other people
+on your input line, and with INPUT_ALIASES on those are expanded too:
+a nick such as {/quit} would run as a command when you press Enter.
+Characters such as {, } and \ are valid in nicks, so completion cannot
+simply refuse them.  INPUT_ALIASES is off by default; leave it off.
+
+
+DCC
+---
+
+ - DCC over TLS (/dcc chat -ssl and friends) is encrypted but not
+   authenticated: neither side's certificate is checked, so it protects
+   against eavesdropping only, not against someone in the middle.  It
+   uses anonymous Diffie-Hellman, which current system OpenSSL policies
+   may refuse.
+ - /dcc bot accepts the first connection to its port and the bot link
+   protocol can run commands; use it only on networks you trust.
