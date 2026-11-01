@@ -1394,9 +1394,9 @@ FILE *t;
 		unlink(pidfile);
 		if (save_ipc != -1 && (s = get_socket(save_ipc)))
 		{
-			char buf[500];
-			snprintf(buf, sizeof buf, s->server, s->port);
-			unlink(buf);
+			/* fjutjur (FJU-57): s->server is the IPC file's name, not a format */
+			if (s->server)
+				unlink(s->server);
 		}
 #endif
 	}	

@@ -486,14 +486,15 @@ char	*BX_recreate_mode(ChannelList *chan)
 		mode /= 2;
 		mode_pos++;
 	}
+	/* fjutjur (FJU-57, BX-04): the key comes from the server, uncapped */
 	if (chan->key && *chan->key)
 	{
 		*s++ = ' ';
-		strcpy(s, chan->key);
-		s += strlen(chan->key);
+		strlcpy(s, chan->key, buffer + sizeof buffer - s);
+		s += strlen(s);
 	}
 	if (chan->limit)
-		sprintf(s, " %d", chan->limit);
+		snprintf(s, buffer + sizeof buffer - s, " %d", chan->limit);
 	else
 		*s = 0;
 

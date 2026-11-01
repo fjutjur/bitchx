@@ -2571,7 +2571,7 @@ static int create_ipc_socket(void)
 	close(u);
 
 	set_non_blocking(s);
-	add_socketread(s, port, 0, NULL, handle_reconnect, NULL);
+	add_socketread(s, port, 0, buf, handle_reconnect, NULL);	/* fjutjur (FJU-57): remembered for remove_pid() */
 	save_ipc = s;
 
 	return 0;
