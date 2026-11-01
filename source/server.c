@@ -1934,7 +1934,17 @@ BUILT_IN_COMMAND(servercmd)
 				set_window_server(0, i, 0);
 		}
 		else
+		{
+#ifdef HAVE_LIBSSL
+			/* fjutjur (FJU-57): the next entry may be plaintext; -SSL needs a name */
+			if (ssl_connect)
+			{
+				say("/server -SSL needs a server name");
+				return;
+			}
+#endif
 			get_connected(primary_server + 1, my_from_server);
+		}
 	}
 	/*
 	 * You can only detach a server using its refnum here.
@@ -1953,7 +1963,16 @@ BUILT_IN_COMMAND(servercmd)
 			window_check_servers(i);
 		}
 		else
+		{
+#ifdef HAVE_LIBSSL
+			if (ssl_connect)
+			{
+				say("/server -SSL needs a server name");
+				return;
+			}
+#endif
 			get_connected(from_server - 1, my_from_server);
+		}
 	}
 	/*
 	 * Just a naked /server with no flags
