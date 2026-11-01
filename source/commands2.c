@@ -1811,7 +1811,7 @@ int clones = 0;
 	{
 		char *q;
 
-		if (nptr->check_clone)
+		if (nptr->check_clone || !HAS_USERHOST(nptr->host))	/* fjutjur (FJU-57) */
 			continue;
 
 		q = strchr(nptr->host, '@'); q++;
@@ -1821,6 +1821,8 @@ int clones = 0;
 		{
 			char *p;
 
+			if (!HAS_USERHOST(nptr1->host))	/* fjutjur (FJU-57) */
+				continue;
 			p = strchr(nptr1->host, '@'); p++;
 
 			if (!strcmp(p, q))
