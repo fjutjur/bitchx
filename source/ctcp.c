@@ -479,7 +479,8 @@ int serv = from_server;
 	if (is_channel(to))
 		return NULL;
 	channel = next_arg(cmd, &cmd);
-	if (!channel || !*channel)
+	/* fjutjur (FJU-57): "*" would mean the current window's channel */
+	if (!channel || !*channel || !is_channel(channel))
 		return NULL;
 	if (cmd && *cmd)
 		password = next_arg(cmd, &cmd);
@@ -555,7 +556,8 @@ int server;
 		return NULL;
 
 	channel = next_arg(cmd, &cmd);
-	if (!channel || !*channel)
+	/* fjutjur (FJU-57): "*" would mean the current window's channel */
+	if (!channel || !*channel || !is_channel(channel))
 		return NULL;
 	if (cmd && *cmd)
 		password = next_arg(cmd, &cmd);
