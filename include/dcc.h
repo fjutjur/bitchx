@@ -153,6 +153,7 @@ struct dcc_offer {
 	void	close_all_dcc(void);
 	void	dcc_sendfrom_queue(void);
 	void	dcc_check_idle(void);
+	void	dcc_reap(void);
 	int	check_dcc_socket(int);
 	char	*get_dcc_info(SocketList *, DCC_int *, int);
 	void	init_dcc_table(void);

@@ -345,6 +345,41 @@ void send_reject_ctcp(char *nick, char *type, char *name)
 	userhostbase(nick, output_reject_ctcp, 1, "%s %s %s", nick, type, name ? name : "<any>");
 }
 
+/*
+ * fjutjur (FJU-57): DCC records are freed only from the main loop.
+ * Hooks run in the middle of DCC code (DCC_CONNECT, DCC_OFFER,
+ * DCC_UPDATE, and WINDOW on any line printed), a hook can close the DCC,
+ * and the code that ran the hook still holds the record.
+ * erase_dcc_info() closes the DCC at once but parks the record here;
+ * dcc_reap() frees it from io() at the outermost level, when no DCC code
+ * is on the stack.
+ */
+struct dcc_dead
+{
+	DCC_int		*n;
+	struct dcc_dead	*next;
+};
+static struct dcc_dead *dcc_dead_list = NULL;
+
+void dcc_reap(void)
+{
+	struct dcc_dead *d;
+
+	while ((d = dcc_dead_list))
+	{
+		DCC_int *n = d->n;
+
+		dcc_dead_list = d->next;
+		new_free(&n->user);
+		new_free(&n->userhost);
+		new_free(&n->encrypt);
+		new_free(&n->filename);
+		new_free(&n->othername);
+		new_free(&n);
+		new_free(&d);
+	}
+}
+
 void BX_erase_dcc_info(int s, int reject, char *format, ...)
 {
 DCC_int *n = NULL;
@@ -374,13 +409,20 @@ static time_t last_reject = 0;
 				   dcc_types[s1->flags & DCC_TYPES]->name),
 				n->filename);
 		last_reject = now;
-		new_free(&n->user);
-		new_free(&n->userhost);
-		new_free(&n->encrypt);
-		new_free(&n->filename);
-		new_free(&n->othername);
+		/*
+		 * fjutjur (FJU-57): close the file now; -1 makes a later write
+		 * by code still holding n fail, not land in a reused descriptor.
+		 * The record itself is freed by dcc_reap().
+		 */
 		if (n->file > 0) close(n->file);
-		new_free(&n);
+		n->file = -1;
+		{
+			struct dcc_dead *d = new_malloc(sizeof(struct dcc_dead));
+
+			d->n = n;
+			d->next = dcc_dead_list;
+			dcc_dead_list = d;
+		}
 	}
 	set_socketinfo(s, NULL);
 	update_transfer();

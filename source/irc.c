@@ -1344,6 +1344,10 @@ void BX_io (const char *what)
 	FromUserHost = empty_string;
 	
 	
+	/* fjutjur (FJU-57): free closed DCCs, now that no DCC code is running */
+	if (level == 1)
+		dcc_reap();
+
 	alloca(0);
 	caller[level] = NULL;
 	level--;
