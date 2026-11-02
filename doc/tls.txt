@@ -30,8 +30,9 @@ or USER), the server's certificate must pass one of two checks:
 If neither holds, BitchX closes the connection and says why.  It does not
 reconnect to that server on its own after such a refusal; /server tries
 again when you are ready.  There is no option to skip
-the check.  TLS versions and ciphers come from your
-system's OpenSSL configuration, not from BitchX.
+the check.  Server connections require TLS 1.2 or later.  A stricter
+minimum version and the ciphers come from your system's OpenSSL
+configuration; BitchX does not lower its requirements.
 
 Use the server's own name.  Round-robin names (irc.network.org) often
 point at servers whose certificates carry only their own names, so the
@@ -65,6 +66,8 @@ normally ~/.BitchX/tls_pins).  Plain text, one entry per line:
    be read, makes BitchX refuse that server rather than ignore the entry.
  - A line longer than 511 characters or containing a NUL byte cannot be
    read safely, so while the file has one BitchX refuses every TLS server.
+ - A file larger than 256 KB or a broken symbolic link also refuses every
+   TLS server.  A broken link never silently disables pin checking.
 
 Pins are for servers whose certificates your system cannot verify,
 typically self-signed ones.  A pin also protects a CA-signed server
@@ -142,4 +145,45 @@ When the handshake does not finish
 If the server accepts the connection but does not complete the TLS
 handshake within CONNECT_TIMEOUT seconds (default 30), or you interrupt
 it with ^C, BitchX gives up on that connection.  It never finishes a
-handshake later without checking the certificate.
+handshake later without checking the certificate.  After the handshake,
+TLS reads are nonblocking even in blocking TCP/SOCKS builds: a peer that
+sends only part of a TLS record must not freeze the interface.
+
+
+Remembering TLS connections
+--------------------------
+
+A + before a port marks a TLS server in a server list or command:
+
+    BitchX nick irc.example.net:+6697
+    /server -ADD irc.example.net:+6697
+    /server -SSL -ADD irc.example.net:6697
+
+/SERVER -SAVE and /SAVEIRC -SERVER preserve this marker.  IPv6 addresses
+use commas between fields, for example ::1,+6697.  Selecting a saved
+server by number, name, or /WINDOW SERVER keeps its TLS requirement;
+a bare name also keeps its saved port.  To deliberately replace a saved
+TLS entry with a plaintext one, disconnect it, delete the entry with
+/SERVER -DELETE, and add it again without TLS.  A build made without TLS
+can read and save TLS entries but refuses to connect to them.
+
+The server list may contain passwords.  /SERVER -SAVE writes it with mode
+0600 and refuses unsafe file destinations (see private-files.txt).
+
+
+SASL PLAIN credentials
+----------------------
+
+The existing SASL PLAIN handlers send credentials only over a TLS connection
+whose certificate or pin has passed verification.  An encrypted connection
+still waiting for verification does not qualify.  Authentication payloads
+are split into the protocol's 400-character chunks.  This hardens the
+existing handlers; it does not add a new SASL configuration interface.
+
+TLS record buffering
+--------------------
+
+A TLS record can contain more IRC lines than the client's input buffer.
+The client drains any plaintext already buffered by OpenSSL before waiting
+for more socket traffic, so those lines (including server PING requests)
+do not remain stuck until the server sends another record.
