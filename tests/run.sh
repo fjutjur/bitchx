@@ -19,8 +19,12 @@ test -x "$client" && test -x "$helper" && test -f include/defs.h || {
 # other sanitizer failures must abort, including recoverable UBSan reports.
 export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1
 export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+# Instrument standalone fixtures too, including the SASL dispatch harness.
+# GCC asan-globals=0 allows unused client dispatch tables to be discarded.
+export CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer --param asan-globals=0"
+export TEST_CFLAGS="$CFLAGS"
 run() { printf '\nRunning %s\n' "$*"; timeout 240 "$@"; }
-for test in private_file download_file display-boundaries reattach; do
+for test in private_file download_file display-boundaries identd-request reattach; do
     run sh "tests/$test.sh"
 done
 run python3 tests/network_regression.py "$client"
