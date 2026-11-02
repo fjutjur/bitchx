@@ -81,6 +81,10 @@ Pending server connections
  A TLS server is registered only after its certificate or pin is checked.
  Builds with SOCKS retain blocking TCP connects.
 
+ DCC socket setup still uses a blocking connect bounded by CONNECT_TIMEOUT.
+ A full loopback accept queue with CONNECT_TIMEOUT set to two seconds held
+ input for about two seconds; input resumed when that attempt timed out.
+
  Configure selects O_NONBLOCK (or a supported older socket API) by
  compiling and linking a probe; it no longer runs an alarm-driven socket
  test. If you reuse an old config.cache, remove it before configuring so
@@ -146,11 +150,11 @@ Detach and reattach
 FJUTJUR-1.2.0 upgrade and rollback
 ---------------------------------
 
- This release retains blocking TCP connects. Earlier FJUTJUR builds used
- blocking connects because the old configure probe failed on modern
- compilers. Correcting that probe enables a different connection path;
- that change is being tested separately. TLS record I/O after negotiation
- is nonblocking so a partial record cannot stall the client.
+ FJUTJUR-1.2.0 retained blocking TCP server connects because the old
+ configure probe failed on modern compilers. The nonblocking server-connect
+ behavior described above is a later change. TLS record I/O after
+ negotiation was already nonblocking so a partial record could not stall
+ the client.
 
  Keep matching versioned BitchX and scr-bx binaries when upgrading or
  rolling back. The helper contains its own fixes; replacing only BitchX
