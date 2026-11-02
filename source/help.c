@@ -196,7 +196,7 @@ static	void	help_prompt (char *name, char *line)
 		{
 			char	tmp[BIG_BUFFER_SIZE + 1];
 
-			sprintf(tmp, "%s%sHelp? ", help_topic_list,
+			snprintf(tmp, sizeof tmp, "%s%sHelp? ", help_topic_list,
 				*help_topic_list ? space : empty_string);
 			if (!dumb_mode)
 				add_wait_prompt(tmp, help_me, help_topic_list,
@@ -310,7 +310,7 @@ static	void	help_show_paused_topic (char *name, char *line)
 		{
 			char	buf[BIG_BUFFER_SIZE];
 
-			sprintf(buf, "%s%sHelp? ", name, (name && *name) ? space : empty_string);
+			snprintf(buf, sizeof buf, "%s%sHelp? ", name, (name && *name) ? space : empty_string);
 			if (!dumb_mode)
 				add_wait_prompt(buf, help_me, name, WAIT_PROMPT_LINE, 1);
 		}
@@ -346,10 +346,15 @@ static	void	help_me (char *topics, char *args)
 	char	buffer[BIG_BUFFER_SIZE+1];
 	char *	pattern = NULL;
 
-	strcpy(help_topic_list, topics);
 	ptr = get_string_var(HELP_PATH_VAR);
-
-	sprintf(path, "%s/%s", ptr, topics);
+	if (strlen(topics) >= sizeof help_topic_list ||
+	    snprintf(path, sizeof path, "%s/%s", ptr, topics) >= sizeof path)
+	{
+		help_put_it(no_help, "*** Help path is too long");
+		set_help_screen((Screen *) 0);
+		return;
+	}
+	strcpy(help_topic_list, topics);
 	for (ptr = path; (ptr = strchr(ptr, ' '));)
 		*ptr = '/';
 
@@ -380,7 +385,7 @@ static	void	help_me (char *topics, char *args)
 		else
 			*help_topic_list = '\0';
 
-		sprintf(tmp, "%s%sHelp? ", help_topic_list, *help_topic_list ? space : empty_string);
+		snprintf(tmp, sizeof tmp, "%s%sHelp? ", help_topic_list, *help_topic_list ? space : empty_string);
 
 		if (!dumb_mode)
 			add_wait_prompt(tmp, help_me, help_topic_list, WAIT_PROMPT_LINE, 1);
@@ -525,7 +530,7 @@ switch (entries)
 			set_help_screen(NULL);
 			break;
 		}
-		sprintf(tmp, "%s%sHelp? ", help_topic_list, *help_topic_list ? space : empty_string);
+		snprintf(tmp, sizeof tmp, "%s%sHelp? ", help_topic_list, *help_topic_list ? space : empty_string);
 		if (!dumb_mode)
 			add_wait_prompt(tmp, help_me, help_topic_list, WAIT_PROMPT_LINE, 1);
 
@@ -541,10 +546,22 @@ switch (entries)
 	}
 	case 1:
 	{
-		sprintf(tmp, "%s/%s", path, g.gl_pathv[0]);
-		stat(tmp, &stat_buf);
+		if (snprintf(tmp, sizeof tmp, "%s/%s", path, g.gl_pathv[0]) >= sizeof tmp ||
+		    stat(tmp, &stat_buf) != 0)
+		{
+			help_put_it(no_help, "*** Help path is too long or unavailable");
+			set_help_screen((Screen *) 0);
+			break;
+		}
 		if (stat_buf.st_mode & S_IFDIR)
 		{
+			if (strlen(help_topic_list) + strlen(g.gl_pathv[0]) +
+			    (*help_topic_list != 0) >= sizeof help_topic_list)
+			{
+				help_put_it(no_help, "*** Help topic is too long");
+				set_help_screen((Screen *) 0);
+				break;
+			}
 			strcpy(path, tmp);
 			if (*help_topic_list)
 				strcat(help_topic_list, space);
@@ -586,7 +603,7 @@ switch (entries)
 				chop(g.gl_pathv[i], 3);
 			else if (!end_strcmp(g.gl_pathv[i], ".bz2", 4))
 				chop(g.gl_pathv[i], 4);
-			strcat(buffer, g.gl_pathv[i]);
+			strmcat(buffer, g.gl_pathv[i], BIG_BUFFER_SIZE);
 
 			/*
 			 * Since we already know how many columns each
@@ -607,8 +624,12 @@ switch (entries)
 			 * 'entry_size' is the column width.  We also have
 			 * do adjust for compression extension.
 			 */
-			else
-				strextend(buffer, ' ', entry_size - strlen(g.gl_pathv[i]));
+			else if (entry_size > strlen(g.gl_pathv[i]))
+			{
+				int space_left = BIG_BUFFER_SIZE - strlen(buffer);
+				int pad = entry_size - strlen(g.gl_pathv[i]);
+				strextend(buffer, ' ', pad < space_left ? pad : space_left);
+			}
 		}
 
 		help_pause_add_line("%s", buffer);

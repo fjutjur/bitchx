@@ -1566,9 +1566,10 @@ BUILT_IN_COMMAND(ChanWallOp)
 			new_free(&exclude);
 			new_free(&include);
 			new_free(&channel);
+			return;
 		}
 		set_display_target(channel, LOG_WALL);
-		sprintf(buffer, "[\002BX-Wall\002/\002%s\002] %s", channel, args);
+		snprintf(buffer, sizeof buffer, "[\002BX-Wall\002/\002%s\002] %s", channel, args);
 		if (ver >= Server_u2_10 || enable_all)
 		{
 			send_to_server(enable_all?"NOTICE @%s :%s":"WALLCHOPS %s :%s", channel, buffer);
@@ -1796,13 +1797,13 @@ struct in_addr ip;
 	{
 		int i;
 		if (rptr->nick && rptr->user)
-			sprintf(buffer, "%s!%s@%s ", n, u, h);
+			snprintf(buffer, sizeof buffer, "%s!%s@%s ", n, u, h);
 		else
-			sprintf(buffer, "%s ", h);
+			snprintf(buffer, sizeof buffer, "%s ", h);
 		for (i = 0; rptr->re_he.h_addr_list[i].s_addr; i++)
 		{
 			memcpy(&ip, &rptr->re_he.h_addr_list[i], sizeof ip);
-			BX_strpcat(buffer, "%s ", inet_ntoa(ip));
+			BX_strmpcat(buffer, sizeof buffer - 1, "%s ", inet_ntoa(ip));
 			if (strlen(buffer) > 490)
 				break;
 		}
@@ -1820,7 +1821,7 @@ struct in_addr ip;
 		for (i = 0; rptr->re_he.h_addr_list[i].s_addr; i++)
 		{
 			memcpy(&ip, &rptr->re_he.h_addr_list[i], sizeof ip);
-			BX_strpcat(buffer, "[%s] ", inet_ntoa(ip));
+			BX_strmpcat(buffer, sizeof buffer - 1, "[%s] ", inet_ntoa(ip));
 			if (strlen(buffer) > 490)
 				break;
 		}
@@ -1836,9 +1837,9 @@ void print_ns_fail(struct reslist *rptr)
 	{
 		char buffer[BIG_BUFFER_SIZE];
 		if (rptr->nick && rptr->user)
-			sprintf(buffer, "%s!%s@%s ", rptr->nick, rptr->user, rptr->host);
+			snprintf(buffer, sizeof buffer, "%s!%s@%s ", rptr->nick, rptr->user, rptr->host);
 		else
-			sprintf(buffer, "%s ", rptr->host);
+			snprintf(buffer, sizeof buffer, "%s ", rptr->host);
 		parse_line("NSLOOKUP", rptr->command, buffer, 0, 0, 1);
 		return;
 	}
