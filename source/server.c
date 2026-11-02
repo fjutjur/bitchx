@@ -1174,7 +1174,7 @@ extern int default_swatch;
 	}
 	else
 	{
-		server_list[from_server].tls_slot_change = ++server_slot_change;
+		/* Updating this entry does not replace its slot or connection. */
 		/* A saved or explicit TLS requirement must survive later lookups. */
 		if (ssl)
 			set_server_ssl(from_server, 1);
