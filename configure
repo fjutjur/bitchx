@@ -7919,184 +7919,46 @@ echo $ECHO_N "checking for non-blocking type... $ECHO_C" >&6
 if test "${ac_cv_non_blocking_type+set}" = set; then
   echo $ECHO_N "(cached) $ECHO_C" >&6
 else
-
-precode='#include <sys/types.h>
+  ac_cv_non_blocking_type=unknown
+  for bx_nonblock_type in posix bsd sysv; do
+    case "$bx_nonblock_type" in
+      posix) bx_nonblock_code='return fcntl(0, F_SETFL, O_NONBLOCK);' ;;
+      bsd) bx_nonblock_code='return fcntl(0, F_SETFL, O_NDELAY);' ;;
+      sysv) bx_nonblock_code='int enabled = 1; return ioctl(0, FIONBIO, &enabled);' ;;
+    esac
+    cat >conftest.$ac_ext <<_ACEOF
+/* confdefs.h.  */
+_ACEOF
+cat confdefs.h >>conftest.$ac_ext
+cat >>conftest.$ac_ext <<_ACEOF
+/* end confdefs.h.  */
+#include <sys/types.h>
 #include <sys/socket.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
-#include <sys/file.h>
-#include <signal.h>
-
-typedef void (*sighandler_t)(int);
-sighandler_t signal(int signum, sighandler_t handler);
-
-int alarmed(void)
+int main (void)
 {
-	exit(1);
+$bx_nonblock_code
 }
-
-int main()
-{
-	char b[12], x[32];
-	int f, l = sizeof(x);
-	f = socket(AF_INET, SOCK_DGRAM, 0);
-	if (f >= 0 && (fcntl(f, F_SETFL,'
-postcode=') != -1))
-	{
-		signal(SIGALRM, (sighandler_t)alarmed);
-		alarm(3);
-		recvfrom(f, b, 12, 0, (struct sockaddr *)x, &l);
-		alarm(0);
-		exit(0);
-	}
-	exit(1);
-}'
-
-
-code="$precode O_NONBLOCK $postcode"
-
-if test "$cross_compiling" = yes; then
-  :
-else
-  cat >conftest.$ac_ext <<_ACEOF
-/* confdefs.h.  */
 _ACEOF
-cat confdefs.h >>conftest.$ac_ext
-cat >>conftest.$ac_ext <<_ACEOF
-/* end confdefs.h.  */
-$code
-_ACEOF
-rm -f conftest$ac_exeext
-if { (eval echo "$as_me:$LINENO: \"$ac_link\"") >&5
-  (eval $ac_link) 2>&5
-  ac_status=$?
-  echo "$as_me:$LINENO: \$? = $ac_status" >&5
-  (exit $ac_status); } && { ac_try='./conftest$ac_exeext'
-  { (eval echo "$as_me:$LINENO: \"$ac_try\"") >&5
-  (eval $ac_try) 2>&5
-  ac_status=$?
-  echo "$as_me:$LINENO: \$? = $ac_status" >&5
-  (exit $ac_status); }; }; then
-  ac_cv_non_blocking_type="posix"
-else
-  echo "$as_me: program exited with status $ac_status" >&5
-echo "$as_me: failed program was:" >&5
-sed 's/^/| /' conftest.$ac_ext >&5
-
-( exit $ac_status )
-code="$precode O_NDELAY $postcode"
-  if test "$cross_compiling" = yes; then
-  :
-else
-  cat >conftest.$ac_ext <<_ACEOF
-/* confdefs.h.  */
-_ACEOF
-cat confdefs.h >>conftest.$ac_ext
-cat >>conftest.$ac_ext <<_ACEOF
-/* end confdefs.h.  */
-$code
-_ACEOF
-rm -f conftest$ac_exeext
-if { (eval echo "$as_me:$LINENO: \"$ac_link\"") >&5
-  (eval $ac_link) 2>&5
-  ac_status=$?
-  echo "$as_me:$LINENO: \$? = $ac_status" >&5
-  (exit $ac_status); } && { ac_try='./conftest$ac_exeext'
-  { (eval echo "$as_me:$LINENO: \"$ac_try\"") >&5
-  (eval $ac_try) 2>&5
-  ac_status=$?
-  echo "$as_me:$LINENO: \$? = $ac_status" >&5
-  (exit $ac_status); }; }; then
-  ac_cv_non_blocking_type="bsd"
-else
-  echo "$as_me: program exited with status $ac_status" >&5
-echo "$as_me: failed program was:" >&5
-sed 's/^/| /' conftest.$ac_ext >&5
-
-( exit $ac_status )
-code="$precode FIONBIO $postcode"
-    if test "$cross_compiling" = yes; then
-  :
-else
-  cat >conftest.$ac_ext <<_ACEOF
-/* confdefs.h.  */
-_ACEOF
-cat confdefs.h >>conftest.$ac_ext
-cat >>conftest.$ac_ext <<_ACEOF
-/* end confdefs.h.  */
-$code
-_ACEOF
-rm -f conftest$ac_exeext
-if { (eval echo "$as_me:$LINENO: \"$ac_link\"") >&5
-  (eval $ac_link) 2>&5
-  ac_status=$?
-  echo "$as_me:$LINENO: \$? = $ac_status" >&5
-  (exit $ac_status); } && { ac_try='./conftest$ac_exeext'
-  { (eval echo "$as_me:$LINENO: \"$ac_try\"") >&5
-  (eval $ac_try) 2>&5
-  ac_status=$?
-  echo "$as_me:$LINENO: \$? = $ac_status" >&5
-  (exit $ac_status); }; }; then
-  ac_cv_non_blocking_type="unknown"
-else
-  echo "$as_me: program exited with status $ac_status" >&5
-echo "$as_me: failed program was:" >&5
-sed 's/^/| /' conftest.$ac_ext >&5
-
-( exit $ac_status )
-ac_cv_non_blocking_type="cross-compiling"
-fi
-rm -f core *.core gmon.out bb.out conftest$ac_exeext conftest.$ac_objext conftest.$ac_ext
-fi
-fi
-rm -f core *.core gmon.out bb.out conftest$ac_exeext conftest.$ac_objext conftest.$ac_ext
-fi
-fi
-rm -f core *.core gmon.out bb.out conftest$ac_exeext conftest.$ac_objext conftest.$ac_ext
-fi
+    rm -f conftest$ac_exeext
+    if { (eval echo "$as_me:$LINENO: \"$ac_link\"") >&5
+         (eval $ac_link) 2>&5; }; then
+      ac_cv_non_blocking_type=$bx_nonblock_type
+      break
+    fi
+  done
+  rm -f conftest$ac_exeext conftest.$ac_objext conftest.$ac_ext
 fi
 echo "$as_me:$LINENO: result: $ac_cv_non_blocking_type" >&5
 echo "${ECHO_T}$ac_cv_non_blocking_type" >&6
-
 case "$ac_cv_non_blocking_type" in
-  posix)
-
-cat >>confdefs.h <<\_ACEOF
-#define NBLOCK_POSIX 1
-_ACEOF
-
-    ;;
-  bsd)
-
-cat >>confdefs.h <<\_ACEOF
-#define NBLOCK_BSD 1
-_ACEOF
-
-    ;;
-  sysv)
-
-cat >>confdefs.h <<\_ACEOF
-#define NBLOCK_SYSV 1
-_ACEOF
-
-    ;;
-  unknown)
-    { echo "$as_me:$LINENO: WARNING: cannot find a working non-blocking system" >&5
-echo "$as_me: WARNING: cannot find a working non-blocking system" >&2;}
-    ;;
-  cross)
-    { echo "$as_me:$LINENO: WARNING: cross-compiling: assuming non-blocking is posix" >&5
-echo "$as_me: WARNING: cross-compiling: assuming non-blocking is posix" >&2;}
-
-cat >>confdefs.h <<\_ACEOF
-#define NBLOCK_POSIX 1
-_ACEOF
-
-    ;;
+  posix) echo '#define NBLOCK_POSIX 1' >>confdefs.h ;;
+  bsd) echo '#define NBLOCK_BSD 1' >>confdefs.h ;;
+  sysv) echo '#define NBLOCK_SYSV 1' >>confdefs.h ;;
+  *) { echo "$as_me:$LINENO: error: no supported non-blocking socket API found" >&5
+       echo "$as_me: error: no supported non-blocking socket API found" >&2; exit 1; } ;;
 esac
-
-
-
 
 echo "$as_me:$LINENO: checking for a list of signal names" >&5
 echo $ECHO_N "checking for a list of signal names... $ECHO_C" >&6

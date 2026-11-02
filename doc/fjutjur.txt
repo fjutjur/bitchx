@@ -70,6 +70,23 @@ Differences you may notice
    become too long during conversion are dropped as a whole.
 
 
+Pending server connections
+--------------------------
+
+ This version enables the nonblocking TCP connect path intended by
+ upstream. Earlier FJUTJUR releases connected in blocking mode because
+ the old configure probe failed with current compilers. While a server
+ connect or TLS handshake is pending, other connected servers and your
+ input can continue to run. CONNECT_TIMEOUT still limits an attempt.
+ A TLS server is registered only after its certificate or pin is checked.
+ Builds with SOCKS retain blocking TCP connects.
+
+ Configure selects O_NONBLOCK (or a supported older socket API) by
+ compiling and linking a probe; it no longer runs an alarm-driven socket
+ test. If you reuse an old config.cache, remove it before configuring so
+ the old cached probe result is not reused.
+
+
 Keep INPUT_ALIASES off
 ----------------------
 
