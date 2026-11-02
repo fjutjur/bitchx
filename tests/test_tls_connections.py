@@ -195,6 +195,31 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         assert not p.data and not fallback.data, (p.data, fallback.data)
         print("PASS failed tls_client_ctx closes connection, fails over, sends no credentials")
 
+        # Editing the same saved entry is not a replacement or a reconnect.
+        # The failed connect must still reach server_lost() and fail over.
+        p = Peer()
+        fallback = Peer()
+        updated = home / "ctx-same-slot-servers"
+        c = Client(home, preload=preload)
+        c.send("/set max_server_reconnect 1")
+        c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
+        c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
+        c.send('/^on ^window "*SSL connection failed*" '
+               f'{{server -add 127.0.0.1:+{p.port}:hook-updated;echo ctx-same-slot-hook}}')
+        c.send(f"/server 127.0.0.1:+{p.port}")
+        c.wait(b"ctx-same-slot-hook")
+        assert p.done.wait(6), "TLS context failure did not close the socket"
+        assert fallback.connected.wait(6), "metadata update suppressed failure failover"
+        c.send(f"/server -save {updated}")
+        c.send("/echo ctx-same-slot-saved")
+        c.wait(b"ctx-same-slot-saved")
+        assert "hook-updated" in updated.read_text(), "hook did not update the saved entry"
+        c.stop()
+        p.close()
+        fallback.close()
+        assert not p.data and not fallback.data, (p.data, fallback.data)
+        print("PASS same-slot metadata hook retains TLS setup failure and failover")
+
         # The WINDOW hook can remove the failed entry and put a replacement
         # at its old index. Its callback must not trigger server_lost() on the
         # replacement after tls_connect_error() returns.
