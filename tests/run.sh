@@ -29,7 +29,7 @@ for test in private_file download_file display-boundaries identd-request reattac
 done
 run python3 tests/network_regression.py "$client"
 run python3 tests/dcc_downloads.py "$client"
-run python3 tests/reattach_integration.py "$client" "$helper"
+run python3 tests/reattach_integration.py "$client" "$helper" --check-retry
 # Test the transport policy in both configurations, including refusal when
 # SSL support is absent. Do not contact configured or compiled-in networks.
 if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then
