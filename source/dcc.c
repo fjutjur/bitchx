@@ -3757,8 +3757,15 @@ void dcc_getfile_resume_start(char *nick, char *description, char *port, char *o
 	if (fd < 0 || fstat(fd, &sb) != 0 ||
 	    sb.st_size != (off_t)n->transfer_orders.byteoffset || sb.st_size >= n->filesize)
 	{
+		DCC_List *dropped;
+
 		if (fd >= 0)
 			close(fd);
+		/* An ACCEPT arrived for this request.  Do not leave an unusable
+		 * RESUME offer behind for another ACCEPT to retry. */
+		dropped = find_dcc_pending(nick, description, NULL, DCC_FILEREAD, 1, -1);
+		if (dropped)
+			dcc_park((DCC_int *)dropped->sock.info, dropped);
 		put_it("%s", convert_output_format("$G %RDCC%n Unable to resume $0: file changed or unsafe", "%s", n->filename));
 		goto done;
 	}

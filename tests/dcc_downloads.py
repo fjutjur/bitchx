@@ -116,6 +116,30 @@ class Downloads(unittest.TestCase):
         self.send_file(listener, b"new", 3)
         self.assertEqual((c.path / "resume.bin").read_bytes(), b"oldnew")
 
+    def test_changed_resume_file_drops_pending_offer(self):
+        c = self.client
+        c.command("/set DCC_AUTOGET ON")
+        c.command("/set DCC_AUTORENAME OFF")
+        c.command("/set DCC_AUTORESUME ON")
+        c.barrier("changed-resume-settings")
+        path = c.path / "changed.bin"
+        path.write_bytes(b"old")
+        listener = self.listener()
+        port = self.offer("changed.bin", listener, 6)
+        c.wait_wire(lambda line: b"DCC RESUME changed.bin" in line)
+        path.write_bytes(b"older")
+        accept = f":peer!u@h PRIVMSG bxreview :\x01DCC ACCEPT changed.bin {port} 3\x01\r\n".encode()
+        c.send(accept)
+        c.barrier("changed-resume-rejected")
+        self.assertIn(b"file changed or unsafe", c.output)
+        c.send(accept)
+        c.barrier("changed-resume-duplicate")
+        self.assertIn(b"Ignoring unsolicited ACCEPT", c.output)
+        listener.settimeout(0.25)
+        with self.assertRaises(socket.timeout):
+            listener.accept()
+        self.assertEqual(path.read_bytes(), b"older")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
