@@ -9,6 +9,7 @@ import atexit
 import hashlib
 import os
 from pathlib import Path
+import select
 import socket
 import ssl
 import subprocess
@@ -75,7 +76,7 @@ class Peer:
 
 
 class Client:
-    def __init__(self, home, servers="127.0.0.1:1", serverfile=None, cert=None):
+    def __init__(self, home, servers="127.0.0.1:1", serverfile=None, cert=None, preload=None):
         self.output = bytearray()
         env = dict(os.environ, HOME=str(home), TERM="xterm")
         for key in ("IRCSERVER", "IRC_SERVERS_FILE", "IRCPATH", "IRCLOAD"):
@@ -84,6 +85,14 @@ class Client:
             env["SSL_CERT_FILE"] = str(cert)
         if serverfile:
             env["IRC_SERVERS_FILE"] = str(serverfile)
+        if preload:
+            linked = subprocess.run(["ldd", args.binary], check=True, capture_output=True,
+                                    text=True).stdout
+            asan = next((line.split("=>", 1)[1].strip().split()[0]
+                         for line in linked.splitlines()
+                         if "libasan.so" in line and "=>" in line), None)
+            env["LD_PRELOAD"] = ":".join(part for part in
+                                          (asan, str(preload), env.get("LD_PRELOAD")) if part)
         argv = [args.binary, "-d", "-N", "-A", "-q", "review"]
         if servers:
             argv.append(servers)
@@ -143,6 +152,56 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
                     "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
+
+    if not args.without_ssl:
+        preload = home / "force-tls-ctx-failure.so"
+        subprocess.run([os.environ.get("CC", "cc"), "-shared", "-fPIC",
+                        str(Path(__file__).with_name("force_tls_ctx_failure.c")),
+                        "-o", str(preload), "-ldl"], check=True)
+        p = Peer()
+        fallback = Peer()
+        c = Client(home, preload=preload)
+        c.send("/set max_server_reconnect 1")
+        c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
+        c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
+        c.send(f"/server 127.0.0.1:+{p.port}")
+        c.wait(b"Could not allocate SSL_CTX")
+        assert p.done.wait(6), "TLS context failure did not close the socket"
+        assert fallback.connected.wait(6), "TLS context failure did not fail over"
+        c.stop()
+        p.close()
+        fallback.close()
+        assert not p.data and not fallback.data, (p.data, fallback.data)
+        print("PASS failed tls_client_ctx closes connection, fails over, sends no credentials")
+
+        # The WINDOW hook can remove the failed entry and put a replacement
+        # at its old index. Its callback must not trigger server_lost() on the
+        # replacement after tls_connect_error() returns.
+        p = Peer()
+        replacement = home / "ctx-hook-servers"
+        with socket.socket() as replacement_listener:
+            replacement_listener.bind(("127.0.0.1", 0))
+            replacement_listener.listen(1)
+            replacement_port = replacement_listener.getsockname()[1]
+            c = Client(home, preload=preload)
+            c.send("/set connect_delay 0")
+            c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
+            c.send('/^on ^window "*SSL connection failed*" '
+                   f'{{disconnect 1;server -delete 1;server -add 127.0.0.1:+{replacement_port}}}')
+            c.send("/server 1")
+            assert p.done.wait(6), "TLS context failure hook did not close the socket"
+            c.send(f"/server -save {replacement}")
+            c.send("/echo ctx-hook-survived")
+            c.wait(b"ctx-hook-survived")
+            saved_entries = replacement.read_text()
+            assert f":+{p.port}" not in saved_entries, saved_entries
+            assert f"127.0.0.1:+{replacement_port}" in saved_entries, saved_entries
+            assert not select.select([replacement_listener], [], [], 2)[0], \
+                "stale server_lost() reconnected the replacement"
+            c.stop()
+        p.close()
+        assert not p.data, p.data
+        print("PASS context failure hook may delete and replace its server safely")
 
     # Both save formats must preserve +port and private file permissions.
     p = Peer(ctx)

@@ -66,6 +66,8 @@ static const char umodes[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX
 
 /* number_of_servers: in the server list */
 static	int	number_of_servers = 0;
+/* A diagnostic hook may close, delete or replace the server at a refnum. */
+static unsigned long server_slot_change = 0;
 
 	int	primary_server = -1;
 	int	from_server = -1;
@@ -148,6 +150,7 @@ void	BX_close_server (int cs_index, char *message)
 	if (cs_index < 0 || cs_index >= number_of_servers)
 		return;
 
+	server_list[cs_index].tls_slot_change = ++server_slot_change;
 	if (serv_close_func)
 		(*serv_close_func)(cs_index, server_list[cs_index].local_addr, server_list[cs_index].port);
 	clean_server_queues(cs_index);
@@ -540,13 +543,18 @@ static int tls_connect_error(int refnum, const char *reason, int show_errors)
 	SSL *ssl = server_list[refnum].ssl_fd;
 	char *host = m_strdup(server_list[refnum].name);
 	int held = ssl && SSL_up_ref(ssl) == 1, result = 0;
+	unsigned long closed_seq = server_slot_change + 1;
 
-	/* Allocation failures have no session identity to retain. */
+	/* Allocation failures have no SSL identity. The close stamps this slot;
+	 * a diagnostic hook that changes it stamps it again. */
 	if (!held)
 		close_server(refnum, NULL);
 	say("SSL connection failed to %s: %s", host, reason);
 	if (show_errors)
 		SSL_show_errors();
+	if (!held && refnum < number_of_servers &&
+	    server_list[refnum].tls_slot_change == closed_seq)
+		result = -2;
 	if (held && refnum < number_of_servers && server_list[refnum].ssl_fd == ssl)
 	{
 		close_server(refnum, NULL);
@@ -1140,6 +1148,7 @@ extern int default_swatch;
 		from_server = number_of_servers++;
 		RESIZE(server_list, Server, number_of_servers+1);
 		memset(&server_list[from_server], 0, sizeof(Server));		
+		server_list[from_server].tls_slot_change = ++server_slot_change;
 		server_list[from_server].name = m_strdup(server);
 		if (snetwork)
 			server_list[from_server].snetwork = m_strdup(snetwork);
@@ -1165,6 +1174,7 @@ extern int default_swatch;
 	}
 	else
 	{
+		server_list[from_server].tls_slot_change = ++server_slot_change;
 		/* A saved or explicit TLS requirement must survive later lookups. */
 		if (ssl)
 			set_server_ssl(from_server, 1);

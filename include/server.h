@@ -175,6 +175,7 @@ typedef	struct
 /* fjutjur (FJU-57): the last TLS attempt was refused (certificate or pin) */
 	int tls_refused;
 	unsigned long tls_refusal_seq;	/* which refusal that was, see tls_user_command() */
+	unsigned long tls_slot_change; /* distinguish a server replaced by a diagnostic hook */
 }	Server;
 
 void	tls_user_command(int);
