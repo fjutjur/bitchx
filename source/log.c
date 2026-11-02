@@ -11,6 +11,7 @@
 
 
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(log_c)
 #include "struct.h"
@@ -50,10 +51,9 @@ void do_log(int flag, char *logfile, FILE **fp)
 				return;
 			}
 
-			if ((*fp = fopen(logfile, get_int_var(APPEND_LOG_VAR)?"a":"w")) != NULL)
+			if ((*fp = bx_fopen_private(logfile, get_int_var(APPEND_LOG_VAR))) != NULL)
 			{
 				say("Starting logfile %s", logfile);
-				chmod(logfile, S_IREAD | S_IWRITE);
 				fprintf(*fp, "IRC log started %.24s\n", ctime(&t));
 				fflush(*fp);
 			}

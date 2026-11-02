@@ -12,6 +12,7 @@
  */
 
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(commands_c)
 
@@ -2334,9 +2335,8 @@ BUILT_IN_COMMAND(oper)
 void really_save(char *ircrc_file, int flags, int save_all, int save_append)
 {
 	FILE	*fp;
-	char *	mode[] = {"w", "a"};
 
-	if ((fp = fopen(ircrc_file, mode[save_append])) != NULL)
+	if ((fp = bx_fopen_private(ircrc_file, save_append)) != NULL)
 	{
 		if (flags & SFLAG_ALIAS)
 			save_aliases(fp, save_all);
@@ -2354,8 +2354,15 @@ void really_save(char *ircrc_file, int flags, int save_all, int save_append)
 			save_variables(fp, save_all);
 		if (flags & SFLAG_SERVER)
 			save_servers(fp);
-		fclose(fp);
-		bitchsay("IRCII settings saved to %s", ircrc_file);
+		{
+			int failed = ferror(fp);
+			if (fclose(fp) != 0)
+				failed = 1;
+			if (failed)
+				bitchsay("Error writing settings to %s", ircrc_file);
+			else
+				bitchsay("IRCII settings saved to %s", ircrc_file);
+		}
 	}
 	else
 		bitchsay("Error opening %s: %s", ircrc_file, strerror(errno));

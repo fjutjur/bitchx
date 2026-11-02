@@ -10,6 +10,7 @@
 
 #define _cs_alist_hash_
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(alias_c)
 #include "struct.h"
@@ -559,17 +560,25 @@ BUILT_IN_COMMAND(dumpcmd)
 			malloc_sprintf(&filename, "~/%s.dump", version);
 			expand = expand_twiddle(filename);
 			new_free(&filename);
-			if ((fp = fopen(expand, "w")) != NULL)
+			if ((fp = bx_fopen_private(expand, 0)) != NULL)
 			{
+				int failed;
 				save_bindings(fp, 0);
 				save_hooks(fp, 0);
 				save_variables(fp, 0);
 				save_aliases(fp, 0);
 				save_assigns(fp, 0);
 				save_servers(fp);
-				fclose(fp);
+				failed = ferror(fp);
+				if (fclose(fp) != 0)
+					failed = 1;
+				if (failed)
+					bitchsay("Error writing %s", expand);
+				else
+					bitchsay("Saved to ~/%s.dump", version);
 			}
-			bitchsay("Saved to ~/%s.dump", version);
+			else
+				bitchsay("Cannot save %s: %s", expand, strerror(errno));
 			new_free(&expand);
 #endif
 		}
