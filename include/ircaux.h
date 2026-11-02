@@ -254,4 +254,7 @@ char	*ulongcomma		(unsigned long);
  */
 #define HAS_USERHOST(uh) ((uh) && strchr((uh), '@'))
 
+/* Convert owned, known CP437 display defaults for a UTF-8 locale. */
+void native_format(char **);
+
 #endif /* IRCAUX_H_ */
