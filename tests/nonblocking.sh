@@ -5,6 +5,16 @@ test -f include/defs.h || { echo 'Run ./configure first' >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 flags=${TEST_CFLAGS:-${CFLAGS:-}}
+# Exercise the generated header's ordering. Defining SOCKS on the compiler
+# command line would hide a conditional that appears before #define SOCKS.
+sed 's/^#undef NBLOCK_POSIX$/#define NBLOCK_POSIX 1/' include/defs.h.in > "$work/plain.h"
+sed -e 's/^#undef NBLOCK_POSIX$/#define NBLOCK_POSIX 1/' \
+    -e 's/^#undef SOCKS$/#define SOCKS 1/' include/defs.h.in > "$work/socks.h"
+"${CC:-cc}" -dM -E -x c "$work/plain.h" | grep -q '^#define NON_BLOCKING_CONNECTS'
+if "${CC:-cc}" -dM -E -x c "$work/socks.h" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
+    echo 'SOCKS template unexpectedly enables nonblocking connects' >&2
+    exit 1
+fi
 "${CC:-cc}" $flags -Iinclude -DHAVE_CONFIG_H -ffunction-sections -fdata-sections \
     -c source/network.c -o "$work/network.o"
 "${CC:-cc}" $flags -Iinclude -DHAVE_CONFIG_H -Wl,--gc-sections \

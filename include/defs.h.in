@@ -368,11 +368,6 @@
 /* Define this if you want SOCKS support. */
 #undef SOCKS
 
-/* SOCKS is configured above; it cannot use nonblocking connects. */
-#if (defined(NBLOCK_POSIX) || defined(NBLOCK_BSD) || defined(NBLOCK_SYSV)) && !defined(SOCKS)
-#define NON_BLOCKING_CONNECTS
-#endif
-
 /* Define this is you want sound support via ESD. */
 #undef SOUND
 
@@ -487,3 +482,9 @@
 
 /* Define to `int' if <sys/types.h> doesn't define. */
 #undef uid_t
+
+/* This must follow the generated SOCKS definition. External SOCKS support
+ * uses blocking connects. */
+#if (defined(NBLOCK_POSIX) || defined(NBLOCK_BSD) || defined(NBLOCK_SYSV)) && !defined(SOCKS)
+#define NON_BLOCKING_CONNECTS
+#endif

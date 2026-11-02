@@ -240,10 +240,10 @@ case "$ac_cv_non_blocking_type" in
   *) AC_MSG_ERROR([no supported non-blocking socket API found]) ;;
 esac
 
-AH_VERBATIM([NON_BLOCKING_CONNECTS],
+AH_BOTTOM(
 [/*
- * Are we doing non-blocking connects? Note: SOCKS support precludes us from
- * using this feature.
+ * This must follow the generated SOCKS definition. External SOCKS support
+ * uses blocking connects.
  */
 #if (defined(NBLOCK_POSIX) || defined(NBLOCK_BSD) || defined(NBLOCK_SYSV)) && !defined(SOCKS)
 #define NON_BLOCKING_CONNECTS
