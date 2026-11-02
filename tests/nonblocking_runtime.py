@@ -9,14 +9,18 @@ import errno
 import hashlib
 import os
 from pathlib import Path
+import pty
 import select
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import tempfile
+import termios
 import threading
 import time
+import fcntl
 
 
 parser = argparse.ArgumentParser()
@@ -95,6 +99,64 @@ class Client:
         self.proc.stdout.close()
 
 
+class TtyClient(Client):
+    """Use a real terminal for tests that need two visible IRC windows."""
+    def __init__(self, home, cert=None):
+        self.home = home
+        (home / ".BitchX").mkdir(parents=True, exist_ok=True)
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
+        env.update(HOME=str(home), TERM="xterm", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
+                   UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+        if cert:
+            env["SSL_CERT_FILE"] = str(cert)
+        self.master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        self.output = bytearray()
+        self.proc = subprocess.Popen([args.binary, "-N", "-A", "-q", "review",
+                                      "127.0.0.1:1"], stdin=slave, stdout=slave,
+                                     stderr=slave, env=env)
+        os.close(slave)
+        self.reader = threading.Thread(target=self._read_tty, daemon=True)
+        self.reader.start()
+        self.echo("tty-ready")
+
+    def _read_tty(self):
+        while True:
+            try:
+                chunk = os.read(self.master, 4096)
+            except OSError:
+                return
+            if not chunk:
+                return
+            self.output.extend(chunk)
+
+    def send(self, command):
+        os.write(self.master, command.encode() + b"\r")
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.send("/quit")
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+                raise AssertionError("/quit stalled")
+        self.reader.join(2)
+        assert self.proc.returncode == 0, self.output[-6000:].decode(errors="replace")
+        assert b"ERROR: AddressSanitizer" not in self.output
+        assert b"runtime error:" not in self.output
+        os.close(self.master)
+
+    def kill(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        os.close(self.master)
+        self.reader.join(2)
+
+
 class Peer:
     def __init__(self, context=None, mode="normal", port=0):
         self.listener = socket.socket()
@@ -108,6 +170,7 @@ class Peer:
         self.accepted = threading.Event()
         self.registered = threading.Event()
         self.done = threading.Event()
+        self.gate = threading.Event()
         self.data = bytearray()
         self.error = None
         self.conn = None
@@ -127,6 +190,9 @@ class Peer:
                     while chunk := conn.recv(4096):
                         self.data.extend(chunk)
                     return
+                if self.mode == "tls-gate":
+                    if not self.gate.wait(8):
+                        return
                 conn = self.context.wrap_socket(conn, server_side=True)
                 self.conn = conn
             while True:
@@ -153,6 +219,7 @@ class Peer:
 
     def close(self):
         self.done.set()
+        self.gate.set()
         if self.conn:
             try:
                 self.conn.shutdown(socket.SHUT_RDWR)
@@ -487,6 +554,58 @@ def case_plus_tls_refusal_keeps_plain(root):
         rejected.close()
 
 
+def case_pending_window_order(root):
+    cert, context = certificate(root)
+    slow, fast = Peer(context=context, mode="tls-gate"), Peer()
+    c = Client(root / "pending-order", cert=cert)
+    try:
+        c.send(f"/server -SSL +127.0.0.1:{slow.port}")
+        assert slow.accepted.wait(5), c.output[-6000:]
+        c.send(f"/server +127.0.0.1:{fast.port}")
+        assert fast.registered.wait(6), c.output[-6000:]
+        slow.gate.set()
+        c.send("/quote PING :newer-request-wins")
+        wait_for(lambda: b"PING :newer-request-wins" in fast.data, 3,
+                 "newer server receives current-window command")
+        assert not slow.registered.is_set(), "superseded TLS server registered"
+        print("PASS newer /server + request cancels older pending same-window connect")
+    finally:
+        c.close()
+        slow.close()
+        fast.close()
+
+
+def case_independent_windows(root):
+    cert, context = certificate(root)
+    slow, fast = Peer(context=context, mode="tls-gate"), Peer()
+    c = TtyClient(root / "independent-windows", cert=cert)
+    try:
+        c.send("/window new")
+        c.send("/window goto 1")
+        c.echo("window-one")
+        c.send(f"/window server 127.0.0.1:+{slow.port}")
+        assert slow.accepted.wait(5), c.output[-6000:]
+        c.send("/window goto 2")
+        c.echo("window-two")
+        c.send(f"/server +127.0.0.1:{fast.port}")
+        assert fast.registered.wait(6), c.output[-6000:]
+        slow.gate.set()
+        assert slow.registered.wait(6), c.output[-6000:]
+        c.send("/quote PING :window-two")
+        wait_for(lambda: b"PING :window-two" in fast.data, 3,
+                 "window two remains on fast server")
+        c.send("/window goto 1")
+        c.echo("back-to-window-one")
+        c.send("/quote PING :window-one")
+        wait_for(lambda: b"PING :window-one" in slow.data, 3,
+                 "window one retains its pending server")
+        print("PASS pending requests for separate windows remain independent")
+    finally:
+        c.close()
+        slow.close()
+        fast.close()
+
+
 def certificate(root):
     cert, key = root / "cert.pem", root / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -566,6 +685,9 @@ def main():
         case_connect_hooks(root)
         case_disconnect_hook(root)
         case_plus_tls_refusal_keeps_plain(root)
+        if not args.without_ssl:
+            case_pending_window_order(root)
+            case_independent_windows(root)
         if not args.without_ssl:
             case_tls(root)
 

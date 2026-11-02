@@ -2154,6 +2154,11 @@ BUILT_IN_COMMAND(servercmd)
 	{
 		if (*++server)
 		{
+#ifdef NON_BLOCKING_CONNECTS
+			int target_window = current_window ? current_window->refnum : 0;
+			unsigned long target_seq;
+			int j;
+#endif
 			server_match_exact = ssl_connect;
 			i = find_server_refnum(server, &args);
 			server_match_exact = 0;
@@ -2162,16 +2167,34 @@ BUILT_IN_COMMAND(servercmd)
 			if(ssl_connect)
 				set_server_ssl(i, 1);
 #ifdef NON_BLOCKING_CONNECTS
-			/* The old window must keep its server until this connect succeeds.
-			 * finalize_server_connect() will move it after TLS verification. */
-			set_server_change_refnum(i, 0);
+			/* A later request for this same window supersedes its older pending
+			 * connection. Another window's pending request is independent. */
+			target_seq = server_list[i].tls_slot_change;
+			for (j = 0; j < number_of_servers; j++)
+			{
+				if (j != i && server_list[j].connect_wait &&
+				    server_list[j].server_change_refnum == target_window)
+				{
+					close_server(j, empty_string);
+					if (i >= number_of_servers ||
+					    server_list[i].tls_slot_change != target_seq)
+						return;
+				}
+			}
+			/* Keep the old server until this one succeeds. The target window
+			 * is the window where the user typed the command. */
+			set_server_change_refnum(i, target_window);
 #endif
 			if (!connect_to_server_by_refnum(i, -1))
 			{
 #ifdef NON_BLOCKING_CONNECTS
-				if (!server_list[i].connect_wait)
+				if (i < number_of_servers &&
+				    server_list[i].tls_slot_change == target_seq &&
+				    !server_list[i].connect_wait)
+					set_window_server(target_window, i, 0);
+#else
+				set_window_server(0, i, 0);
 #endif
-					set_window_server(0, i, 0);
 			}
 		}
 		else
