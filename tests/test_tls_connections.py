@@ -153,14 +153,25 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
 
-    # A bare name selects the first saved entry, including its port. These
-    # well-known ports need no listener; the diagnostic names the selected port.
+    # A bare name selects the first saved entry, including its port. Own both
+    # fixed loopback ports so this test never connects to an unrelated service.
     selection = home / "selection.servers"
-    selection.write_text("127.0.0.1:6667\n127.0.0.1:7000\n")
-    c = Client(home, servers=None, serverfile=selection)
-    c.send("/server 127.0.0.1")
-    c.wait(b"Connecting to port 6667 of server 127.0.0.1")
-    c.stop()
+    with socket.socket() as first, socket.socket() as second:
+        for listener, port in ((first, 6667), (second, 7000)):
+            try:
+                listener.bind(("127.0.0.1", port))
+            except OSError as exc:
+                raise AssertionError(f"test loopback port {port} is occupied: {exc}") from exc
+            listener.listen(1)
+        first.settimeout(6)
+        selection.write_text("127.0.0.1:6667\n127.0.0.1:7000\n")
+        c = Client(home, servers=None, serverfile=selection)
+        c.send("/server 127.0.0.1")
+        c.wait(b"Connecting to port 6667 of server 127.0.0.1")
+        accepted, _ = first.accept()
+        with accepted:
+            assert not select.select([second], [], [], 0)[0], "selected second saved port"
+            c.stop()
     print("PASS bare name selects first saved port when host appears twice")
 
     # Prefix matching should select the same saved entry as it did before the
