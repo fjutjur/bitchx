@@ -1514,24 +1514,49 @@ void BX_io (const char *what)
 	return;
 }
 
-char pidfile[80];
+char pidfile[BIG_BUFFER_SIZE];
+
+static int set_pidfile(void)
+{
+	char *dir = expand_twiddle(DEFAULT_CTOOLZ_DIR);
+	int n;
+	if (!dir)
+		return -1;
+	n = snprintf(pidfile, sizeof pidfile, "%s/pid.%s", dir, nickname);
+	new_free(&dir);
+	if (n < 0 || (size_t)n >= sizeof pidfile)
+	{
+		*pidfile = 0;
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	return 0;
+}
 
 void check_pid(void)
 {
-char *p = NULL;
-FILE *t;
+	FILE *t;
 	if (!do_check_pid)
 		return;
-	p = expand_twiddle(DEFAULT_CTOOLZ_DIR);
-	snprintf(pidfile, sizeof pidfile, "%s/pid.%s", p, nickname);
+	if (set_pidfile() < 0)
+	{
+		fprintf(stderr, "Cannot form PID file path: %s\n", strerror(errno));
+		exit(1);
+	}
 	if ((t = fopen(pidfile, "r")))
 	{
-		char buffer[80];
-		int i;
-		fgets(buffer, 10, t);
-		i = atol(buffer);
-		kill(i, SIGCHLD);
-		if (errno != ESRCH)
+		char buffer[80], *end;
+		long pid = 0;
+		if (fgets(buffer, sizeof buffer, t))
+		{
+			errno = 0;
+			pid = strtol(buffer, &end, 10);
+			if (errno || end == buffer || (*end && *end != '\n') ||
+				pid <= 1 || (pid_t)pid != pid)
+				pid = 0;
+		}
+		fclose(t);
+		if (pid > 1 && (kill((pid_t)pid, 0) == 0 || errno == EPERM))
 		{
 			fprintf(stderr, "Bitchx already running as %s\n", nickname);
 			exit(1);
@@ -1544,45 +1569,40 @@ extern int save_ipc;
 static void remove_pid(void)
 {
 #ifdef WANT_DETACH
-char *p;
-FILE *t;
 	if (!do_check_pid)
 		return;
-	p = expand_twiddle(DEFAULT_CTOOLZ_DIR);
-	snprintf(pidfile, sizeof pidfile, "%s/pid.%s", p, nickname);
-	if ((t = fopen(pidfile, "r")))
-	{
-#if !defined(__EMX__) && !defined(WINNT) && !defined(GUI)
-		SocketList *s;
-		fclose(t);
+	if (set_pidfile() == 0)
 		unlink(pidfile);
-		if (save_ipc != -1 && (s = get_socket(save_ipc)))
-		{
-			/* fjutjur (FJU-57): s->server is the IPC file's name, not a format */
-			if (s->server)
-				unlink(s->server);
-		}
+#if !defined(__EMX__) && !defined(WINNT) && !defined(GUI)
+	if (save_ipc != -1)
+	{
+		SocketList *s = get_socket(save_ipc);
+		if (s && s->server)
+			unlink(s->server);
+	}
 #endif
-	}	
 #endif
 }
 
 void setup_pid(void)
 {
 #ifdef WANT_DETACH
-	pid_t pid;
-	if (!do_check_pid)
+	int fd;
+	FILE *t;
+	if (!do_check_pid || set_pidfile() < 0)
 		return;
-	if ((pid = getpid()))
+	unlink(pidfile);
+	/* Do not follow a file substituted between unlink and open. */
+	fd = open(pidfile, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	if (fd < 0)
+		return;
+	if (!(t = fdopen(fd, "w")))
 	{
-		FILE *t;
-		unlink(pidfile);
-		if ((t = fopen(pidfile, "w")))
-		{
-			fprintf(t, "%ld\n", (long)pid);
-			fclose(t);
-		}
+		close(fd);
+		return;
 	}
+	fprintf(t, "%ld\n", (long)getpid());
+	fclose(t);
 #endif
 }
 

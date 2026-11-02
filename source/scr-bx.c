@@ -49,19 +49,8 @@ int already_detached = 1;
 int do_check_pid = 0;
 char *my_path;
 
-struct param 
-{
-	pid_t	pgrp,
-		pid;
-	uid_t	uid;
-	int	cols;
-	int	rows;
-	char	tty[80];
-	char	cookie[30];
-	char	password[80];
-	char	termid[81];
-};
-                                
+#include "reattach.h"
+
 struct param parm;                                                
 char *old_pass = NULL;
 Screen *output_screen = NULL, *last_input_screen = NULL, *main_screen = NULL;
@@ -162,7 +151,12 @@ char *q, *s;
 		{
 			q++;
 			if ((s = strchr(q, '.')))
-				strncpy(tty, q, s-q);
+				{
+				size_t n = (size_t)(s - q);
+				if (n >= sizeof tty) n = sizeof tty - 1;
+				memcpy(tty, q, n);
+				tty[n] = 0;
+			}
 		}
 	}
 	return tty;
@@ -174,7 +168,12 @@ static char ttypath[200];
 char *q;
 	*ttypath = 0;
 	if ((q = strrchr(name, '/')))
-		strncpy(ttypath, name, q - name);
+		{
+		size_t n = (size_t)(q - name);
+		if (n >= sizeof ttypath) n = sizeof ttypath - 1;
+		memcpy(ttypath, name, n);
+		ttypath[n] = 0;
+	}
 	return ttypath;
 }
 
@@ -187,9 +186,9 @@ void display_socket_list(const char *path, int unl, char *arg)
 	int count = 0;
 	int doit = 0;
 
-	if (!(dptr = opendir(path)))
+	if (!path || !(dptr = opendir(path)))
 	{
-		fprintf(stderr, "No such directory %s\n", path);
+		fprintf(stderr, "Cannot use reconnect directory: %s\n", strerror(errno));
 		exit(1);
 	}
 	while ((dir = readdir(dptr)))
@@ -199,8 +198,9 @@ void display_socket_list(const char *path, int unl, char *arg)
 			continue;
 		if (dir->d_name[0] == '.')
 			continue;
-		sprintf(buffer, "%s/%s", path, dir->d_name);
-		if ((stat(buffer, &st) == -1))
+		if (snprintf(buffer, sizeof buffer, "%s/%s", path, dir->d_name) >= sizeof buffer)
+			continue;
+		if ((lstat(buffer, &st) == -1) || !S_ISREG(st.st_mode) || st.st_uid != getuid())
 			continue;
 		if (arg && strstr(dir->d_name, arg))
 			doit++;
@@ -228,7 +228,7 @@ void display_socket_list(const char *path, int unl, char *arg)
 
 char *find_detach_socket(const char *path, char *name)
 {
-	const size_t path_len = strlen(path);
+	const size_t path_len = path ? strlen(path) : 0;
 	DIR	*dptr;
 	struct	dirent	*dir;
 	struct	stat	st;
@@ -236,7 +236,7 @@ char *find_detach_socket(const char *path, char *name)
 	char *path_name = NULL;
 	int count = 0;
 
-	if (!(dptr = opendir(path)))
+	if (!path || !(dptr = opendir(path)))
 		return NULL;
 
 	/* Count matching detach sockets */
@@ -250,13 +250,23 @@ char *find_detach_socket(const char *path, char *name)
 		if (name && !strstr(dir->d_name, name))
 			continue;
 
-		path_name = realloc(path_name, path_len + 2 + strlen(dir->d_name));
+		{
+			char *next = realloc(path_name, path_len + 2 + strlen(dir->d_name));
+			if (!next)
+			{
+				free(path_name);
+				free(ret);
+				closedir(dptr);
+				return NULL;
+			}
+			path_name = next;
+		}
 		sprintf(path_name, "%s/%s", path, dir->d_name);
 
-		if (stat(path_name, &st) == -1)
+		if (lstat(path_name, &st) == -1)
 			continue;
 
-		if (((st.st_mode & 0700) == 0600) && (st.st_uid == getuid()) && !S_ISDIR(st.st_mode))
+		if (((st.st_mode & 0777) == 0600) && (st.st_uid == getuid()) && S_ISREG(st.st_mode) && st.st_nlink == 1)
 		{
 			count++;
 			free(ret);
@@ -335,16 +345,46 @@ void set_socket_options (int s)
 
 char *get_cookie(char *name)
 {
-	static char cookie[80];
-	FILE *fp = NULL;
-	*cookie = 0;
-	if ((fp = fopen(name, "r")))
+	static char cookie[30];
+	struct stat st;
+	int fd;
+	size_t used = 0;
+
+	memset(cookie, 0, sizeof cookie);
+#ifdef O_NOFOLLOW
+	fd = open(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+#else
+	/* Refuse platforms that cannot protect the final component. */
+	errno = ENOSYS;
+	return cookie;
+#endif
+	if (fd < 0)
+		return cookie;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) ||
+		st.st_uid != getuid() || st.st_nlink != 1 || (st.st_mode & 0077))
+		goto bad;
+	while (used < sizeof cookie)
 	{
-		fread(cookie, 40, 1, fp);
-		fclose(fp);
-		if (*cookie)
-			cookie[strlen(cookie)-1] = 0;
+		ssize_t n = read(fd, cookie + used, sizeof cookie - used);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0)
+			goto bad;
+		if (!n)
+			break;
+		used += n;
 	}
+	/* The historical cookie is base64(21 random bytes), then newline. */
+	if (used != 29 || cookie[28] != '\n')
+		goto bad;
+	cookie[28] = 0;
+	if (strspn(cookie, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") != 28)
+		goto bad;
+	close(fd);
+	return cookie;
+bad:
+	close(fd);
+	memset(cookie, 0, sizeof cookie);
 	return cookie;
 }
 
@@ -353,7 +393,6 @@ void reattach_tty(char *tty, char *password)
 	int s = -1;
 	char *name;
 	struct sockaddr_in addr;
-	struct hostent *hp;
 	int len = 0;
 	fd_set rd_fd;
 	struct timeval tm = {0};
@@ -379,12 +418,24 @@ void reattach_tty(char *tty, char *password)
 		_exit(1);
 	}
 
-	strcpy(parm.cookie, get_cookie(name));
+	strcpy(parm.cookie, get_cookie(name)); /* get_cookie returns at most 28 bytes */
 	if (!*parm.cookie)
 		_exit(1);
-	if ((p = strrchr(name, '/')))
-		p++;
-	sscanf(p, "%d.%*s.%*s", &port);
+	p = strrchr(name, '/');
+	if (p)
+	{
+		char *end;
+		unsigned long value;
+		errno = 0;
+		value = strtoul(p + 1, &end, 10);
+		if (!errno && end != p + 1 && *end == '.' && value > 0 && value <= 65535)
+			port = (int)value;
+	}
+	if (!port)
+	{
+		fprintf(stderr, "Invalid reconnect port\n");
+		_exit(1);
+	}
 	displays = 1;
 	if ((s = socket(AF_INET, SOCK_STREAM, 0)) < 0)
 	{
@@ -392,15 +443,13 @@ void reattach_tty(char *tty, char *password)
 		_exit(1);
 	}
 
-	chmod(name, SOCKMODE);
 	set_socket_options(s);
 	memset(&addr, 0, sizeof(struct sockaddr_in));
 	addr.sin_port = htons(port);
 	addr.sin_family = AF_INET;
-	if((hp = gethostbyname("localhost")))
-		memcpy(&addr.sin_addr, hp->h_addr, hp->h_length);
-	else
-		inet_aton("127.0.0.1", (struct in_addr *)&addr.sin_addr);
+	/* The listener is loopback-only; do not resolve a potentially altered
+	 * localhost name before transmitting its authentication cookie. */
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	if (connect(s, (struct sockaddr *)&addr, sizeof(addr)) < 0)
 	{
 		fprintf(stderr, "connection refused for %s\r\n", name);
@@ -410,10 +459,20 @@ void reattach_tty(char *tty, char *password)
 	parm.pid = getpid();
 	parm.pgrp = getpgrp();
 	parm.uid = getuid();
-	strcpy(parm.tty, ttyname(0));
-	strncpy(parm.termid, getenv("TERM"), 80);
-	if (password) 
-		strncpy(parm.password, password, 60);
+	{
+		const char *tty_name = ttyname(0);
+		const char *term_name = getenv("TERM");
+		if (!tty_name || strlen(tty_name) >= sizeof parm.tty ||
+			(term_name && strlen(term_name) >= sizeof parm.termid) ||
+			(password && strlen(password) >= sizeof parm.password))
+		{
+			fprintf(stderr, "Invalid terminal or password length\n");
+			_exit(1);
+		}
+		strcpy(parm.tty, tty_name);
+		if (term_name) strcpy(parm.termid, term_name);
+		if (password) strcpy(parm.password, password);
+	}
 	fprintf(stderr, "attempting to wakeup %s\r\n", find_tty_name(name));
 #if defined (TIOCGWINSZ)
 	if (ioctl(0, TIOCGWINSZ, &window) > -1)
@@ -427,16 +486,15 @@ void reattach_tty(char *tty, char *password)
 		parm.cols = 79;
 		parm.rows = 25;
 	}
-	write(s, &parm, sizeof(struct param));	
-	sleep(2);
-	alarm(15);
-	len = read(s, &parm, sizeof(struct param));
-	alarm(0);
-	if (len <= 0)
+	if (!parm.cols) parm.cols = 79;
+	if (!parm.rows) parm.rows = 25;
+	if (!bx_attach_valid(&parm) ||
+		bx_attach_transfer(s, &parm, sizeof parm, 1, 5) < 0 ||
+		bx_attach_transfer(s, &parm, sizeof parm, 0, 15) < 0 ||
+		!bx_attach_valid(&parm))
 	{
 		fprintf(stderr, "[1;37merror[0;37m reconnecting to %s\r\n", find_tty_name(name));
 		displays = 0;
-		chmod(name, SOCKMODE);
 		exit(1);
 	}
 	unlink(name);
@@ -494,6 +552,12 @@ void reattach_tty(char *tty, char *password)
 					len = read(s, buffer, sizeof(buffer)-1);
 					if (len > 0)
 						write(1, buffer, len);
+					else if (len == 0)
+					{
+						term_reset2();
+						close(s);
+						exit(0);
+					}
 				}
 			}
 		}
@@ -509,12 +573,7 @@ const char *init_socketpath(void)
 {
 	static char socket_path[BIG_BUFFER_SIZE];
 
-	snprintf(socket_path, sizeof socket_path, "%s/.BitchX/screens", my_path);
-
-	if (mkdir(socket_path, 0700) != -1)
-		(void)chown(socket_path, getuid(), getgid());
-
-	return socket_path;
+	return bx_attach_socketpath(my_path, socket_path, sizeof socket_path);
 }
 
 char *old_tty = NULL;
@@ -535,6 +594,7 @@ int disp_sock = 0;
 		{
 			char *pass;
 			pass = getpass("Enter password : ");
+			if (!pass) exit(1);
 			old_pass = malloc(strlen(pass)+1);
 			strcpy(old_pass, pass);
 		}
@@ -569,8 +629,17 @@ int main(int argc, char **argv)
 	dmalloc_debug(0x1df47dfb);
 #endif
 	my_path = getenv("HOME");
+	if (!my_path || !*my_path)
+	{
+		fprintf(stderr, "HOME is not set\n");
+		return 1;
+	}
 	parse_args(argc, argv);
-	chdir(getenv("HOME"));
+	if (chdir(my_path) < 0)
+	{
+		perror("HOME");
+		return 1;
+	}
 	reattach_tty(old_tty, old_pass);
 	return 0;
 }

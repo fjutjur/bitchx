@@ -2389,17 +2389,7 @@ int save_ipc = -1;
 int save_pid = -1;
 int already_detached = 0;
 
-struct param {
-	pid_t	pgrp,
-		pid;
-	uid_t	uid;
-	int	cols;
-	int	rows;
-	char	tty[80];
-	char	cookie[30];
-	char	password[80];
-	char	termid[81];
-};
+#include "reattach.h"
 
 static char connect_cookie[30];
 
@@ -2430,11 +2420,17 @@ int n;
 		close(n);
 		return;
 	}
-	set_blocking(n);
-	alarm(5);
-	if ((len = read(n, &parm, sizeof(struct param))) > 0)
+	if (bx_attach_transfer(n, &parm, sizeof parm, 0, 5) == 0)
 	{
-		alarm(0);
+		/* Authenticate the bounded cookie before inspecting a password. */
+		if (!memchr(parm.cookie, 0, sizeof parm.cookie) ||
+			parm.uid != getuid() || !*parm.cookie ||
+			strcmp(parm.cookie, connect_cookie) || !bx_attach_valid(&parm))
+		{
+			bitchsay("Invalid reconnect request");
+			close(n);
+			return;
+		}
 		if ( ((parm.password[0] != '\0') && !old_pass) ||
 			((parm.password[0] == '\0') && old_pass) ||
 			((parm.password[0] != '\0') && old_pass && checkpass(parm.password, old_pass) ))
@@ -2443,14 +2439,16 @@ int n;
 			close(n);
 			return;
 		}
-		if ((parm.uid != getuid()) || !*parm.cookie || strcmp(parm.cookie, connect_cookie))
+
+		save_pid = parm.pid;
+		parm.pid = getpid();
+		parm.pgrp = getpgrp();
+		if (bx_attach_transfer(n, &parm, sizeof parm, 1, 5) < 0)
 		{
-			bitchsay("Invalid uid attempting connect [%d] or bad cookie", parm.uid);
+			save_pid = -1;
 			close(n);
 			return;
 		}
-
-		save_pid = parm.pid;
 
 		new_close(0);
 		close(1);
@@ -2464,10 +2462,8 @@ int n;
 		dup2(n, 1);
 		dup2(n, 2);
 
-		parm.pid = getpid();
-		parm.pgrp = getpgrp();
-		strcpy(attach_ttyname, ttyname(0)? ttyname(0): parm.tty);
-		write(n, &parm, sizeof(struct param));
+		/* The source is a validated, NUL-terminated 80-byte field. */
+		strcpy(attach_ttyname, parm.tty);
 
 		main_screen->fpin = fdopen(0, "r");
 		main_screen->fpout = fdopen(1, "w");
@@ -2504,7 +2500,8 @@ void kill_attached_if_needed(int type)
 	{
 		my_signal(SIGPIPE, SIG_IGN, 0);
 		new_close(0); 
-		kill(save_pid, type? SIGPIPE : SIGHUP);
+		if (save_pid > 1)
+			kill(save_pid, type? SIGPIPE : SIGHUP);
 		new_close(reattach_socket);
 		dup2(main_screen->fdin, 0);
 		new_open(0);
@@ -2516,18 +2513,36 @@ void kill_attached_if_needed(int type)
 	}
 }
 
-void make_cookie(void)
+static int make_cookie(void)
 {
 	unsigned char rand_bytes[21];
-	int i;
+	size_t used = 0;
+	int fd;
 	char *cookie;
 
-	for (i = 0; i < sizeof rand_bytes; i++)
-		rand_bytes[i] = random_number(0);
-
+	/* Authentication tokens must not fall back to the client PRNG. */
+	fd = open("/dev/urandom", O_RDONLY);
+	if (fd < 0)
+		return -1;
+	while (used < sizeof rand_bytes)
+	{
+		ssize_t n = read(fd, rand_bytes + used, sizeof rand_bytes - used);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+		{
+			int error = n ? errno : EIO;
+			close(fd);
+			errno = error;
+			return -1;
+		}
+		used += n;
+	}
+	close(fd);
 	cookie = base64_encode(rand_bytes, sizeof rand_bytes);
 	strlcpy(connect_cookie, cookie, sizeof connect_cookie);
 	new_free(&cookie);
+	return 0;
 }
 
 static int create_ipc_socket(void)
@@ -2539,39 +2554,69 @@ static int create_ipc_socket(void)
 	char *p;
 	const char *socket_path = init_socketpath();
 
+	if (!socket_path || make_cookie() < 0)
+	{
+		bitchsay("Cannot create a private reconnect cookie: %s", strerror(errno));
+		return 1;
+	}
 	if ((s = connect_by_number("127.0.0.1", &port, SERVICE_SERVER, PROTOCOL_TCP, 0)) < 0)
 	{
 		bitchsay("Error creating IPC socket: [%d] %s", s, strerror(errno));
 		return 1;
 	}
 
-	gethostname(host, sizeof host);
+	if (gethostname(host, sizeof host - 1) < 0)
+		strcpy(host, "localhost");
+	host[sizeof host - 1] = 0;
 	if ((p = strchr(host, '.')))
 		*p = 0;
 
-	snprintf(buf, sizeof buf, "%s/%u.%s.%s", socket_path, (unsigned)port, stripdev(attach_ttyname), host);
+	u = snprintf(buf, sizeof buf, "%s/%u.%s.%s", socket_path, (unsigned)port, stripdev(attach_ttyname), host);
+	if (u < 0 || (size_t)u >= sizeof buf)
+	{
+		bitchsay("Reconnect file path is too long");
+		new_close(s);
+		return 1;
+	}
 
 	if (strlen(socket_path) + 1 < sizeof buf)
 		for (p = buf + strlen(socket_path) + 1; *p; p++)
 			if (*p == '/')
 				*p = '-';
 
-	if ((u = open(buf, O_CREAT|O_WRONLY, 0600)) < 0)
+	if ((u = open(buf, O_CREAT|O_EXCL|O_WRONLY, 0600)) < 0)
 	{
 		bitchsay("Error creating IPC file: %s", strerror(errno));
 		new_close(s);
 		return 1;
 	}
 
-	fchmod(u, SOCKMODE);
-	fchown(u, getuid(), getgid());
-	make_cookie();
-	write(u, connect_cookie, strlen(connect_cookie));
-	write(u, "\n", 1);
-	close(u);
+	if (fchmod(u, SOCKMODE) < 0 ||
+		write(u, connect_cookie, strlen(connect_cookie)) != (ssize_t)strlen(connect_cookie) ||
+		write(u, "\n", 1) != 1)
+	{
+		bitchsay("Cannot write reconnect cookie: %s", strerror(errno));
+		close(u);
+		unlink(buf);
+		new_close(s);
+		return 1;
+	}
+	if (close(u) < 0)
+	{
+		bitchsay("Cannot close reconnect cookie: %s", strerror(errno));
+		unlink(buf);
+		new_close(s);
+		return 1;
+	}
 
 	set_non_blocking(s);
-	add_socketread(s, port, 0, buf, handle_reconnect, NULL);	/* fjutjur (FJU-57): remembered for remove_pid() */
+	/* add_socketread closes an fd it cannot represent. Do not detach with
+	 * an orphaned cookie and no registered listener. */
+	if (add_socketread(s, port, 0, buf, handle_reconnect, NULL) < 0)
+	{
+		unlink(buf);
+		return 1;
+	}
 	save_ipc = s;
 
 	return 0;
@@ -2654,8 +2699,15 @@ pid_t pid;
 	switch(pid = fork())
 	{
 		case -1:
+		{
+			SocketList *ipc = get_socket(save_ipc);
 			bitchsay("fork() failed: %s", strerror(errno));
+			if (ipc && ipc->server)
+				unlink(ipc->server);
+			close_socketread(save_ipc);
+			save_ipc = -1;
 			return;
+		}
 		default:
 			do_detach(pid, args);
 			/* Not reached */
