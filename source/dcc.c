@@ -1969,6 +1969,7 @@ void BX_dcc_send_socketread(int snum)
 		/* n->readwaiting is set when we have sent a block and are waiting for an acknowledgement. */
 		int numbytes = 0;
 		u_32int_t bytes = 0;
+		u_32int_t relative_ack, absolute_ack;
 	
 		if ((ioctl(snum, FIONREAD, &numbytes)) == -1)
 		{
@@ -1986,12 +1987,17 @@ void BX_dcc_send_socketread(int snum)
 			}
 			bytes = (unsigned long)ntohl(bytes);
 			get_time(&n->lasttime);
-			if (bytes == (n->filesize - n->transfer_orders.byteoffset))
+			/* Standard peers ACK the file position; BitchX GET ACKs
+			 * bytes since RESUME.  The wire count wraps at 32 bits. */
+			relative_ack = n->bytes_sent & 0xffffffffUL;
+			absolute_ack = (n->transfer_orders.byteoffset + n->bytes_sent) & 0xffffffffUL;
+			if (n->bytes_sent == n->filesize - n->transfer_orders.byteoffset &&
+			    (bytes == relative_ack || bytes == absolute_ack))
 			{
 				close_dcc_file(snum);
 				return;
 			}
-			else if (!n->dcc_fast && (bytes != n->bytes_sent))
+			else if (!n->dcc_fast && bytes != relative_ack && bytes != absolute_ack)
 				return;
 			n->readwaiting = 0;
 		}
