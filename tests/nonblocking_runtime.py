@@ -96,9 +96,10 @@ class Client:
 
 
 class Peer:
-    def __init__(self, context=None, mode="normal"):
+    def __init__(self, context=None, mode="normal", port=0):
         self.listener = socket.socket()
-        self.listener.bind(("127.0.0.1", 0))
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(("127.0.0.1", port))
         self.listener.listen(1)
         self.listener.settimeout(8)
         self.port = self.listener.getsockname()[1]
@@ -450,6 +451,42 @@ def case_disconnect_hook(root):
         second.close()
 
 
+def case_plus_tls_refusal_keeps_plain(root):
+    cert, context = certificate(root)
+    plain = Peer()
+    rejected = Peer(context=context)
+    c = Client(root / "plus-refusal")
+    try:
+        c.send("/set connect_delay 0")
+        c.send("/set max_server_reconnect 3")
+        c.send(f"/server 127.0.0.1:{plain.port}")
+        assert plain.registered.wait(6), c.output[-6000:]
+        c.send(f"/server -SSL +127.0.0.1:{rejected.port}:secret")
+        if args.without_ssl:
+            c.wait(b"built without TLS")
+            assert not rejected.accepted.is_set()
+        else:
+            c.wait(b"certificate verification failed")
+            assert rejected.accepted.wait(6)
+            assert not rejected.data, rejected.data
+        assert not plain.done.is_set(), "TLS refusal closed the existing plaintext server"
+        plain.send(b"PING :after-tls-refusal\r\n")
+        wait_for(lambda: b"PONG after-tls-refusal" in plain.data, 3,
+                 "plaintext PONG after TLS refusal")
+        port = plain.port
+        plain.close()
+        restarted = Peer(port=port)
+        try:
+            assert restarted.registered.wait(7), c.output[-6000:]
+            print("PASS /server -SSL +refused keeps plaintext server and reconnects after restart")
+        finally:
+            restarted.close()
+    finally:
+        c.close()
+        plain.close()
+        rejected.close()
+
+
 def certificate(root):
     cert, key = root / "cert.pem", root / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -528,6 +565,7 @@ def main():
         case_reconnect(root)
         case_connect_hooks(root)
         case_disconnect_hook(root)
+        case_plus_tls_refusal_keeps_plain(root)
         if not args.without_ssl:
             case_tls(root)
 

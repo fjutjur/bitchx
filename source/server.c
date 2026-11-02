@@ -2161,8 +2161,18 @@ BUILT_IN_COMMAND(servercmd)
 				return;
 			if(ssl_connect)
 				set_server_ssl(i, 1);
+#ifdef NON_BLOCKING_CONNECTS
+			/* The old window must keep its server until this connect succeeds.
+			 * finalize_server_connect() will move it after TLS verification. */
+			set_server_change_refnum(i, 0);
+#endif
 			if (!connect_to_server_by_refnum(i, -1))
-				set_window_server(0, i, 0);
+			{
+#ifdef NON_BLOCKING_CONNECTS
+				if (!server_list[i].connect_wait)
+#endif
+					set_window_server(0, i, 0);
+			}
 		}
 		else
 		{
