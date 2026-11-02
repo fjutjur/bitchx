@@ -1427,7 +1427,7 @@ void write_server_list(char *filename)
 {
 	FILE *serverfile;
 	char *sgroup = NULL;
-	int i;
+	int i, failed;
 
 	if (!number_of_servers)
 		return;
@@ -1469,7 +1469,10 @@ void write_server_list(char *filename)
 		fprintf(serverfile, "\n");
 	}
 
+	failed = ferror(serverfile);
 	if (fclose(serverfile) == EOF)
+		failed = 1;
+	if (failed)
 		bitchsay("Error writing server list to %s: %s", filename, strerror(errno));
 }
 
@@ -2668,7 +2671,12 @@ void	register_server (int ssn_index, char *nick)
 		my_send_to_server(ssn_index, "PASS %s", server_list[ssn_index].password);
 
 	if (server_list[ssn_index].sasl_nick && server_list[ssn_index].sasl_pass)
-		my_send_to_server(ssn_index, "CAP REQ :sasl");
+	{
+		if (is_server_tls_verified(ssn_index))
+			my_send_to_server(ssn_index, "CAP REQ :sasl");
+		else
+			say("SASL PLAIN requires a verified TLS server connection; credentials were not sent");
+	}
 		
 	my_send_to_server(ssn_index, "USER %s %s %s :%s", username, 
 			(send_umode && *send_umode) ? send_umode : 
@@ -3669,6 +3677,15 @@ int get_server_ssl(int s)
 	if (s > -1 && s < number_of_servers)
 		return server_list[s].enable_ssl;
 	return 0;
+}
+
+int is_server_tls_verified(int s)
+{
+#ifdef HAVE_LIBSSL
+	return s >= 0 && s < number_of_servers && tls_ready(s);
+#else
+	return 0;
+#endif
 }
 
 void set_server_old_server(int s, int val)

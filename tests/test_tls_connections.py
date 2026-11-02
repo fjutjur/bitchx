@@ -5,9 +5,9 @@ Usage: python3 tests/test_tls_connections.py path/to/BitchX [--without-ssl]
 Generates its own temporary certificates; never uses the caller's IRC profile.
 """
 import argparse
+import atexit
 import os
 from pathlib import Path
-import queue
 import socket
 import ssl
 import subprocess
@@ -83,10 +83,16 @@ class Client:
             argv.append(servers)
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, env=env)
+        atexit.register(self.cleanup)
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
         self.send("/echo test-client-ready")
         self.wait(b"test-client-ready")
+
+    def cleanup(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
 
     def read(self):
         while True:

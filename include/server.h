@@ -339,6 +339,7 @@ ChannelList	*BX_get_server_channels		(int);
 	int get_server_change_pending   (int);
 	void set_server_ssl(int, int);
 	int get_server_ssl(int);
+	int is_server_tls_verified(int);
     int is_server_valid(char *name, int server);
 
 	Sping	*get_server_sping		(int, char *);

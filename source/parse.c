@@ -902,7 +902,9 @@ static	void p_cap(char *from, char **ArgList)
 		while ((p = next_arg(caps, &caps)) != NULL)
 		{
 			/* Only AUTHENTICATE before registration */
-			if (!strcmp(p, "sasl") && !is_server_connected(from_server))
+			if (!strcmp(p, "sasl") && !is_server_connected(from_server) &&
+			    is_server_tls_verified(from_server) &&
+			    get_server_sasl_nick(from_server) && get_server_sasl_pass(from_server))
 			{
 				my_send_to_server(from_server, "AUTHENTICATE PLAIN");
 				break;
@@ -927,7 +929,7 @@ static	void p_cap(char *from, char **ArgList)
 static	void p_authenticate(char *from, char **ArgList)
 {
 	/* "AUTHENTICATE command MUST be used before registration is complete" */
-	if (is_server_connected(from_server))
+	if (is_server_connected(from_server) || !ArgList[0])
 		return;
 
 	if (!strcmp(ArgList[0], "+"))
@@ -939,9 +941,12 @@ static	void p_authenticate(char *from, char **ArgList)
 		char *pass = get_server_sasl_pass(from_server);
 		size_t nick_len = nick ? strlen(nick) + 1 : 0;	/* nick_len includes \0 */
 		size_t pass_len = pass ? strlen(pass) : 0;
+		size_t len, off;
+		int server = from_server;
 
 		/* "The client can abort an authentication by sending an asterisk as the data" */
-		if (!nick || !pass || nick_len * 2 + pass_len > sizeof buf)
+		if (!is_server_tls_verified(server) || !nick || !pass ||
+		    nick_len > sizeof buf / 2 || pass_len > sizeof buf - nick_len * 2)
 		{
 			my_send_to_server(from_server, "AUTHENTICATE *");
 			return;
@@ -952,7 +957,13 @@ static	void p_authenticate(char *from, char **ArgList)
 		memcpy(buf + nick_len * 2, pass, pass_len);
 
 		output = base64_encode(buf, nick_len * 2 + pass_len);
-		my_send_to_server(from_server, "AUTHENTICATE %s", output);
+		/* IRC SASL limits each base64 chunk to 400 characters.  An exact
+		 * multiple needs an extra '+' to signal the end of the payload. */
+		len = strlen(output);
+		for (off = 0; off < len && is_server_tls_verified(server); off += 400)
+			my_send_to_server(server, "AUTHENTICATE %.400s", output + off);
+		if (len % 400 == 0 && is_server_tls_verified(server))
+			my_send_to_server(server, "AUTHENTICATE +");
 		new_free(&output);
 	}
 }
