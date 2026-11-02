@@ -145,7 +145,7 @@ void	BX_close_server (int cs_index, char *message)
 {
 	char buffer[IRCD_BUFFER_SIZE + 1];
 
-	if (cs_index < 0 || cs_index > number_of_servers)
+	if (cs_index < 0 || cs_index >= number_of_servers)
 		return;
 
 	if (serv_close_func)
@@ -533,6 +533,73 @@ void	do_idle_server (void)
 	}
 }
 
+#ifdef HAVE_LIBSSL
+/* Failure diagnostics have the same reentrancy rules as certificate checks. */
+static int tls_connect_error(int refnum, const char *reason, int show_errors)
+{
+	SSL *ssl = server_list[refnum].ssl_fd;
+	char *host = m_strdup(server_list[refnum].name);
+	int held = ssl && SSL_up_ref(ssl) == 1, result = 0;
+
+	/* Allocation failures have no session identity to retain. */
+	if (!held)
+		close_server(refnum, NULL);
+	say("SSL connection failed to %s: %s", host, reason);
+	if (show_errors)
+		SSL_show_errors();
+	if (held && refnum < number_of_servers && server_list[refnum].ssl_fd == ssl)
+	{
+		close_server(refnum, NULL);
+		result = -2;
+	}
+	if (held)
+		SSL_free(ssl);
+	new_free(&host);
+	return result;
+}
+
+/* WINDOW hooks run during certificate diagnostics.  Keep the checked SSL
+ * object and hostname alive; a hook may close, delete or replace its server.
+ * Holding a reference also prevents allocator reuse from faking identity. */
+static int finish_tls_connect(int refnum)
+{
+	SSL *ssl = server_list[refnum].ssl_fd;
+	char *host = m_strdup(server_list[refnum].name);
+	int port = server_list[refnum].port, ok, result = 0;
+
+	if (SSL_up_ref(ssl) != 1)
+	{
+		new_free(&host);
+		close_server(refnum, NULL);
+		return -2;
+	}
+	ok = tls_verify_peer(ssl, host, port);
+	if (refnum < number_of_servers && server_list[refnum].ssl_fd == ssl)
+	{
+		if (!ok)
+		{
+			server_list[refnum].tls_refused = 1;
+			server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
+			tls_last_attempt_refused = 1;
+			close_server(refnum, NULL);
+			result = -2;
+		}
+		else
+		{
+			SSL_set_app_data(ssl, (char *)"verified");
+			say("SSL server %s connected using %s (%s)", host,
+				SSL_get_version(ssl), SSL_get_cipher(ssl));
+			if (refnum < number_of_servers && server_list[refnum].ssl_fd == ssl)
+				result = 1;
+		}
+	}
+	new_free(&host);
+	SSL_free(ssl);
+	/* Zero means a hook took over: do not register or reconnect its server. */
+	return result;
+}
+#endif
+
 /* 
  * finalize_server_connect()
  * This code either gets called from connect_to_server_by_refnum()
@@ -570,10 +637,7 @@ static int finalize_server_connect(int refnum, int c_server)
 
 				if (!server_list[refnum].ctx)
 				{
-					say("SSL connection failed to %s: Could not allocate SSL_CTX", server_list[refnum].name);
-					SSL_show_errors();
-					close_server(refnum, NULL);
-					return -1;
+					return tls_connect_error(refnum, "Could not allocate SSL_CTX", 1);
 				}
 			}
 
@@ -581,10 +645,7 @@ static int finalize_server_connect(int refnum, int c_server)
 			server_list[refnum].ssl_fd = SSL_new(server_list[refnum].ctx);
 			if (!server_list[refnum].ssl_fd)
 			{
-				say("SSL connection failed to %s: Could not create SSL object", server_list[refnum].name);
-				SSL_show_errors();
-				close_server(refnum, NULL);
-				return -1;
+				return tls_connect_error(refnum, "Could not create SSL object", 1);
 			}
 
 			SSL_set_fd (server_list[refnum].ssl_fd, server_list[refnum].read);
@@ -592,10 +653,7 @@ static int finalize_server_connect(int refnum, int c_server)
 			/* fjutjur (FJU-57): name to verify, and SNI */
 			if (tls_prepare(server_list[refnum].ssl_fd, server_list[refnum].name) < 0)
 			{
-				say("SSL connection failed to %s: Could not set up certificate checks", server_list[refnum].name);
-				SSL_show_errors();
-				close_server(refnum, NULL);
-				return -1;
+				return tls_connect_error(refnum, "Could not set up certificate checks", 1);
 			}
 		}
 
@@ -631,9 +689,7 @@ static int finalize_server_connect(int refnum, int c_server)
 				 * Nothing would call us again, and a later SSL_read()
 				 * would finish the handshake unchecked: give up.
 				 */
-				say("SSL connection failed to %s: handshake timed out or was interrupted", server_list[refnum].name);
-				close_server(refnum, NULL);
-				return -2;
+				return tls_connect_error(refnum, "handshake timed out or was interrupted", 0);
 			}
 
 			if (server_list[refnum].ssl_error == SSL_ERROR_SYSCALL)
@@ -641,33 +697,22 @@ static int finalize_server_connect(int refnum, int c_server)
 			else
 				err_string = ltoa(server_list[refnum].ssl_error);
 
-			say("SSL connection failed to %s: %s", server_list[refnum].name, err_string);
-			SSL_show_errors();
-			close_server(refnum, NULL);
-			return -2;
+			return tls_connect_error(refnum, err_string, 1);
 		}
+
+		/* SSL_read must not block the event loop on a partial TLS record,
+		 * including SOCKS and builds with blocking TCP connects. */
+		if (blocking && fcntl(server_list[refnum].read, F_SETFL, fl | O_NONBLOCK) < 0)
+			return tls_connect_error(refnum, "Could not make TLS I/O nonblocking", 0);
 
 		/*
 		 * fjutjur (FJU-57): check the certificate (or its pin) before
 		 * register_server() sends anything.  close_server() with no
 		 * message sends no QUIT.
 		 */
-		if (!tls_verify_peer(server_list[refnum].ssl_fd, server_list[refnum].name, server_list[refnum].port))
-		{
-			/* fjutjur (FJU-57): no automatic retry, see set_server_reconnect() */
-			server_list[refnum].tls_refused = 1;
-			server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
-			tls_last_attempt_refused = 1;
-			close_server(refnum, NULL);
-			return -2;
-		}
-		/* fjutjur (FJU-57): from here on tls_ready() lets data through */
-		SSL_set_app_data(server_list[refnum].ssl_fd, (char *)"verified");
-
-		say("SSL server %s connected using %s (%s)",
-			server_list[refnum].name,
-			SSL_get_version(server_list[refnum].ssl_fd),
-			SSL_get_cipher(server_list[refnum].ssl_fd));
+		err = finish_tls_connect(refnum);
+		if (err <= 0)
+			return err;
 	}
 #endif
 
@@ -800,6 +845,9 @@ void	do_server (fd_set *rd, fd_set *wr)
 			}
 		}
 #endif
+		/* A connection diagnostic hook may have deleted this entry. */
+		if (i >= number_of_servers)
+			break;
 		if (((des = server_list[i].read) > -1) && FD_ISSET(des, rd))
 		{
 			int	junk = 0;
