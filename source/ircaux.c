@@ -2919,6 +2919,7 @@ const char *init_socketpath(void)
  */
 size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 {
+	size_t required = 0;
 	int	stuff;
 	char	*buffer;
 	int	i;
@@ -2971,10 +2972,9 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 		strip_ansi_never_xlate = 1;	/* XXXXX */
 		output = strip_ansi(incoming);
 		strip_ansi_never_xlate = 0;	/* XXXXX */
-		if (strlcpy(incoming, output, how_much) > how_much)
-			say("Mangle_line truncating results (%d > %d) - "
-				"please email " BUG_EMAIL,
-				(int)strlen(output), (int)how_much);
+		/* Preserve truncation information for protocol callers, even if
+		 * later attribute stripping makes the truncated string shorter. */
+		required = strlcpy(incoming, output, how_much);
 		new_free(&output);
 	}
 
@@ -3054,7 +3054,10 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 	}
 
 	buffer[i] = 0;
-	return strlcpy(incoming, buffer, how_much);
+	{
+		size_t result = strlcpy(incoming, buffer, how_much);
+		return required >= how_much ? required : result;
+	}
 }
 
 void strip_chars(char *buffer, char *strip, char replace)

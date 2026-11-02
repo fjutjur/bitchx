@@ -1937,8 +1937,7 @@ unsigned long total = 0;
 void parse_server(char *orig_line)
 {
 	char	*from,
-		*comm,
-		*end;
+		*comm;
 	int	numeric;
 	char	*line = NULL;
 	int	len = 0;
@@ -1961,11 +1960,12 @@ void parse_server(char *orig_line)
 
 	len = strlen(orig_line);
 
-	end = len + orig_line;
-	if (*--end == '\n')
-		*end-- = 0;
-	if (*end == '\r')
-		*end-- = 0;
+	if (len && orig_line[len - 1] == '\n')
+		orig_line[--len] = 0;
+	if (len && orig_line[len - 1] == '\r')
+		orig_line[--len] = 0;
+	if (!len || len >= BIG_BUFFER_SIZE)
+		return;
 
 	/*
 	 * fjutjur (FJU-57): CR is only a line terminator.  parse_line()
@@ -1997,15 +1997,26 @@ void parse_server(char *orig_line)
 		len = strlen(orig_line) * 3;
 		line = alloca(len + 1);
 		strcpy(line, orig_line);
-		if (mangle_line(line, inbound_line_mangler, len) > len)
-			yell("mangle_line truncated its result. Ack.");
+		if (mangle_line(line, inbound_line_mangler, len + 1) >= len + 1)
+		{
+			yell("Dropped a server line: inbound mangling would truncate it");
+			return;
+		}
 	}
 	else
 		line = orig_line;
 
+	/* ANSI normalization can expand a short network line.  Downstream
+	 * handlers use BIG_BUFFER_SIZE buffers; never parse a truncated line
+	 * or let an expanded one bypass the wire-length limit. */
+	if (strlen(line) >= BIG_BUFFER_SIZE)
+	{
+		yell("Dropped a server line: too long after inbound mangling");
+		return;
+	}
 	ArgList = TrueArgs;
 
-	strncpy(copy, line, BIG_BUFFER_SIZE);
+	strlcpy(copy, line, sizeof copy);
 	BreakArgs(line, &from, ArgList, 0);
 
 	/* XXXX - I don't think 'from' can be null here.  */
