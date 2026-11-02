@@ -1,12 +1,44 @@
 #!/usr/bin/env python3
 """Loopback DCC download regressions. Usage: dcc_downloads.py /path/to/BitchX."""
+import errno
 import os
+from pathlib import Path
+import select
 import socket
 import struct
 import time
 import unittest
 
 from network_regression import Client  # consumes binary path from argv
+
+
+def cpu_seconds(pid):
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
+class PendingDCC:
+    """Own a full loopback accept queue so the next TCP connect must wait."""
+    def __init__(self):
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.fillers = []
+        for _ in range(8):
+            sock = socket.socket()
+            sock.setblocking(False)
+            assert sock.connect_ex(self.listener.getsockname()) in (0, errno.EINPROGRESS, errno.EALREADY)
+            self.fillers.append(sock)
+        probe = socket.socket()
+        probe.setblocking(False)
+        assert probe.connect_ex(self.listener.getsockname()) == errno.EINPROGRESS
+        assert not select.select([], [probe], [], 0.25)[1], "DCC accept queue was not full"
+        self.fillers.append(probe)
+
+    def close(self):
+        for sock in self.fillers:
+            sock.close()
+        self.listener.close()
 
 
 class Downloads(unittest.TestCase):
@@ -56,6 +88,37 @@ class Downloads(unittest.TestCase):
         c.command("/dcc get peer manual.bin")
         self.send_file(listener, payload, len(payload))
         self.assertEqual((c.path / "manual.bin").read_bytes(), payload)
+
+    def test_backlog_stalled_dcc_connect_times_out_and_recovers(self):
+        c = self.client
+        c.command("/set CONNECT_TIMEOUT 2")
+        c.barrier("dcc-timeout-setting")
+        pending = PendingDCC()
+        self.addCleanup(pending.close)
+        self.offer("backlog.bin", pending.listener, 4)
+        c.barrier("backlog-offer")
+        start = time.monotonic()
+        c.command("/dcc get peer backlog.bin")
+        before = cpu_seconds(c.process.pid)
+        time.sleep(0.4)
+        self.assertLess(cpu_seconds(c.process.pid) - before, 0.25, "pending DCC used a busy loop")
+        c.barrier("backlog-timeout-responsive")
+        elapsed = time.monotonic() - start
+        self.assertGreater(elapsed, 1, "DCC connect did not actually stall")
+        self.assertLess(elapsed, 5, "DCC connect exceeded CONNECT_TIMEOUT")
+        self.assertIn(b"Unable to create connection", c.output)
+        listed_from = len(c.output)
+        c.command("/dcc list")
+        c.barrier("backlog-list")
+        self.assertNotIn(b"backlog.bin", c.output[listed_from:], "failed DCC remained listed")
+        self.assertFalse((c.path / "backlog.bin").exists())
+        listener = self.listener()
+        payload = b"recovered"
+        self.offer("after-backlog.bin", listener, len(payload))
+        c.barrier("after-backlog-offer")
+        c.command("/dcc get peer after-backlog.bin")
+        self.send_file(listener, payload, len(payload))
+        self.assertEqual((c.path / "after-backlog.bin").read_bytes(), payload)
 
     def test_unsafe_destinations_refused(self):
         c = self.client
