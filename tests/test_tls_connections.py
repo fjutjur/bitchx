@@ -6,6 +6,7 @@ Generates its own temporary certificates; never uses the caller's IRC profile.
 """
 import argparse
 import atexit
+import hashlib
 import os
 from pathlib import Path
 import socket
@@ -22,13 +23,14 @@ args = parser.parse_args()
 
 
 class Peer:
-    def __init__(self, context=None):
+    def __init__(self, context=None, reject_tls=False):
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(4)
         self.sock.settimeout(6)
         self.port = self.sock.getsockname()[1]
         self.context = context
+        self.reject_tls = reject_tls
         self.data = b""
         self.error = None
         self.done = threading.Event()
@@ -43,6 +45,10 @@ class Peer:
             conn, _ = self.sock.accept()
             self.connected.set()
             conn.settimeout(5)
+            if self.reject_tls:
+                conn.sendall(b"not a TLS server\r\n")
+                self.data = conn.recv(4096)
+                return
             if self.context:
                 conn = self.context.wrap_socket(conn, server_side=True)
             while True:
@@ -207,3 +213,116 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         assert not p.data, p.data
         pins.unlink()
         print("PASS dangling pins symlink refuses even a CA-trusted peer")
+
+        # The authentication matrix includes hostname, expiry and pin precedence.
+        wrong = home / "wrong.pem"
+        expired = home / "expired.pem"
+        subprocess.run(["openssl", "req", "-x509", "-key", str(key), "-days", "1",
+                        "-subj", "/CN=wrong.example", "-addext", "subjectAltName=DNS:wrong.example",
+                        "-out", str(wrong)], check=True, capture_output=True)
+        csr, config = home / "expired.csr", home / "ca.cnf"
+        (home / "index").write_text("")
+        (home / "serial").write_text("01\n")
+        config.write_text(f"""[ca]
+default_ca=test
+[test]
+database={home}/index
+serial={home}/serial
+new_certs_dir={home}
+certificate={cert}
+private_key={key}
+default_md=sha256
+policy=names
+copy_extensions=copy
+[names]
+commonName=supplied
+""")
+        subprocess.run(["openssl", "req", "-new", "-key", str(key), "-subj", "/CN=expired.example",
+                        "-addext", "subjectAltName=IP:127.0.0.1", "-out", str(csr)],
+                       check=True, capture_output=True)
+        subprocess.run(["openssl", "ca", "-batch", "-config", str(config), "-in", str(csr),
+                        "-out", str(expired), "-startdate", "20000101000000Z", "-enddate",
+                        "20000102000000Z"], check=True, capture_output=True)
+        for invalid, trust in ((wrong, wrong), (expired, cert)):
+            bad_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            bad_ctx.load_cert_chain(invalid, key)
+            p = Peer(bad_ctx)
+            c = Client(home, cert=trust)
+            c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
+            c.wait(b"certificate verification failed")
+            c.stop()
+            p.close()
+            assert not p.data, p.data
+        print("PASS CA-trusted certificates with wrong address or expired validity are refused")
+
+        fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+        for matching in (True, False):
+            p = Peer(ctx)
+            pins.write_text(f"127.0.0.1 {p.port} {fingerprint if matching else '0' * 64}\n")
+            c = Client(home, cert=None if matching else cert)
+            c.send(f"/server 127.0.0.1:+{p.port}:pin-secret")
+            if matching:
+                assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+                assert b"PASS pin-secret\r\n" in p.data
+            else:
+                c.wait(b"does not match the pinned fingerprint")
+            c.stop()
+            p.close()
+            if not matching:
+                assert not p.data, p.data
+            pins.unlink()
+        print("PASS self-signed pin acceptance and mismatch refusal even with trusted CA")
+
+        ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        p = Peer(ctx)
+        c = Client(home, cert=cert)
+        c.send(f"/server 127.0.0.1:+{p.port}:tls12-secret")
+        assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+        c.stop()
+        p.close()
+        ctx.maximum_version = ssl.TLSVersion.MAXIMUM_SUPPORTED
+        print("PASS TLS 1.2 compatibility with verified credentials")
+
+        # WINDOW hooks may close/delete/replace a server during TLS diagnostics.
+        cases = [
+            ("*certificate verified*", "disconnect 1", True),
+            ("*certificate verified*", "disconnect 1;server -delete 1", True),
+            ("*connected using*", "disconnect 1;server -delete 1", True),
+            ("*certificate verification failed*", "disconnect 1;server -delete 1", False),
+            ("*certificate verified*", "disconnect 1;server -delete 1;server -add 127.0.0.1:+1", True),
+        ]
+        for pattern, action, trusted in cases:
+            p = Peer(ctx)
+            c = Client(home, cert=cert if trusted else None)
+            c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
+            c.send(f'/^on ^window "{pattern}" {{{action}}}')
+            c.send("/server 1")
+            assert p.done.wait(6), "diagnostic hook did not close the connection"
+            hook_saved = home / "hook-servers"
+            c.send(f"/server -save {hook_saved}")
+            c.send("/echo hook-survived")
+            c.wait(b"hook-survived")
+            if "-delete" in action:
+                assert f":+{p.port}" not in hook_saved.read_text(), bytes(c.output)
+            c.stop()
+            p.close()
+            assert not any(command in p.data for command in (b"PASS ", b"NICK ", b"USER ")), p.data
+        print("PASS TLS diagnostic hooks may close, delete and replace entries safely")
+
+        p = Peer(reject_tls=True)
+        c = Client(home, cert=cert)
+        c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
+        hook_saved = home / "error-hook-servers"
+        c.send('/^on ^window "*SSL connection failed*" {disconnect 1;server -delete 1}')
+        c.send("/server 1")
+        assert p.done.wait(6), "handshake error peer did not close"
+        c.wait(b"wrong version number")
+        c.send(f"/server -save {hook_saved}")
+        c.send("/echo error-hook-survived")
+        c.wait(b"error-hook-survived")
+        assert hook_saved.exists(), bytes(c.output)
+        assert f":+{p.port}" not in hook_saved.read_text(), bytes(c.output)
+        c.stop()
+        p.close()
+        assert not any(command in p.data for command in (b"PASS ", b"NICK ", b"USER ")), p.data
+        print("PASS TLS handshake failure hook may delete its server safely")

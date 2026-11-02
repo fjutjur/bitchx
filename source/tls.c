@@ -1091,9 +1091,18 @@ BUILT_IN_COMMAND(tlscmd)
 int tls_connect_deadline(SSL *ssl, int fd, int seconds)
 {
 	time_t end = time(NULL) + (seconds > 0 ? seconds : 30);
-	int flags = fcntl(fd, F_GETFL), r;
+	int flags, r;
 
-	fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+	/* Never enter a blocking handshake if changing the descriptor failed,
+	 * and never let FD_SET write beyond its fixed-size storage. */
+	if (fd < 0 || fd >= FD_SETSIZE)
+	{
+		errno = EINVAL;
+		return -1;
+	}
+	if ((flags = fcntl(fd, F_GETFL)) < 0 ||
+	    fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)
+		return -1;
 	for (;;)
 	{
 		fd_set fds;
