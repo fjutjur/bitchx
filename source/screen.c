@@ -2409,6 +2409,23 @@ char *BX_strip_ansi(const char *str)
 			RESIZE(output, char, maxpos + 64);
 		}
 
+		/* A valid UTF-8 character can contain 0x9b as a continuation
+		 * byte.  Preserve the whole character; a lone 0x9b still takes
+		 * the C1 escape path below.  utf8_char checks the full sequence
+		 * before we copy it, including the terminating NUL boundary. */
+		if (eightbit && (unsigned char)chr1 >= 0xc2)
+		{
+			int width;
+			int bytes = utf8_char(str - 1, &width);
+			if (bytes > 1)
+			{
+				memcpy(output + pos, str - 1, bytes);
+				pos += bytes;
+				str += bytes - 1;
+				continue;
+			}
+		}
+
 		switch (ansi_state[(unsigned char)chr1])
 		{
 		/*
