@@ -12,6 +12,7 @@
  */
 
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(dcc_c)
 #include "struct.h"
@@ -1484,25 +1485,28 @@ static void dcc_bot_offer(const struct dcc_offer *offer, int server)
 
 static int rename_file(char **new_file)
 {
-	FILE *fp = NULL;
+	struct stat st;
 	char c[10];
-	char *tmp = NULL;
-	char buffer[BIG_BUFFER_SIZE];
-	
-	strlcpy(buffer, *new_file, sizeof buffer);
+	char *tmp, *original = m_strdup(*new_file);
+	int start = getrandom(0, 999), attempt;
 
-	do {
-		if (fp != NULL)
-			fclose(fp);
-		sprintf(c, "%03i.", getrandom(0, 999));
+	/* Never open candidates just to test existence: a FIFO would block. */
+	for (attempt = 0; attempt < 1000; attempt++)
+	{
+		snprintf(c, sizeof c, "%03i.", (start + attempt) % 1000);
 		tmp = dcc_fullname(c);
-		malloc_strcat(&tmp, buffer);
-		fp = fopen(tmp, "r");
+		malloc_strcat(&tmp, original);
+		if (lstat(tmp, &st) < 0 && errno == ENOENT)
+		{
+			new_free(&tmp);
+			malloc_sprintf(new_file, "%s%s", c, original);
+			new_free(&original);
+			return 0;
+		}
 		new_free(&tmp);
-	} while (fp != NULL);
-
-	malloc_sprintf(new_file, "%s%s", c, buffer);
-	return 0;
+	}
+	new_free(&original);
+	return -1;
 }
 
 /* Logic to determine whether or not to autoget a file offer */
@@ -1546,7 +1550,7 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 	fullname = dcc_fullname(n->filename);
 	autoget = do_autoget(offer->nick, n->filesize);
 
-	if (!dcc_overwrite_var && stat(fullname, &resume_sb) == 0)
+	if (!dcc_overwrite_var && lstat(fullname, &resume_sb) == 0)
 	{
 		/* File already exists */
 		if (autoget)
@@ -1554,12 +1558,18 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 			/* autoget of an existing file: either rename it, resume it, or punt */
 			if (get_int_var(DCC_AUTORENAME_VAR))
 			{
-				rename_file(&n->filename);
+				if (rename_file(&n->filename) < 0)
+				{
+					autoget = 0;
+					say("DCC auto-rename: no free filename; accept or rename manually");
+				}
 				new_free(&fullname);
 				fullname = dcc_fullname(n->filename);
 			}
 #ifdef MIRC_BROKEN_DCC_RESUME
-			else if (resume_sb.st_size < n->filesize && get_int_var(DCC_AUTORESUME_VAR))
+			else if (S_ISREG(resume_sb.st_mode) && resume_sb.st_uid == getuid() &&
+			 resume_sb.st_nlink == 1 && resume_sb.st_size < n->filesize &&
+			 get_int_var(DCC_AUTORESUME_VAR))
 			{
 				put_it("%s", convert_output_format("$G %RDCC%n Warning: File $0 exists: trying to autoresume", "%s", fullname));
 				autoresume = 1;
@@ -1593,7 +1603,7 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 		send_ctcp(CTCP_PRIVMSG, offer->nick, CTCP_DCC, "RESUME %s %d %ld", 
 			n->filename, n->remport, resume_sb.st_size);
 	}
-	if (autoget && fullname)
+	if (autoget && !autoresume && fullname)
 	{
 		DCC_int *new = NULL;
 		if (!dcc_quiet)
@@ -1602,7 +1612,7 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 				convert_output_format("$G %RDCC%n Auto-accepting $0 of file %C$2-%n from %K[%C$1%K]",
 					"%s %s %s", dcc_type_name(Ctype, tdcc), offer->nick, n->filename));
 		}
-		if ((n->file = open(fullname, O_WRONLY | O_CREAT | O_BINARY, 0644)) > 0)
+		if ((n->file = bx_open_download(fullname, O_CREAT | (dcc_overwrite_var ? O_TRUNC : O_EXCL))) >= 0)
 		{
 			if ((new = dcc_create(offer->nick, n->filename, NULL, n->filesize, 0, Ctype, DCC_OFFER|tdcc, start_dcc_get)))
 				new->blocksize = dcc_clamp_blocksize(get_int_var(DCC_BLOCK_SIZE_VAR));
@@ -1610,6 +1620,7 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 		else
 			put_it("%s", convert_output_format("$G %RDCC%n Unable to open $0-", "%s", fullname));
 	}
+	new_free(&fullname);
 }
 
 static void dcc_resend_offer(const struct dcc_offer *offer, int server)
@@ -1649,7 +1660,7 @@ static void dcc_resend_offer(const struct dcc_offer *offer, int server)
 				convert_output_format("$G %RDCC%n Auto-accepting $0 of file %C$2-%n from %K[%C$1%K]",
 					"%s %s %s", dcc_type_name(Ctype, tdcc), offer->nick, n->filename));
 		}
-		if ((n->file = open(fullname, O_WRONLY | O_CREAT | O_BINARY | O_APPEND, 0644)) > 0)
+		if ((n->file = bx_open_download(fullname, O_CREAT | O_APPEND)) >= 0)
 		{
 			if ((new = dcc_create(offer->nick, n->filename, NULL, n->filesize, 0, Ctype, DCC_OFFER|tdcc, start_dcc_get)))
 				new->blocksize = dcc_clamp_blocksize(get_int_var(DCC_BLOCK_SIZE_VAR));
@@ -1658,6 +1669,7 @@ static void dcc_resend_offer(const struct dcc_offer *offer, int server)
 			put_it("%s", convert_output_format("$G %RDCC%n Unable to open $0-", "%s", fullname));
 	}
 
+	new_free(&fullname);
 }
 
 static int check_dcc_init(const struct dcc_offer *offer)
@@ -2495,7 +2507,7 @@ char *nick;
 			convert_unix(fullname);
 #endif
 			s = find_dcc(nick, new->filename, NULL, DCC_FILEREAD, 1, -1, -1);	/* fjutjur (FJU-57): this offer, not any */
-			if ((new->file = open(fullname, O_WRONLY | O_TRUNC | O_CREAT | O_BINARY, 0644)) == -1 && s)
+			if ((new->file = bx_open_download(fullname, O_TRUNC | O_CREAT)) == -1 && s)
 			{
 				erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to open $0: $1-", "%s %s", fullname, errno?strerror(errno):"Unknown"));
 				close_socketread(s->is_read);
@@ -2576,7 +2588,7 @@ char *nick;
 			tmp = m_strdup(new->filename);
 		if (!(fullname = expand_twiddle(tmp)))
 			malloc_strcpy(&fullname, tmp);
-		if ((new->file = open(fullname, O_WRONLY | O_CREAT | O_BINARY, 0644)) != -1)
+		if ((new->file = bx_open_download(fullname, O_CREAT)) != -1)
 		{
 			if ((new = dcc_create(nick, new->filename, passwd, 0, port? atol(port) : 0, DCC_REFILEREAD, (tdcc?DCC_TDCC:0) | DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get)))
 				new->blocksize = dcc_clamp_blocksize(blocksize);
@@ -3709,8 +3721,8 @@ void dcc_getfile_resume_start(char *nick, char *description, char *port, char *o
 	char *tmp = NULL;
 	char *fullname = NULL;
 	struct stat sb;
+	int fd;
 
-	/* resume command has been sent and accepted. */
 	if (description && !strcmp(description, "file.ext"))
 		description = NULL;
 	if ((s = find_dcc(nick, description, NULL, DCC_FILEREAD, 1, 1, -1)))
@@ -3718,17 +3730,20 @@ void dcc_getfile_resume_start(char *nick, char *description, char *port, char *o
 		put_it("%s", convert_output_format("$G %RDCC%n warning in dcc_getfile_resume_start", NULL));
 		return;
 	}
-	
 	pending = find_dcc_pending(nick, description, NULL, DCC_FILEREAD, 0, -1);
 	if (!pending || !(pending->sock.flags & DCC_RESUME_REQ))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n Ignoring unsolicited ACCEPT from $0", "%s", nick));
 		return;
 	}
-
-	if (!(n = dcc_create(nick, description, NULL, 0, port?atol(port):0, DCC_FILEREAD, DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get)))
+	n = (DCC_int *)pending->sock.info;
+	if (!port || !dcc_is_number(port, 65535) || strtoul(port, NULL, 10) != n->remport ||
+	    !offset || !dcc_is_number(offset, n->filesize) ||
+	    strtoul(offset, NULL, 10) != n->transfer_orders.byteoffset)
+	{
+		put_it("%s", convert_output_format("$G %RDCC%n Ignoring ACCEPT with wrong port or offset from $0", "%s", nick));
 		return;
-
+	}
 	if (get_string_var(DCC_DLDIR_VAR))
 		malloc_sprintf(&tmp, "%s/%s", get_string_var(DCC_DLDIR_VAR), n->filename);
 	else
@@ -3736,23 +3751,21 @@ void dcc_getfile_resume_start(char *nick, char *description, char *port, char *o
 	if (!(fullname = expand_twiddle(tmp)))
 		malloc_strcpy(&fullname, tmp);
 
-	if (
-		(n->file = open(fullname, O_WRONLY | O_APPEND | O_BINARY, 0644)) == -1 ||
-		(fstat(n->file, &sb) != 0) || 
-                (sb.st_size >= n->filesize)
-		)
+	/* Open and validate before connecting: an active socket can receive data
+	 * as soon as dcc_create() returns. */
+	fd = bx_open_download(fullname, O_APPEND);
+	if (fd < 0 || fstat(fd, &sb) != 0 ||
+	    sb.st_size != (off_t)n->transfer_orders.byteoffset || sb.st_size >= n->filesize)
 	{
-		int snum;
-		if ((s = find_dcc(nick, description, NULL, DCC_FILEREAD, 0, 1, -1))) 
-			n = (DCC_int *)s->info;
-		if (s)
-		{
-			snum = s->is_read;
-			erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Unable to open $0: $1-", "%s %s", n->filename, errno?strerror(errno):"incoming file smaller than existing"));
-			close_socketread(snum);
-		}
-	} else
+		if (fd >= 0)
+			close(fd);
+		put_it("%s", convert_output_format("$G %RDCC%n Unable to resume $0: file changed or unsafe", "%s", n->filename));
+		goto done;
+	}
+	n->file = fd;
+	if (dcc_create(nick, description, NULL, 0, n->remport, DCC_FILEREAD, DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get))
 		put_it("%s", convert_output_format("$G %RDCC%n RESUME of $0 at $1", "%s %l", n->filename, sb.st_size));
+done:
 	new_free(&fullname);
 	new_free(&tmp);
 }
@@ -4155,7 +4168,7 @@ char *filename = NULL;
 		char *t, *expand;
 		expand = m_sprintf("%s/%s", get_string_var(DCC_DLDIR_VAR), filename);
 		t = expand_twiddle(expand);
-		new->file = open(t?t:expand?expand:filename, O_WRONLY|O_CREAT|O_TRUNC | O_BINARY, 0644);
+		new->file = bx_open_download(t?t:expand?expand:filename, O_CREAT | O_TRUNC);
 		new_free(&t); new_free(&expand);
 	}
 	new->struct_type = DCC_STRUCT_TYPE;
