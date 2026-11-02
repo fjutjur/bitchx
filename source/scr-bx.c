@@ -30,6 +30,7 @@
 #include "modval.h"
 
 #include <sys/ioctl.h>
+#include <sys/file.h>
 
 #ifdef HAVE_SYS_UN_H
 #include <sys/un.h>
@@ -58,9 +59,6 @@ char empty_string[] = "";
 int foreground = 0;
 int use_input = 1;
 int use_flow_control = 0;
-static int displays = 0;
-
-#define SOCKMODE (S_IWRITE | S_IREAD | (displays ? S_IEXEC : 0))
 
 #ifdef CLOAKED
 extern char **Argv;             /* pointer to argument vector */
@@ -343,7 +341,7 @@ void set_socket_options (int s)
 }
 
 
-char *get_cookie(char *name)
+char *get_cookie(char *name, int *cookie_fd)
 {
 	static char cookie[30];
 	struct stat st;
@@ -351,8 +349,9 @@ char *get_cookie(char *name)
 	size_t used = 0;
 
 	memset(cookie, 0, sizeof cookie);
+	*cookie_fd = -1;
 #ifdef O_NOFOLLOW
-	fd = open(name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+	fd = open(name, O_RDWR | O_NOFOLLOW | O_NONBLOCK);
 #else
 	/* Refuse platforms that cannot protect the final component. */
 	errno = ENOSYS;
@@ -360,8 +359,9 @@ char *get_cookie(char *name)
 #endif
 	if (fd < 0)
 		return cookie;
-	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) ||
-		st.st_uid != getuid() || st.st_nlink != 1 || (st.st_mode & 0077))
+	if (flock(fd, LOCK_EX | LOCK_NB) < 0 ||
+		fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) ||
+		st.st_uid != getuid() || st.st_nlink != 1 || (st.st_mode & 0777) != 0600)
 		goto bad;
 	while (used < sizeof cookie)
 	{
@@ -380,7 +380,11 @@ char *get_cookie(char *name)
 	cookie[28] = 0;
 	if (strspn(cookie, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") != 28)
 		goto bad;
-	close(fd);
+	/* Hold the lock until the response arrives. The mode excludes another
+	 * helper at discovery, including an old helper that does not lock. */
+	if (fchmod(fd, 0700) < 0)
+		goto bad;
+	*cookie_fd = fd;
 	return cookie;
 bad:
 	close(fd);
@@ -391,6 +395,7 @@ bad:
 void reattach_tty(char *tty, char *password)
 {
 	int s = -1;
+	int cookie_fd = -1;
 	char *name;
 	struct sockaddr_in addr;
 	int len = 0;
@@ -418,9 +423,9 @@ void reattach_tty(char *tty, char *password)
 		_exit(1);
 	}
 
-	strcpy(parm.cookie, get_cookie(name)); /* get_cookie returns at most 28 bytes */
+	strcpy(parm.cookie, get_cookie(name, &cookie_fd)); /* at most 28 bytes */
 	if (!*parm.cookie)
-		_exit(1);
+		goto attach_failed;
 	p = strrchr(name, '/');
 	if (p)
 	{
@@ -434,14 +439,10 @@ void reattach_tty(char *tty, char *password)
 	if (!port)
 	{
 		fprintf(stderr, "Invalid reconnect port\n");
-		_exit(1);
+		goto attach_failed;
 	}
-	displays = 1;
 	if ((s = socket(AF_INET, SOCK_STREAM, 0)) < 0)
-	{
-		displays = 0;
-		_exit(1);
-	}
+		goto attach_failed;
 
 	set_socket_options(s);
 	memset(&addr, 0, sizeof(struct sockaddr_in));
@@ -453,7 +454,7 @@ void reattach_tty(char *tty, char *password)
 	if (connect(s, (struct sockaddr *)&addr, sizeof(addr)) < 0)
 	{
 		fprintf(stderr, "connection refused for %s\r\n", name);
-		_exit(1);
+		goto attach_failed;
 	}
 
 	parm.pid = getpid();
@@ -467,7 +468,7 @@ void reattach_tty(char *tty, char *password)
 			(password && strlen(password) >= sizeof parm.password))
 		{
 			fprintf(stderr, "Invalid terminal or password length\n");
-			_exit(1);
+			goto attach_failed;
 		}
 		strcpy(parm.tty, tty_name);
 		if (term_name) strcpy(parm.termid, term_name);
@@ -494,10 +495,11 @@ void reattach_tty(char *tty, char *password)
 		!bx_attach_valid(&parm))
 	{
 		fprintf(stderr, "[1;37merror[0;37m reconnecting to %s\r\n", find_tty_name(name));
-		displays = 0;
-		exit(1);
+		goto attach_failed;
 	}
 	unlink(name);
+	close(cookie_fd);
+	cookie_fd = -1;
 
 	term_init(parm.termid);
 	set_term_eight_bit(1);
@@ -567,6 +569,18 @@ void reattach_tty(char *tty, char *password)
 	_exit(1);			 
 
 	return; /* error return */
+
+attach_failed:
+	if (s >= 0) close(s);
+	if (cookie_fd >= 0)
+	{
+		/* A refused or timed-out handshake must remain attachable. */
+		if (fchmod(cookie_fd, 0600) < 0)
+			fprintf(stderr, "Cannot restore reconnect cookie: %s\n", strerror(errno));
+		close(cookie_fd);
+	}
+	free(name);
+	_exit(1);
 }
 
 const char *init_socketpath(void)
