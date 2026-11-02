@@ -23,6 +23,7 @@ CVS_REVISION(ircaux_c)
 #include <sys/stat.h>
 
 #include "ircaux.h"
+#include "utf8.h"
 #include "output.h"
 #include "ircterm.h"
 #define MAIN_SOURCE
@@ -3291,4 +3292,26 @@ char *base64_encode(const void *data, size_t size)
 	*p = 0;
 
 	return s;
+}
+
+/* Only for known built-in CP437 strings, never user or network text. */
+void native_format(char **text)
+{
+	char probe[3], *converted, *out;
+	const unsigned char *p;
+	int n;
+
+	if (!*text || !utf8_pc(128, probe))
+		return;
+	converted = out = new_malloc(strlen(*text) * 3 + 1);
+	for (p = (const unsigned char *)*text; *p; p++)
+	{
+		if ((n = utf8_pc(*p, out)))
+			out += n;
+		else
+			*out++ = *p;
+	}
+	*out = 0;
+	new_free(text);
+	*text = converted;
 }

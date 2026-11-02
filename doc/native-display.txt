@@ -1,0 +1,19 @@
+Native artwork on UTF-8 terminals
+
+With a UTF-8 LC_CTYPE (for example C.UTF-8), BitchX converts its built-in
+FSET defaults, stock numeric prefix, input/status defaults and ANSI logos
+from CP437 before formatting them. The original drawing and colours are
+retained. Other locales retain their original bytes.
+
+User formats, scripts, IRC text and network data are not guessed or
+transcoded. Use UTF-8 versions of themes on UTF-8 terminals. In particular,
+some CP437 byte pairs also form valid UTF-8, so automatic detection cannot
+reliably distinguish them. Other historical command-specific tables are
+outside this patch.
+
+The offline terminal regression is:
+
+    python3 tests/native_display.py ./source/BitchX
+
+It checks native formats/art, existing UTF-8 text, colour toggles and the
+legacy locale without connecting to IRC.
