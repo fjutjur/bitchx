@@ -57,6 +57,7 @@
 #include "tls.h"
 
 #define PIN_LINE_MAX 512
+#define PINS_FILE_MAX (256 * 1024)
 
 static int hexval(int c)
 {
@@ -108,9 +109,10 @@ void tls_format_fingerprint(const unsigned char fp[32], char out[96])
 /*
  * Read one line of at most size-1 characters into buf, without the newline.
  * Returns -1 at end of file, 1 if the line was too long or contained a NUL
- * byte (buf then holds only part of it), 0 otherwise.
+ * byte (buf then holds only part of it), 2 if the total file budget was
+ * exhausted, 0 otherwise.
  */
-static int read_pin_line(FILE *f, char *buf, size_t size)
+static int read_pin_line(FILE *f, char *buf, size_t size, size_t *remaining)
 {
 	size_t n = 0;
 	int c, bad = 0;
@@ -119,10 +121,19 @@ static int read_pin_line(FILE *f, char *buf, size_t size)
 		return -1;
 	for (; c != EOF && c != '\n'; c = getc(f))
 	{
+		if (!*remaining)
+			return 2;
+		--*remaining;
 		if (c == '\0' || n + 1 >= size)
 			bad = 1;
 		else
 			buf[n++] = c;
+	}
+	if (c == '\n')
+	{
+		if (!*remaining)
+			return 2;
+		--*remaining;
 	}
 	buf[n] = '\0';
 	return bad;
@@ -143,18 +154,25 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 	char line[PIN_LINE_MAX];
 	FILE *f;
 	struct stat st;
+	size_t remaining = PINS_FILE_MAX;
 	int found = 0, result = 0, bad, fd;
 
 	/* fjutjur (FJU-57): O_NONBLOCK: a FIFO here must not hang the client */
 	if ((fd = open(path, O_RDONLY | O_NONBLOCK)) < 0)
-		return (errno == ENOENT) ? 0 : -2;
-	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || !(f = fdopen(fd, "r")))
+	{
+		/* A dangling symlink is an unreadable pins file, not no pins. */
+		if (errno == ENOENT && lstat(path, &st) < 0 && errno == ENOENT)
+			return 0;
+		return -2;
+	}
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) ||
+	    st.st_size > PINS_FILE_MAX || !(f = fdopen(fd, "r")))
 	{
 		close(fd);
 		return -2;
 	}
 
-	while ((bad = read_pin_line(f, line, sizeof line)) >= 0)
+	while ((bad = read_pin_line(f, line, sizeof line, &remaining)) >= 0)
 	{
 		char *h, *p, *fps, *extra, *end, *save = NULL;
 		unsigned char want[32];
@@ -163,6 +181,8 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 		if (bad)
 		{
 			result = -2;
+			if (bad == 2)
+				break;	/* also bounded if another process appends */
 			continue;
 		}
 		if ((h = strchr(line, '#')))
@@ -219,8 +239,6 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
  * file with rename().  An fcntl() lock on the pins file keeps two clients
  * editing at the same time from losing each other's change.
  */
-
-#define PINS_FILE_MAX	(256 * 1024)
 
 /* A host name as an entry may hold it: 1-255 printable ASCII, no '#'. */
 int tls_pin_host_ok(const char *h)
