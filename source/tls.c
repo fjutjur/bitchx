@@ -18,8 +18,8 @@
  *    connected to.
  *
  * Anything else closes the connection.  There is no switch to turn the
- * check off.  Protocol versions and ciphers are left to the system's
- * OpenSSL configuration.
+ * check off.  TLS 1.2 is the minimum; stricter protocol requirements and
+ * ciphers are left to the system's OpenSSL configuration.
  *
  * Pins file: plain text, one entry per line, '#' starts a comment:
  *     host port fingerprint
@@ -1108,6 +1108,14 @@ SSL_CTX *tls_client_ctx(void)
 
 	if (!(ctx = SSL_CTX_new(TLS_client_method())))
 		return NULL;
+	/* RFC 8996: never negotiate TLS 1.0/1.1, even with old system defaults.
+	 * Preserve an administrator's stricter minimum (for example TLS 1.3). */
+	if (SSL_CTX_get_min_proto_version(ctx) < TLS1_2_VERSION &&
+	    SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1)
+	{
+		SSL_CTX_free(ctx);
+		return NULL;
+	}
 	if (SSL_CTX_set_default_verify_paths(ctx) != 1)
 	{
 		SSL_CTX_free(ctx);
