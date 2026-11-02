@@ -159,10 +159,11 @@ typedef	struct
 	struct timeval connect_time;
 #if defined(HAVE_LIBSSL) && !defined(IN_MODULE)   
 	SSL_CTX* ctx;
-	int enable_ssl;
 	int ssl_error;
 	SSL* ssl_fd;
 #endif
+	/* Keep the transport requirement even in a build without TLS. */
+	int enable_ssl;
 	char *sasl_nick;
 	char *sasl_pass;
 
@@ -336,10 +337,8 @@ ChannelList	*BX_get_server_channels		(int);
 	int	get_server_reconnect		(int);
 	int	get_server_reconnecting		(int);
 	int get_server_change_pending   (int);
-#ifdef HAVE_LIBSSL
 	void set_server_ssl(int, int);
 	int get_server_ssl(int);
-#endif
     int is_server_valid(char *name, int server);
 
 	Sping	*get_server_sping		(int, char *);

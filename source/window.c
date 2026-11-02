@@ -3857,13 +3857,10 @@ static Window *window_remove (Window *window, char **args, char *usage)
 BUILT_IN_WINDOW(window_server)
 {
 	char *arg;
-#ifdef HAVE_LIBSSL
   	int withSSL = 0;
-#endif
 
 	if ((arg = next_arg(*args, args)))
 	{
-#ifdef HAVE_LIBSSL
 		if (!my_strnicmp(arg, "-SSL", strlen(arg)))
 		{
 			withSSL = 1;
@@ -3874,21 +3871,16 @@ BUILT_IN_WINDOW(window_server)
 		{
 			/* fjutjur (FJU-57): -SSL takes the exact name, see server.c */
 			server_match_exact = withSSL;
-#endif
 			int i = find_server_refnum(arg, NULL), conn;
-#ifdef HAVE_LIBSSL
 			server_match_exact = 0;
-#endif
+			if (i < 0)
+				return window;
 
-#ifdef HAVE_LIBSSL
 			if(i != -1)
 			{
 				if(withSSL)
 					set_server_ssl(i, 1);
-				else
-					set_server_ssl(i, 0);
 			}
-#endif
 			close_unattached_servers();
 			set_server_old_server(i, -2);
 			set_server_try_once(i, 1);
@@ -3906,9 +3898,7 @@ BUILT_IN_WINDOW(window_server)
 #endif
 			}
 			window_check_servers(from_server);
-#ifdef HAVE_LIBSSL
 		}
-#endif
 	}
 	else
 		say("SERVER: You must specify a server");
