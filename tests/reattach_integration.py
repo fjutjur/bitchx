@@ -18,6 +18,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "source/BitchX"
 HELPER = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else ROOT / "source/scr-bx"
+LEGACY_CLIENT = "--legacy-client" in sys.argv[3:]
+CHECK_RETRY = "--check-retry" in sys.argv[3:]
 
 class Frame(ctypes.Structure):
     _fields_ = [("pgrp", ctypes.c_int), ("pid", ctypes.c_int),
@@ -60,11 +62,17 @@ for attach_password in (None, "test-only-password"):
         env = os.environ.copy()
         env.update(HOME=home, TERM="xterm")
         env.pop("IRCSERVER", None)
+        if LEGACY_CLIENT:
+            # Older clients make screens directly and expect .BitchX to exist.
+            (Path(home) / ".BitchX").mkdir(mode=0o700)
         detached_pid = None
         child = helper = None
         master = hmaster = None
         try:
-            child, master = start([str(CLIENT), "-N", "-A", "-q", "-n", "bxreattach"], env)
+            client_args = [str(CLIENT), "-N", "-A", "-q", "-n", "bxreattach"]
+            if LEGACY_CLIENT:
+                client_args.append("-P")
+            child, master = start(client_args, env)
             drain(master, 1)
             os.write(master, ("/detach" + (" " + attach_password if attach_password else "") + "\n").encode())
             cookie_file = await_file(Path(home) / ".BitchX/screens")
@@ -94,12 +102,25 @@ for attach_password in (None, "test-only-password"):
             p = frame(); p.cols = 2147483647; bad.append(bytes(p))
             p = frame(); p.password = b"wrong-password"; bad.append(bytes(p))
             bad.append(bytes(frame())[:12])
-            for payload in bad:
+            for payload in ([] if LEGACY_CLIENT else bad):
                 with socket.create_connection(("127.0.0.1", port), timeout=6) as conn:
                     conn.sendall(payload)
                     conn.shutdown(socket.SHUT_WR)
                     assert conn.recv(1) == b"", "invalid request was accepted"
                 os.kill(detached_pid, 0)
+            if CHECK_RETRY:
+                rejected, rmaster = start([str(HELPER), "-p"], env)
+                try:
+                    assert b"Enter password" in drain(rmaster, .5)
+                    os.write(rmaster, b"wrong-password\n")
+                    rejected.wait(timeout=8)
+                    assert rejected.returncode != 0
+                    assert cookie_file.exists() and cookie_file.stat().st_mode & 0o777 == 0o600, \
+                        "failed attachment did not restore detached mode"
+                finally:
+                    if rejected.poll() is None:
+                        rejected.terminate(); rejected.wait(timeout=3)
+                    os.close(rmaster)
             helper, hmaster = start([str(HELPER)] + (["-p"] if attach_password else []), env)
             if attach_password:
                 prompt = drain(hmaster, .5)
@@ -115,7 +136,8 @@ for attach_password in (None, "test-only-password"):
             drain(hmaster, 1)
             helper.wait(timeout=5)
             detached_pid = None
-            print("real client rejected 9 malformed frames and reattached successfully; password:", bool(attach_password))
+            print("client and helper reattached successfully; malformed frames checked:",
+                  not LEGACY_CLIENT, "password:", bool(attach_password))
         finally:
             if detached_pid:
                 try: os.kill(detached_pid, signal.SIGTERM)
