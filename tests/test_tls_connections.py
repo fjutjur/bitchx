@@ -153,6 +153,27 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
 
+    # A bare name selects the first saved entry, including its port. These
+    # well-known ports need no listener; the diagnostic names the selected port.
+    selection = home / "selection.servers"
+    selection.write_text("127.0.0.1:6667\n127.0.0.1:7000\n")
+    c = Client(home, servers=None, serverfile=selection)
+    c.send("/server 127.0.0.1")
+    c.wait(b"Connecting to port 6667 of server 127.0.0.1")
+    c.stop()
+    print("PASS bare name selects first saved port when host appears twice")
+
+    # Prefix matching should select the same saved entry as it did before the
+    # TLS persistence change. A live peer proves the selected socket is used.
+    p = Peer()
+    selection.write_text(f"127.0.0.1:{p.port}\n")
+    c = Client(home, servers=None, serverfile=selection)
+    c.send("/server 127.0.0")
+    assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+    c.stop()
+    p.close()
+    print("PASS bare prefix resolves the saved server")
+
     if not args.without_ssl:
         preload = home / "force-tls-ctx-failure.so"
         subprocess.run([os.environ.get("CC", "cc"), "-shared", "-fPIC",
@@ -202,6 +223,23 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         p.close()
         assert not p.data, p.data
         print("PASS context failure hook may delete and replace its server safely")
+
+        # Both orderings are significant: a bare name must keep the first
+        # entry's transport as well as its port, without a silent downgrade.
+        for first_tls in (False, True):
+            p = Peer(ctx if first_tls else None)
+            with socket.socket() as unused:
+                unused.bind(("127.0.0.1", 0))
+                other_port = unused.getsockname()[1]
+            first = f"127.0.0.1:{'+' if first_tls else ''}{p.port}"
+            second = f"127.0.0.1:{'' if first_tls else '+'}{other_port}"
+            selection.write_text(first + "\n" + second + "\n")
+            c = Client(home, servers=None, serverfile=selection, cert=cert)
+            c.send("/server 127.0.0.1")
+            assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+            c.stop()
+            p.close()
+        print("PASS bare name keeps first saved plaintext/TLS entry in both orders")
 
     # Both save formats must preserve +port and private file permissions.
     p = Peer(ctx)
