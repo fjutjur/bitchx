@@ -902,11 +902,13 @@ static	void p_cap(char *from, char **ArgList)
 		while ((p = next_arg(caps, &caps)) != NULL)
 		{
 			/* Only AUTHENTICATE before registration */
-			if (!strcmp(p, "sasl") && !is_server_connected(from_server) &&
-			    is_server_tls_verified(from_server) &&
-			    get_server_sasl_nick(from_server) && get_server_sasl_pass(from_server))
+			if (!strcmp(p, "sasl") && !is_server_connected(from_server))
 			{
-				my_send_to_server(from_server, "AUTHENTICATE PLAIN");
+				if (is_server_tls_verified(from_server) &&
+				    get_server_sasl_nick(from_server) && get_server_sasl_pass(from_server))
+					my_send_to_server(from_server, "AUTHENTICATE PLAIN");
+				else
+					my_send_to_server(from_server, "CAP END");
 				break;
 			}
 		}
