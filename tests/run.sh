@@ -31,8 +31,8 @@ run python3 tests/network_regression.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
-if printf '#include "defs.h"\n' | ${CC:-cc} -Iinclude -dM -E -x c - |
-        grep -q '^#define NON_BLOCKING_CONNECTS'; then
+macros=$("${CC:-cc}" -Iinclude -dM -E -include defs.h -x c /dev/null)
+if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
     run sh tests/nonblocking.sh
     if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then
         run python3 tests/nonblocking_runtime.py "$client"
