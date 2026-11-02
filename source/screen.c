@@ -2430,7 +2430,7 @@ char *BX_strip_ansi(const char *str)
 			 * This is a very paranoid check to make sure that
 			 * the 8-bit escape code doesn't elude us.
 			 */
-			if (chr == '\x9b')
+			if (chr == '\x9b' || chr == '\x1b')
 			{
 				output[pos++] = REV_TOG;
 				output[pos++] = '[';
@@ -2556,7 +2556,9 @@ char *BX_strip_ansi(const char *str)
 			case ('*') : case ('+') : case ('$') :
 			case ('@') :
 			{
-				next_char();	/* Skip the argument */
+				/* An incomplete designation ends at the NUL. */
+				if (this_char())
+					next_char();	/* Skip the argument */
 				break;
 			}
 
@@ -2691,6 +2693,12 @@ char *BX_strip_ansi(const char *str)
 				 * If we find a new ansi char, start all
 				 * over from the top and strip it out too
 				 */
+				/* The tenth argument may have consumed a trailing ';'. */
+				if (!this_char())
+				{
+					output[pos] = output[pos + 1] = 0;
+					return output;
+				}
 				if (this_char() == '\033')
 					continue;
 
@@ -2964,15 +2972,19 @@ char *BX_strip_ansi(const char *str)
 		case 5:
 		{
 			put_back();
-			if (str[0] && str[1] && str[2] && str[3])
+			/* A ROM glyph is exactly three decimal digits.  Do not
+			 * hide escapes or a short tail inside its payload. */
+			if (isdigit((unsigned char)str[1]) &&
+			    isdigit((unsigned char)str[2]) &&
+			    isdigit((unsigned char)str[3]))
 			{
 				output[pos++] = next_char();
 				output[pos++] = next_char();
 				output[pos++] = next_char();
 				output[pos++] = next_char();
 			}
-			else 
-				output[pos++] = next_char();
+			else
+				next_char(); /* Drop only the malformed ROM marker. */
 			break;
 		}
 
