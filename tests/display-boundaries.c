@@ -58,6 +58,11 @@ int main(void)
     check("\233]52;c;secret\007", "\026[\026]52;c;secret\007");
     eightbit = 1;
     check("plain text", "plain text");
+    check("\305\233 \304\233", "\305\233 \304\233"); /* ś ě: 0x9b as UTF-8 continuation */
+    check("\233", "\026[\026"); /* standalone C1 CSI remains visible */
+    check("\305\233\233", "\305\233\026[\026");
+    check("\300\233", "\300\026[\026"); /* malformed overlong lead */
+    check("\305", "\305"); /* truncated sequence at the NUL */
     check("\022123", "\022123");
     check("\022", "");
     check("\0221", "1");
@@ -87,6 +92,6 @@ int main(void)
             free(input);
         }
     }
-    puts("display boundaries and 30000 malformed strings: PASS");
+    puts("display boundaries, UTF-8 C1 handling, and 30000 malformed strings: PASS");
     return 0;
 }
