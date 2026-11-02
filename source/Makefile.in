@@ -174,7 +174,7 @@ OBJECTS = alias.o alist.o @ALLOCA@ array.o art.o banlist.o bot_link.o cdcc.o \
 	functions.o funny.o glob.o hash.o hebrew.o help.o history.o hook.o \
 	if.o ignore.o input.o irc.o ircaux.o ircsig.o keys.o lastlog.o list.o \
 	log.o mail.o misc.o modules.o names.o network.o newio.o notice.o \
-	notify.o numbers.o output.o parse.o queue.o readlog.o reg.o screen.o \
+	notify.o numbers.o output.o parse.o private_file.o queue.o readlog.o reg.o screen.o \
 	server.o stack.o status.o struct.o tcl_public.o term.o timer.o tls.o \
 	translat.o user.o userlist.o utf8.o vars.o who.o whowas.o window.o \
 	words.o \

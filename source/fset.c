@@ -1,4 +1,5 @@
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(fset_c)
 #include "struct.h"
@@ -816,7 +817,7 @@ int save_formats(void)
 	snprintf(thefile, sizeof thefile, "%s/%s.formats", get_string_var(CTOOLZ_DIR_VAR), version);
 #endif
 	p = expand_twiddle(thefile);
-	outfile = fopen(p, "w");
+	outfile = bx_fopen_private(p, 0);
 	new_free(&p);
 	if (!outfile)
 	{
@@ -837,7 +838,16 @@ int save_formats(void)
 		count++;
 	}
 	
-	fclose(outfile);
+	{
+		int failed = ferror(outfile);
+		if (fclose(outfile) != 0)
+			failed = 1;
+		if (failed)
+		{
+			bitchsay("Error writing formats to %s", thefile);
+			return 1;
+		}
+	}
 	bitchsay("Saved %d formats to %s", count, thefile);
 	return 0;
 }

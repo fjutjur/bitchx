@@ -2,6 +2,7 @@
  *  Copyright Colten Edwards (c) 1996
  */
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(misc_c)
 
@@ -1198,7 +1199,7 @@ void putlog(int type, const char *chname, const char *format, ...)
 
 	if (chname && *chname =='*')
 	{
-		if ((f = fopen(logfilen, "a+")) != NULL)
+		if ((f = bx_fopen_private(logfilen, 1)) != NULL)
 		{
 			va_start(va, format);
 			fprintf(f, "[%s] ", ftime);
