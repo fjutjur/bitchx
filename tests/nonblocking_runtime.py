@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""Exercise pending IRC connects against loopback peers only.
+
+Usage: python3 tests/nonblocking_runtime.py source/BitchX [--without-ssl]
+Run from a configured build tree with NON_BLOCKING_CONNECTS enabled.
+"""
+import argparse
+import errno
+import hashlib
+import os
+from pathlib import Path
+import select
+import signal
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
+parser.add_argument("--without-ssl", action="store_true")
+args = parser.parse_args()
+
+
+def wait_for(predicate, seconds=8, description="condition"):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if predicate():
+            return
+        time.sleep(0.01)
+    raise AssertionError(f"timed out waiting for {description}")
+
+
+class Client:
+    def __init__(self, home, cert=None):
+        self.home = home
+        (home / ".BitchX").mkdir(parents=True, exist_ok=True)
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
+        env.update(HOME=str(home), TERM="xterm", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
+                   UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+        if cert:
+            env["SSL_CERT_FILE"] = str(cert)
+        self.output = bytearray()
+        self.proc = subprocess.Popen([args.binary, "-d", "-N", "-A", "-q", "review",
+                                      "127.0.0.1:1"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+        self.echo("ready")
+
+    def _read(self):
+        while chunk := os.read(self.proc.stdout.fileno(), 4096):
+            self.output.extend(chunk)
+
+    def send(self, command):
+        self.proc.stdin.write(command.encode() + b"\n")
+        self.proc.stdin.flush()
+
+    def wait(self, marker, seconds=8):
+        marker = marker if isinstance(marker, bytes) else marker.encode()
+        wait_for(lambda: marker in self.output or self.proc.poll() is not None,
+                 seconds, marker.decode(errors="replace"))
+        assert marker in self.output, self.output[-6000:].decode(errors="replace")
+
+    def echo(self, marker):
+        self.send(f"/echo nb-{marker}")
+        self.wait(f"nb-{marker}", 3)
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.send("/quit")
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+                raise AssertionError("/quit stalled")
+        self.reader.join(2)
+        assert self.proc.returncode == 0, self.output[-6000:].decode(errors="replace")
+        assert b"ERROR: AddressSanitizer" not in self.output
+        assert b"runtime error:" not in self.output
+        self.proc.stdin.close()
+        self.proc.stdout.close()
+
+    def kill(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        self.reader.join(2)
+        self.proc.stdin.close()
+        self.proc.stdout.close()
+
+
+class Peer:
+    def __init__(self, context=None, mode="normal"):
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.listener.settimeout(8)
+        self.port = self.listener.getsockname()[1]
+        self.context = context
+        self.mode = mode
+        self.accepted = threading.Event()
+        self.registered = threading.Event()
+        self.done = threading.Event()
+        self.data = bytearray()
+        self.error = None
+        self.conn = None
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self):
+        try:
+            conn, _ = self.listener.accept()
+            self.conn = conn
+            self.accepted.set()
+            conn.settimeout(30)
+            if self.mode == "close":
+                return
+            if self.context:
+                if self.mode == "tls-stall":
+                    while chunk := conn.recv(4096):
+                        self.data.extend(chunk)
+                    return
+                conn = self.context.wrap_socket(conn, server_side=True)
+                self.conn = conn
+            while True:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                self.data.extend(chunk)
+                if self.mode != "silent" and b"USER " in self.data and not self.registered.is_set():
+                    conn.sendall(b":localhost 001 review :Welcome\r\n"
+                                 b":localhost 004 review localhost test-1 iow ovbnt\r\n"
+                                 b":localhost 376 review :End of MOTD\r\n")
+                    self.registered.set()
+        except (OSError, ssl.SSLError) as exc:
+            self.error = str(exc)
+        finally:
+            if self.conn:
+                self.conn.close()
+            self.listener.close()
+            self.done.set()
+
+    def send(self, line):
+        assert self.conn and self.registered.is_set()
+        self.conn.sendall(line)
+
+    def close(self):
+        self.done.set()
+        if self.conn:
+            try:
+                self.conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        self.listener.close()
+        self.thread.join(8)
+        assert not self.thread.is_alive(), "peer thread stalled"
+
+
+class Pending:
+    """Keep a loopback accept queue full so the client's SYN stays pending."""
+    def __init__(self):
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.port = self.listener.getsockname()[1]
+        self.fillers = []
+        for _ in range(8):
+            sock = socket.socket()
+            sock.setblocking(False)
+            result = sock.connect_ex(("127.0.0.1", self.port))
+            assert result in (0, errno.EINPROGRESS, errno.EALREADY)
+            self.fillers.append(sock)
+        probe = socket.socket()
+        probe.setblocking(False)
+        assert probe.connect_ex(("127.0.0.1", self.port)) == errno.EINPROGRESS
+        assert not select.select([], [probe], [], 0.25)[1], "accept queue was not full"
+        self.fillers.append(probe)
+
+    def close(self):
+        for sock in self.fillers:
+            sock.close()
+        self.listener.close()
+
+
+def unused_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def case_refused_silent_closed(root):
+    c = Client(root / "refused")
+    try:
+        port = unused_port()
+        c.send(f"/server 127.0.0.1:{port}")
+        c.echo("refused-responsive")
+        c.wait(f"port {port}")
+        for mode in ("silent", "close"):
+            p = Peer(mode=mode)
+            c.send("/set connect_timeout 2")
+            c.send(f"/server +127.0.0.1:{p.port}")
+            assert p.accepted.wait(6), mode
+            c.echo(f"{mode}-responsive")
+            if mode == "close":
+                assert p.done.wait(3), "closing peer did not close"
+            p.close()
+        print("PASS refused, silent and immediate-close peers keep input responsive")
+    finally:
+        c.close()
+
+
+def case_pending_timeout(root):
+    pending, fallback = Pending(), Peer()
+    c = Client(root / "timeout")
+    try:
+        c.send("/set connect_timeout 2")
+        c.send("/set connect_delay 0")
+        c.send("/set max_server_reconnect 1")
+        c.send(f"/server -ADD 127.0.0.1:{pending.port}")
+        c.send(f"/server -ADD 127.0.0.1:{fallback.port}")
+        c.send(f"/server 127.0.0.1:{pending.port}")
+        c.wait(f"Connecting to port {pending.port}")
+        c.echo("pending-responsive")
+        assert fallback.registered.wait(9), c.output[-6000:].decode(errors="replace")
+        print("PASS pending TCP connect stays responsive and fails over at CONNECT_TIMEOUT")
+    finally:
+        c.close()
+        pending.close()
+        fallback.close()
+
+
+def case_pending_commands(root):
+    pending, other = Pending(), Peer()
+    c = Client(root / "commands")
+    try:
+        c.send("/set connect_timeout 5")
+        c.send(f"/server +127.0.0.1:{pending.port}")
+        c.wait(f"Connecting to port {pending.port}")
+        c.send(f"/server +127.0.0.1:{pending.port}")
+        c.echo("repeat-responsive")
+        c.send(f"/server 127.0.0.1:{other.port}")
+        assert other.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        c.echo("switch-responsive")
+        c.send("/disconnect 1")
+        c.echo("disconnect-responsive")
+        print("PASS repeated pending /server, switch to B, and /disconnect")
+    finally:
+        c.close()
+        pending.close()
+        other.close()
+
+
+def case_two_servers(root):
+    connected, pending = Peer(), Pending()
+    c = Client(root / "two-servers")
+    try:
+        c.send(f"/server +127.0.0.1:{connected.port}")
+        assert connected.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        c.send("/window new")
+        c.echo("second-window")
+        c.send(f"/window server 127.0.0.1:{pending.port}")
+        c.wait(f"Connecting to port {pending.port}")
+        assert not connected.done.is_set(), (connected.error, c.output[-6000:])
+        connected.send(b"PING :while-pending\r\n")
+        wait_for(lambda: b"PONG while-pending" in connected.data, 4,
+                 "PONG on connected server while another connect is pending")
+        c.echo("two-server-responsive")
+        print("PASS connected server answers PING while another is pending")
+    finally:
+        c.close()
+        connected.close()
+        pending.close()
+
+
+def case_pending_exit(root):
+    pending = Pending()
+    c = Client(root / "exit")
+    try:
+        c.send(f"/server 127.0.0.1:{pending.port}")
+        c.wait(f"Connecting to port {pending.port}")
+        c.close()
+        print("PASS /quit exits during pending TCP connect")
+    finally:
+        if c.proc.poll() is None:
+            c.kill()
+        pending.close()
+
+
+def case_pending_detach(root):
+    pending = Pending()
+    home = root / "detach"
+    c = Client(home)
+    detached_pid = None
+    try:
+        c.send(f"/server 127.0.0.1:{pending.port}")
+        c.wait(f"Connecting to port {pending.port}")
+        c.send("/detach")
+        wait_for(lambda: c.proc.poll() is not None, 5, "detach parent exit")
+        pidfile = home / ".BitchX" / "pid.review"
+        wait_for(pidfile.exists, 5, "detached child PID file")
+        detached_pid = int(pidfile.read_text().strip())
+        os.kill(detached_pid, 0)
+        print("PASS /detach returns during pending TCP connect")
+    finally:
+        if detached_pid:
+            os.kill(detached_pid, signal.SIGTERM)
+            try:
+                wait_for(lambda: not Path(f"/proc/{detached_pid}").exists(), 3,
+                         "detached child exit")
+            except AssertionError:
+                os.kill(detached_pid, signal.SIGKILL)
+        c.kill()
+        pending.close()
+
+
+class ReconnectPeer:
+    def __init__(self, mode):
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(3)
+        self.listener.settimeout(8)
+        self.port = self.listener.getsockname()[1]
+        self.mode = mode
+        self.second = threading.Event()
+        self.received = []
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self):
+        try:
+            for attempt in range(2):
+                conn, _ = self.listener.accept()
+                with conn:
+                    conn.settimeout(5)
+                    wire = bytearray()
+                    while b"USER " not in wire:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            break
+                        wire.extend(chunk)
+                    self.received.append(bytes(wire))
+                    if attempt == 1:
+                        self.second.set()
+                        return
+                    conn.sendall(b":localhost 001 review :Welcome\r\n"
+                                 b":localhost 004 review localhost test-1 iow ovbnt\r\n"
+                                 b":localhost 376 review :End of MOTD\r\n")
+                    time.sleep(0.1)
+                    if self.mode == "error":
+                        conn.sendall(b"ERROR :test close\r\n")
+                    elif self.mode == "kill":
+                        conn.sendall(b":localhost KILL review :test kill\r\n")
+        except OSError:
+            pass
+        finally:
+            self.listener.close()
+
+    def close(self):
+        self.listener.close()
+        self.thread.join(8)
+        assert not self.thread.is_alive(), "reconnect peer stalled"
+
+
+def case_reconnect(root):
+    for mode in ("close", "error", "kill"):
+        p = ReconnectPeer(mode)
+        c = Client(root / f"reconnect-{mode}")
+        try:
+            c.send("/set connect_delay 0")
+            c.send("/set max_server_reconnect 3")
+            c.send(f"/server 127.0.0.1:{p.port}")
+            assert p.second.wait(7), (mode, c.output[-6000:])
+            assert all(b"USER " in wire for wire in p.received)
+            print(f"PASS reconnect after {mode}")
+        finally:
+            c.close()
+            p.close()
+
+
+def case_connect_hooks(root):
+    first, second = Peer(), Peer()
+    c = Client(root / "connect-hook")
+    try:
+        c.send(f'/^on ^connect "127.0.0.1 {first.port} *" '
+               f'{{server 127.0.0.1:{second.port}}}')
+        c.send(f"/server 127.0.0.1:{first.port}")
+        assert second.registered.wait(7), c.output[-6000:].decode(errors="replace")
+        c.echo("connect-hook-survived")
+        print("PASS CONNECT hook can switch servers during registration")
+    finally:
+        c.close()
+        first.close()
+        second.close()
+
+
+def case_disconnect_hook(root):
+    first, second = Peer(), Peer()
+    c = Client(root / "disconnect-hook")
+    try:
+        c.send('/^on ^disconnect "Killed by *" '
+               f'{{server 127.0.0.1:{second.port}}}')
+        c.send(f"/server 127.0.0.1:{first.port}")
+        assert first.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        first.send(b":localhost KILL review :hook test\r\n")
+        assert second.registered.wait(7), c.output[-6000:].decode(errors="replace")
+        c.echo("disconnect-hook-survived")
+        print("PASS DISCONNECT hook can switch servers during KILL")
+    finally:
+        c.close()
+        first.close()
+        second.close()
+
+
+def certificate(root):
+    cert, key = root / "cert.pem", root / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                    "-days", "1", "-subj", "/CN=localhost", "-addext",
+                    "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", str(key),
+                    "-out", str(cert)], check=True, capture_output=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    return cert, context
+
+
+def case_tls(root):
+    cert, context = certificate(root)
+    for mode in ("tls-stall", "close"):
+        p = Peer(context=context, mode=mode)
+        c = Client(root / f"tls-{mode}", cert=cert)
+        try:
+            c.send("/set connect_timeout 2")
+            c.send(f"/server 127.0.0.1:+{p.port}:secret")
+            assert p.accepted.wait(6), mode
+            c.echo(f"tls-{mode}-responsive")
+            if mode == "tls-stall":
+                assert p.done.wait(7), "stalled TLS handshake did not time out"
+            else:
+                assert p.done.wait(4)
+            assert b"PASS secret" not in p.data and b"USER " not in p.data
+        finally:
+            c.close()
+            p.close()
+    print("PASS slow and mid-handshake-close TLS peers keep input responsive")
+
+    for trusted in (False, True):
+        p = Peer(context=context)
+        c = Client(root / f"tls-trust-{trusted}", cert=cert if trusted else None)
+        try:
+            c.send(f"/server 127.0.0.1:+{p.port}:secret")
+            if trusted:
+                assert p.registered.wait(6), (p.error, c.output[-6000:])
+                assert b"PASS secret" in p.data
+            else:
+                c.wait(b"certificate verification failed")
+                assert not p.data
+        finally:
+            c.close()
+            p.close()
+    print("PASS TLS verification gates registration and credentials")
+
+    # A self-signed peer is allowed only when its leaf fingerprint is pinned.
+    p = Peer(context=context)
+    pin_home = root / "tls-pin"
+    (pin_home / ".BitchX").mkdir(parents=True)
+    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+    (pin_home / ".BitchX" / "tls_pins").write_text(
+        f"127.0.0.1 {p.port} {fingerprint}\n")
+    c = Client(pin_home)
+    try:
+        c.send(f"/server 127.0.0.1:+{p.port}:pinned-secret")
+        assert p.registered.wait(6), (p.error, c.output[-6000:])
+        assert b"PASS pinned-secret" in p.data
+        print("PASS pinned self-signed TLS peer registers after verification")
+    finally:
+        c.close()
+        p.close()
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="bitchx-nonblocking-") as temp:
+        root = Path(temp)
+        case_refused_silent_closed(root)
+        case_pending_timeout(root)
+        case_pending_commands(root)
+        case_two_servers(root)
+        case_pending_exit(root)
+        case_pending_detach(root)
+        case_reconnect(root)
+        case_connect_hooks(root)
+        case_disconnect_hook(root)
+        if not args.without_ssl:
+            case_tls(root)
+
+
+if __name__ == "__main__":
+    main()

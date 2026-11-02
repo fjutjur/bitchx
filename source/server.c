@@ -289,6 +289,19 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 			if (time_cmp(wake_time, &connect_wake_time) > 0)
 				*wake_time = connect_wake_time;
 		}
+#ifdef NON_BLOCKING_CONNECTS
+		/* A pending TCP connect or TLS handshake may produce no fd events.
+		 * Wake the loop at its deadline so scan_nonblocking() can end it. */
+		if ((server_list[i].read > -1 || server_list[i].write > -1) &&
+		    !(server_list[i].login_flags & SF_LOGGED_IN) &&
+		    get_int_var(CONNECT_TIMEOUT_VAR) > 0)
+		{
+			struct timeval deadline = server_list[i].connect_time;
+			deadline.tv_sec += get_int_var(CONNECT_TIMEOUT_VAR);
+			if (time_cmp(wake_time, &deadline) > 0)
+				*wake_time = deadline;
+		}
+#endif
 		if (is_server_connected(i))
 		{
 			/* Time to send another ping */
@@ -474,7 +487,7 @@ static void scan_nonblocking(void)
 		if (((server_list[i].read > -1) ||
 		     (server_list[i].write > -1)) &&
 		    !(server_list[i].login_flags & SF_LOGGED_IN) &&
-		    time_since(&server_list[i].connect_time) > connect_timeout) {
+		    time_since(&server_list[i].connect_time) >= connect_timeout) {
 #ifdef HAVE_LIBSSL
 			tls_drop(i);	/* fjutjur (FJU-57): don't reuse a stale handshake */
 #endif
