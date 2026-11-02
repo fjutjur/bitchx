@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Loopback DCC download regressions. Usage: dcc_downloads.py /path/to/BitchX."""
+import os
+import socket
+import struct
+import time
+import unittest
+
+from network_regression import Client  # consumes binary path from argv
+
+
+class Downloads(unittest.TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.addCleanup(self.client.close)
+        self.client.command(f"/set DCC_DLDIR {self.client.path}")
+        self.client.barrier("dcc-dir")
+
+    def tearDown(self):
+        c = self.client
+        if c.process.poll() is None:
+            c.command("/quit regression complete")
+        c.process.wait(timeout=5)
+        c.reader.join(timeout=2)
+        self.assertEqual(c.process.returncode, 0, c.output[-5000:])
+        self.assertNotIn(b"runtime error:", c.output)
+        self.assertNotIn(b"ERROR: AddressSanitizer", c.output)
+
+    def listener(self):
+        s = socket.socket()
+        self.addCleanup(s.close)
+        s.bind(("127.0.0.1", 0))
+        s.listen(1)
+        s.settimeout(3)
+        return s
+
+    def offer(self, name, listener, size):
+        port = listener.getsockname()[1]
+        self.client.send(f":peer!u@h PRIVMSG bxreview :\x01DCC SEND {name} 2130706433 {port} {size}\x01\r\n".encode())
+        return port
+
+    def send_file(self, listener, payload, ack):
+        sock, _ = listener.accept()
+        with sock:
+            sock.settimeout(3)
+            sock.sendall(payload)
+            data = sock.recv(4)
+            self.assertEqual(data, struct.pack("!I", ack))
+
+    def test_manual_get_payload_and_ack(self):
+        c = self.client
+        listener = self.listener()
+        payload = b"dcc payload\x00with bytes"
+        self.offer("manual.bin", listener, len(payload))
+        c.barrier("manual-offer")
+        c.command("/dcc get peer manual.bin")
+        self.send_file(listener, payload, len(payload))
+        self.assertEqual((c.path / "manual.bin").read_bytes(), payload)
+
+    def test_unsafe_destinations_refused(self):
+        c = self.client
+        c.command("/set DCC_AUTOGET ON")
+        c.command("/set DCC_AUTORENAME OFF")
+        c.barrier("unsafe-settings")
+        target = c.path / "target"
+        target.write_bytes(b"keep")
+        (c.path / "symlink.bin").symlink_to(target)
+        os.link(target, c.path / "hardlink.bin")
+        os.mkfifo(c.path / "fifo.bin")
+        for name in ("symlink.bin", "hardlink.bin", "fifo.bin"):
+            listener = self.listener()
+            self.offer(name, listener, 7)
+            c.barrier("unsafe-" + name)
+            listener.settimeout(0.25)
+            with self.assertRaises(socket.timeout):
+                listener.accept()
+            self.assertEqual(target.read_bytes(), b"keep")
+        self.assertTrue((c.path / "fifo.bin").is_fifo())
+
+    def test_auto_rename_exhausts_1000_candidates(self):
+        c = self.client
+        c.command("/set DCC_AUTOGET ON")
+        c.command("/set DCC_AUTORENAME ON")
+        c.barrier("rename-settings")
+        (c.path / "occupied.bin").write_bytes(b"keep")
+        for i in range(1000):
+            (c.path / f"{i:03d}.occupied.bin").write_bytes(b"x")
+        listener = self.listener()
+        self.offer("occupied.bin", listener, 7)
+        c.barrier("rename-exhausted")
+        listener.settimeout(0.25)
+        with self.assertRaises(socket.timeout):
+            listener.accept()
+        self.assertEqual((c.path / "occupied.bin").read_bytes(), b"keep")
+        self.assertIn(b"no free filename", c.output)
+
+    def test_auto_resume_waits_for_accept_and_appends(self):
+        c = self.client
+        c.command("/set DCC_AUTOGET ON")
+        c.command("/set DCC_AUTORENAME OFF")
+        c.command("/set DCC_AUTORESUME ON")
+        c.barrier("resume-settings")
+        (c.path / "resume.bin").write_bytes(b"old")
+        listener = self.listener()
+        port = self.offer("resume.bin", listener, 6)
+        line = c.wait_wire(lambda line: b"DCC RESUME resume.bin" in line)
+        self.assertIn(f"DCC RESUME resume.bin {port} 3".encode(), line)
+        listener.settimeout(0.25)
+        with self.assertRaises(socket.timeout):
+            listener.accept()
+        c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC ACCEPT resume.bin {port} 2\x01\r\n".encode())
+        c.barrier("bad-accept")
+        with self.assertRaises(socket.timeout):
+            listener.accept()
+        c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC ACCEPT resume.bin {port} 3\x01\r\n".encode())
+        self.send_file(listener, b"new", 3)
+        self.assertEqual((c.path / "resume.bin").read_bytes(), b"oldnew")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
