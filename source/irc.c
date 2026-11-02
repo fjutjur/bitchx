@@ -533,7 +533,7 @@ void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 	{
 		va_list arglist;
 		va_start(arglist, format);
-		vsprintf(buffer, format, arglist);
+		vsnprintf(buffer, sizeof buffer, format, arglist);
 		va_end(arglist);
 	}
 	else
