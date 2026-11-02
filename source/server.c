@@ -24,6 +24,7 @@ CVS_REVISION(server_c)
 
 #include "server.h"
 #include "tls.h"
+#include "private_file.h"
 #include "commands.h"
 #include "ircaux.h"
 #include "input.h"
@@ -998,6 +999,7 @@ int 	BX_find_server_refnum (char *server, char **rest)
 {
 	int 	refnum;
 	int	port = irc_port;
+	int	ssl = server_match_exact, old_match;
 	char 	*cport = NULL, 
 		*password = NULL,
 		*nick = NULL,
@@ -1038,14 +1040,39 @@ int 	BX_find_server_refnum (char *server, char **rest)
 		snetwork = next_arg(*rest, rest);
 	}
 
+	if (cport && *cport == '+')
+	{
+		ssl = 1;
+		cport++;
+		if (!*cport || strspn(cport, "0123456789") != strlen(cport) ||
+		    strlen(cport) > 5 || atoi(cport) < 1 || atoi(cport) > 65535)
+		{
+			say("TLS: a +port must be a number from 1 to 65535");
+			return -1;
+		}
+	}
 	if (cport && *cport)
 		port = my_atol(cport);
+	else
+	{
+		/* A bare name selects its saved port and transport, just like a
+		 * server number.  Do not invent a plaintext entry on port 6667. */
+		old_match = server_match_exact;
+		server_match_exact = ssl;
+		refnum = find_in_server_list(server, 0);
+		server_match_exact = old_match;
+		if (refnum >= 0)
+			port = server_list[refnum].port;
+	}
 
 	/*
 	 * Add to the server list (this will update the port
 	 * and password fields).
 	 */
-	add_to_server_list(server, port, password, nick, snetwork, 0, 1);
+	old_match = server_match_exact;
+	server_match_exact = ssl;
+	add_to_server_list(server, port, password, nick, snetwork, ssl, 1);
+	server_match_exact = old_match;
 	return from_server;
 }
 
@@ -1074,9 +1101,7 @@ extern int default_swatch;
 		server_list[from_server].motd = 1;
 		server_list[from_server].ircop_flags = default_swatch;
 		server_list[from_server].port = port;
-#ifdef HAVE_LIBSSL
 		set_server_ssl(from_server, ssl);
-#endif
 		malloc_strcpy(&server_list[from_server].umodes, umodes);
 		if (password && *password)
 			malloc_strcpy(&(server_list[from_server].password), password);
@@ -1092,6 +1117,9 @@ extern int default_swatch;
 	}
 	else
 	{
+		/* A saved or explicit TLS requirement must survive later lookups. */
+		if (ssl)
+			set_server_ssl(from_server, 1);
 		if (overwrite)
 		{
 			server_list[from_server].port = port;
@@ -1260,7 +1288,7 @@ int	BX_build_server_list (char *servers)
 		*nick = NULL,
 		*snetwork = NULL;
 
-	int	port_num;
+	int	port_num, ssl, old_match;
 	int	i = 0;
 #ifdef HAVE_LIBSSL
 	extern int do_use_ssl;
@@ -1299,6 +1327,18 @@ int	BX_build_server_list (char *servers)
 				continue;
 			}
 			parse_server_info(host, &port, &password, &nick, &snetwork);
+			ssl = do_use_ssl;
+			if (port && *port == '+')
+			{
+				ssl = 1;
+				port++;
+				if (!*port || strspn(port, "0123456789") != strlen(port) ||
+				    strlen(port) > 5 || atoi(port) < 1 || atoi(port) > 65535)
+				{
+					say("TLS: a +port must be a number from 1 to 65535");
+					continue;
+				}
+			}
 			if (port && *port)
 			{
 				if (!(port_num = my_atol(port)))
@@ -1307,7 +1347,10 @@ int	BX_build_server_list (char *servers)
 			else
 				port_num = irc_port;
 
-			add_to_server_list(host, port_num, password, nick, snetwork ? snetwork : default_network, do_use_ssl, 0);
+			old_match = server_match_exact;
+			server_match_exact = ssl;
+			add_to_server_list(host, port_num, password, nick, snetwork ? snetwork : default_network, ssl, 0);
+			server_match_exact = old_match;
 			i++;
 		}
 		servers = rest;
@@ -1386,8 +1429,13 @@ void write_server_list(char *filename)
 	char *sgroup = NULL;
 	int i;
 
-	if(!number_of_servers || !(serverfile = fopen(filename, "w")))
+	if (!number_of_servers)
 		return;
+	if (!(serverfile = bx_fopen_private(filename, 0)))
+	{
+		bitchsay("Can't write server list to %s: %s", filename, strerror(errno));
+		return;
+	}
 
 	bitchsay("Writing server list to %s", filename);
 
@@ -1412,13 +1460,17 @@ void write_server_list(char *filename)
 			fprintf(serverfile, "\n[unknown]\n");
 		}
 
-		fprintf(serverfile, "%s:%d", server_list[i].name, server_list[i].port);
+		/* +port preserves TLS across /SERVER -SAVE and the next startup. */
+		fprintf(serverfile, "%s%c%s%d", server_list[i].name,
+			strchr(server_list[i].name, ':') ? ',' : ':',
+			get_server_ssl(i) ? "+" : "", server_list[i].port);
 		if(server_list[i].password)
-			fprintf(serverfile, ":%s", server_list[i].password);
+			fprintf(serverfile, "%c%s", strchr(server_list[i].name, ':') ? ',' : ':', server_list[i].password);
 		fprintf(serverfile, "\n");
 	}
 
-	fclose(serverfile);
+	if (fclose(serverfile) == EOF)
+		bitchsay("Error writing server list to %s: %s", filename, strerror(errno));
 }
 
 /*
@@ -1607,11 +1659,21 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	char *sname;
 	int sport;
 	int conn;
-	if (refnum < 0)
+	if (refnum < 0 || refnum >= number_of_servers)
 	{
 		say("Connecting to refnum %d.  That makes no sense.", refnum);
 		return -1;		/* XXXX */
 	}
+#ifndef HAVE_LIBSSL
+	if (get_server_ssl(refnum))
+	{
+		say("TLS: refusing %s: this BitchX was built without TLS", server_list[refnum].name);
+		server_list[refnum].tls_refused = 1;
+		server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
+		tls_last_attempt_refused = 1;
+		return -1;
+	}
+#endif
 
 	/*
 	 * fjutjur (FJU-57): every way of connecting ends up here.  A refused
@@ -1701,19 +1763,15 @@ int next_server(int server)
 {
 	const int original = server;
 	const char *snetwork = NULL;
-#ifdef HAVE_LIBSSL
 	int tls_only;
-#endif
 
 	if (get_int_var(SERVER_GROUPS_VAR))
 		snetwork = server_list[original].snetwork;
-#ifdef HAVE_LIBSSL
 	/*
 	 * fjutjur (FJU-57): when a TLS server fails, move on only to another
 	 * TLS server, never to a plaintext one.  With none, stay put.
 	 */
 	tls_only = get_server_ssl(original);
-#endif
 
 	do {
 		server++;
@@ -1721,9 +1779,7 @@ int next_server(int server)
 		if (server >= number_of_servers)
 			server = 0;
 	} while ((!next_server_ok(server, snetwork)
-#ifdef HAVE_LIBSSL
 		  || (tls_only && !get_server_ssl(server))
-#endif
 		 ) && server != original);
 
 	return server;
@@ -1901,9 +1957,7 @@ BUILT_IN_COMMAND(servercmd)
 {
 	char	*server = NULL;
 	int	i, my_from_server = from_server;
-#ifdef HAVE_LIBSSL 
 	int     ssl_connect = 0;
-#endif
 
 
 	if (!(server = next_arg(args, &args)))
@@ -1911,10 +1965,6 @@ BUILT_IN_COMMAND(servercmd)
 		display_server_list();
 		return;
 	}
-
-#ifdef HAVE_LIBSSL
-	if((i = find_in_server_list(server, 0)) != -1)
-		set_server_ssl(i, 0);
 
 	if (strlen(server) > 1 && !my_strnicmp(server, "-SSL", strlen(server)))
 	{
@@ -1926,7 +1976,6 @@ BUILT_IN_COMMAND(servercmd)
 		say("Trying to establish ssl connection with server: %s",server);
 		ssl_connect = 1;
 	}
-#endif
 
 	/*
 	 * Delete an existing server
@@ -1970,7 +2019,13 @@ BUILT_IN_COMMAND(servercmd)
 	else if (strlen(server) > 1 && !my_strnicmp(server, "-ADD", strlen(server)))
 	{
 		if ((server = new_next_arg(args, &args)))
-			(void) find_server_refnum(server, &args);
+		{
+			server_match_exact = ssl_connect;
+			i = find_server_refnum(server, &args);
+			server_match_exact = 0;
+			if (ssl_connect && i >= 0)
+				set_server_ssl(i, 1);
+		}
 		else
 			say("Need server info for -ADD");
 	}
@@ -1994,28 +2049,24 @@ BUILT_IN_COMMAND(servercmd)
 	{
 		if (*++server)
 		{
-#ifdef HAVE_LIBSSL
 			server_match_exact = ssl_connect;
-#endif
 			i = find_server_refnum(server, &args);
 			server_match_exact = 0;
-#ifdef HAVE_LIBSSL
+			if (i < 0)
+				return;
 			if(ssl_connect)
 				set_server_ssl(i, 1);
-#endif
 			if (!connect_to_server_by_refnum(i, -1))
 				set_window_server(0, i, 0);
 		}
 		else
 		{
-#ifdef HAVE_LIBSSL
 			/* fjutjur (FJU-57): the next entry may be plaintext; -SSL needs a name */
 			if (ssl_connect)
 			{
 				say("/server -SSL needs a server name");
 				return;
 			}
-#endif
 			get_connected(primary_server + 1, my_from_server);
 		}
 	}
@@ -2037,13 +2088,11 @@ BUILT_IN_COMMAND(servercmd)
 		}
 		else
 		{
-#ifdef HAVE_LIBSSL
 			if (ssl_connect)
 			{
 				say("/server -SSL needs a server name");
 				return;
 			}
-#endif
 			get_connected(from_server - 1, my_from_server);
 		}
 	}
@@ -2052,15 +2101,13 @@ BUILT_IN_COMMAND(servercmd)
 	 */
 	else
 	{
-#ifdef HAVE_LIBSSL
 		server_match_exact = ssl_connect;
-#endif
 		i = find_server_refnum(server, &args);
 		server_match_exact = 0;
-#ifdef HAVE_LIBSSL
+		if (i < 0)
+			return;
 		if(ssl_connect)
 			set_server_ssl(i, 1);
-#endif
 		close_unattached_servers();
 		get_connected(i, my_from_server);
 	}
@@ -2302,16 +2349,16 @@ void BX_update_server_umode(int server, char mode, int value)
 	if (flag > 31)
 	{
 		if (value)
-			server_list[server].flags2 |= 0x1L << (flag - 32);
+			server_list[server].flags2 |= 0x1UL << (flag - 32);
 		else
-			server_list[server].flags2 &= ~(0x1L << (flag - 32));
+			server_list[server].flags2 &= ~(0x1UL << (flag - 32));
 	}
 	else
 	{
 		if (value)
-			server_list[server].flags |= 0x1L << flag;
+			server_list[server].flags |= 0x1UL << flag;
 		else
-			server_list[server].flags &= ~(0x1L << flag);
+			server_list[server].flags &= ~(0x1UL << flag);
 	}
 	set_umode(server);
 }
@@ -2331,9 +2378,9 @@ int	BX_get_server_umode(int server, char mode)
 		return 0;
 
 	if (flag > 31)
-		return !!(server_list[server].flags2 & (0x1L << (flag - 32)));
+		return !!(server_list[server].flags2 & (0x1UL << (flag - 32)));
 	else
-		return !!(server_list[server].flags & (0x1L << flag));
+		return !!(server_list[server].flags & (0x1UL << flag));
 }
 
 /*
@@ -3611,7 +3658,6 @@ void set_server_reconnect(int s, int val)
 	}
 }
 
-#ifdef HAVE_LIBSSL
 void set_server_ssl(int s, int val)
 {
 	if (s > -1 && s < number_of_servers)
@@ -3624,7 +3670,6 @@ int get_server_ssl(int s)
 		return server_list[s].enable_ssl;
 	return 0;
 }
-#endif
 
 void set_server_old_server(int s, int val)
 {
@@ -4083,11 +4128,12 @@ int 	save_servers (FILE *fp)
 	for (i = 0; i < number_of_servers; i++)
 	{
 		/* SERVER -ADD server:port:password:nick */
-		fprintf(fp, "SERVER -ADD %s:%d:%s:%s\n",
-			server_list[i].name,
-			server_list[i].port,
+		char delim = strchr(server_list[i].name, ':') ? ',' : ':';
+		fprintf(fp, "SERVER -ADD %s%c%s%d%c%s%c%s\n",
+			server_list[i].name, delim, get_server_ssl(i) ? "+" : "",
+			server_list[i].port, delim,
 			server_list[i].password ? 
-				server_list[i].password : empty_string,
+				server_list[i].password : empty_string, delim,
 			server_list[i].nickname ?
 				server_list[i].nickname : empty_string);
 	}

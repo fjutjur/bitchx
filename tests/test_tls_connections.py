@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Loopback-only TLS verification and save/restore regression tests.
+
+Usage: python3 tests/test_tls_connections.py path/to/BitchX [--without-ssl]
+Generates its own temporary certificates; never uses the caller's IRC profile.
+"""
+import argparse
+import os
+from pathlib import Path
+import queue
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+
+parser = argparse.ArgumentParser()
+parser.add_argument("binary", type=lambda s: str(Path(s).resolve()))
+parser.add_argument("--without-ssl", action="store_true")
+args = parser.parse_args()
+
+
+class Peer:
+    def __init__(self, context=None):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(4)
+        self.sock.settimeout(6)
+        self.port = self.sock.getsockname()[1]
+        self.context = context
+        self.data = b""
+        self.error = None
+        self.done = threading.Event()
+        self.registered = threading.Event()
+        self.connected = threading.Event()
+        self.worker = threading.Thread(target=self.serve, daemon=True)
+        self.worker.start()
+
+    def serve(self):
+        conn = None
+        try:
+            conn, _ = self.sock.accept()
+            self.connected.set()
+            conn.settimeout(5)
+            if self.context:
+                conn = self.context.wrap_socket(conn, server_side=True)
+            while True:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                self.data += chunk
+                if b"USER " in self.data and not self.registered.is_set():
+                    conn.sendall(b":localhost 001 review :Welcome\r\n"
+                                 b":localhost 376 review :End of MOTD\r\n")
+                    self.registered.set()
+        except (OSError, ssl.SSLError) as exc:
+            self.error = str(exc)
+        finally:
+            if conn:
+                conn.close()
+            self.sock.close()
+            self.done.set()
+
+    def close(self):
+        self.sock.close()
+        self.worker.join(7)
+        assert not self.worker.is_alive(), "test peer did not terminate"
+
+
+class Client:
+    def __init__(self, home, servers="127.0.0.1:1", serverfile=None, cert=None):
+        self.output = bytearray()
+        env = dict(os.environ, HOME=str(home), TERM="xterm")
+        for key in ("IRCSERVER", "IRC_SERVERS_FILE", "IRCPATH", "IRCLOAD"):
+            env.pop(key, None)
+        if cert:
+            env["SSL_CERT_FILE"] = str(cert)
+        if serverfile:
+            env["IRC_SERVERS_FILE"] = str(serverfile)
+        argv = [args.binary, "-d", "-N", "-A", "-q", "review"]
+        if servers:
+            argv.append(servers)
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, env=env)
+        self.reader = threading.Thread(target=self.read, daemon=True)
+        self.reader.start()
+        self.send("/echo test-client-ready")
+        self.wait(b"test-client-ready")
+
+    def read(self):
+        while True:
+            data = os.read(self.proc.stdout.fileno(), 4096)
+            if not data:
+                return
+            self.output.extend(data)
+
+    def send(self, command):
+        self.proc.stdin.write(command.encode() + b"\n")
+        self.proc.stdin.flush()
+
+    def wait(self, marker):
+        end = time.monotonic() + 7
+        while marker not in self.output:
+            if time.monotonic() > end or self.proc.poll() is not None:
+                raise AssertionError(f"missing {marker!r}: {self.output.decode(errors='replace')}")
+            time.sleep(0.01)
+
+    def stop(self):
+        if self.proc.poll() is None:
+            self.send("/quit")
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+            raise
+        self.reader.join(2)
+        self.proc.stdin.close()
+        self.proc.stdout.close()
+        assert self.proc.returncode == 0, self.output.decode(errors="replace")
+        assert b"runtime error:" not in self.output and b"ERROR: AddressSanitizer" not in self.output
+
+
+with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
+    home = Path(td)
+    (home / ".BitchX").mkdir()
+    cert, key = home / "cert.pem", home / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+                    "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert, key)
+
+    # Both save formats must preserve +port and private file permissions.
+    p = Peer(ctx)
+    saved, rc = home / "servers", home / "saved.rc"
+    c = Client(home)
+    c.send(f"/server -SSL -ADD localhost:{p.port}:secret")
+    c.send("/server -ADD ::1,+6697,secret6")
+    c.send(f"/server -SAVE {saved}")
+    c.send(f"/saveirc -server -file {rc}")
+    c.send("/echo saved-done")
+    c.wait(b"saved-done")
+    c.stop()
+    assert f"localhost:+{p.port}:secret" in saved.read_text()
+    assert "::1,+6697,secret6" in saved.read_text()
+    assert f"SERVER -ADD localhost:+{p.port}:secret:" in rc.read_text()
+    assert "SERVER -ADD ::1,+6697,secret6," in rc.read_text()
+    assert saved.stat().st_mode & 0o777 == 0o600
+    assert rc.stat().st_mode & 0o777 == 0o600
+    print("PASS saved TLS intent and mode 0600 (both formats, IPv4/IPv6)")
+
+    # Loading the saved list and selecting by name must retain TLS and saved port.
+    c = Client(home, servers=None, serverfile=saved, cert=cert)
+    c.send("/server localhost")
+    if args.without_ssl:
+        c.wait(b"built without TLS")
+        c.stop()
+        assert not p.connected.is_set(), "no-TLS build attempted a network connection"
+        p.close()
+        print("PASS no-TLS build refuses saved TLS instead of sending plaintext")
+    else:
+        assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+        assert b"PASS secret\r\n" in p.data
+        c.stop()
+        p.close()
+        print("PASS /SERVER -SAVE reload: bare name retains TLS and saved port")
+
+        # SAVEIRC's script format and /WINDOW SERVER must retain TLS too.
+        p = Peer(ctx)
+        rc.write_text(f"SERVER -ADD 127.0.0.1:+{p.port}:script-secret\n")
+        c = Client(home, cert=cert)
+        c.send(f"/load {rc}")
+        c.send(f"/window server 127.0.0.1:{p.port}")
+        assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+        assert b"PASS script-secret\r\n" in p.data
+        c.stop()
+        p.close()
+        print("PASS SAVEIRC reload and /WINDOW SERVER preserve TLS")
+
+        # Untrusted certificate: no registration or secret may reach the peer.
+        p = Peer(ctx)
+        c = Client(home)
+        c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
+        c.wait(b"certificate verification failed")
+        c.stop()
+        p.close()
+        assert not p.data, p.data
+        print("PASS untrusted TLS peer receives no IRC credentials or registration")
+
+        # A dangling pins symlink must not fall back to the trusted CA.
+        pins = home / ".BitchX" / "tls_pins"
+        pins.symlink_to(home / "missing-pins")
+        p = Peer(ctx)
+        c = Client(home, cert=cert)
+        c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
+        c.wait(b"can't be read")
+        c.stop()
+        p.close()
+        assert not p.data, p.data
+        pins.unlink()
+        print("PASS dangling pins symlink refuses even a CA-trusted peer")
