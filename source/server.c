@@ -2172,7 +2172,8 @@ BUILT_IN_COMMAND(servercmd)
 			target_seq = server_list[i].tls_slot_change;
 			for (j = 0; j < number_of_servers; j++)
 			{
-				if (j != i && server_list[j].connect_wait &&
+				if (j != i && server_list[j].server_change_pending == 1 &&
+				    server_list[j].read > -1 &&
 				    server_list[j].server_change_refnum == target_window)
 				{
 					close_server(j, empty_string);
@@ -2190,7 +2191,7 @@ BUILT_IN_COMMAND(servercmd)
 #ifdef NON_BLOCKING_CONNECTS
 				if (i < number_of_servers &&
 				    server_list[i].tls_slot_change == target_seq &&
-				    !server_list[i].connect_wait)
+				    server_list[i].server_change_pending == 0)
 					set_window_server(target_window, i, 0);
 #else
 				set_window_server(0, i, 0);

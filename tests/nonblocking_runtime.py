@@ -171,6 +171,7 @@ class Peer:
         self.registered = threading.Event()
         self.done = threading.Event()
         self.gate = threading.Event()
+        self.handshake_started = threading.Event()
         self.data = bytearray()
         self.error = None
         self.conn = None
@@ -191,6 +192,9 @@ class Peer:
                         self.data.extend(chunk)
                     return
                 if self.mode == "tls-gate":
+                    if not conn.recv(1, socket.MSG_PEEK):
+                        return
+                    self.handshake_started.set()
                     if not self.gate.wait(8):
                         return
                 conn = self.context.wrap_socket(conn, server_side=True)
@@ -560,10 +564,11 @@ def case_pending_window_order(root):
     c = Client(root / "pending-order", cert=cert)
     try:
         c.send(f"/server -SSL +127.0.0.1:{slow.port}")
-        assert slow.accepted.wait(5), c.output[-6000:]
+        assert slow.handshake_started.wait(5), c.output[-6000:]
         c.send(f"/server +127.0.0.1:{fast.port}")
         assert fast.registered.wait(6), c.output[-6000:]
         slow.gate.set()
+        assert slow.done.wait(5), "superseded TLS handshake was left open"
         c.send("/quote PING :newer-request-wins")
         wait_for(lambda: b"PING :newer-request-wins" in fast.data, 3,
                  "newer server receives current-window command")
@@ -575,6 +580,30 @@ def case_pending_window_order(root):
         fast.close()
 
 
+def case_repeat_pending_tls(root):
+    cert, context = certificate(root)
+    old, slow = Peer(), Peer(context=context, mode="tls-gate")
+    c = Client(root / "repeat-pending-tls", cert=cert)
+    try:
+        c.send(f"/server 127.0.0.1:{old.port}")
+        assert old.registered.wait(6), c.output[-6000:]
+        c.send(f"/server -SSL +127.0.0.1:{slow.port}")
+        assert slow.handshake_started.wait(5), c.output[-6000:]
+        c.send(f"/server -SSL +127.0.0.1:{slow.port}")
+        c.echo("repeat-tls-responsive")
+        assert not old.done.is_set(), "repeated pending TLS request stole the old window"
+        old.send(b"PING :repeat-tls-pending\r\n")
+        wait_for(lambda: b"PONG repeat-tls-pending" in old.data, 3,
+                 "old server PONG while TLS handshake is pending")
+        slow.gate.set()
+        assert slow.registered.wait(6), c.output[-6000:]
+        print("PASS repeated /server +TLS does not move window before verification")
+    finally:
+        c.close()
+        old.close()
+        slow.close()
+
+
 def case_independent_windows(root):
     cert, context = certificate(root)
     slow, fast = Peer(context=context, mode="tls-gate"), Peer()
@@ -584,7 +613,7 @@ def case_independent_windows(root):
         c.send("/window goto 1")
         c.echo("window-one")
         c.send(f"/window server 127.0.0.1:+{slow.port}")
-        assert slow.accepted.wait(5), c.output[-6000:]
+        assert slow.handshake_started.wait(5), c.output[-6000:]
         c.send("/window goto 2")
         c.echo("window-two")
         c.send(f"/server +127.0.0.1:{fast.port}")
@@ -687,6 +716,7 @@ def main():
         case_plus_tls_refusal_keeps_plain(root)
         if not args.without_ssl:
             case_pending_window_order(root)
+            case_repeat_pending_tls(root)
             case_independent_windows(root)
         if not args.without_ssl:
             case_tls(root)
