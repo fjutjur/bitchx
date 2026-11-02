@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Full-client regressions using only an ephemeral loopback IRC server.
+
+Usage: python3 tests/network_regression.py /absolute/path/to/BitchX
+No third-party Python modules, live IRC servers, or existing user config.
+"""
+import os
+from pathlib import Path
+import queue
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+
+BINARY = str(Path(sys.argv.pop(1)).resolve())
+
+
+class Client:
+    def __init__(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="bitchx-network-")
+        self.path = Path(self.temp.name)
+        (self.path / ".BitchX").mkdir(mode=0o700)
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.listener.settimeout(10)
+        self.port = self.listener.getsockname()[1]
+        # Isolate only the child environment; never edit the user's profile.
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("IRC") and k not in ("NAME", "ENV", "BASH_ENV")}
+        env.update(HOME=str(self.path), IRCLIB=str(self.path),
+                   IRCPATH=str(self.path), TERM="xterm", LC_ALL="C.UTF-8",
+                   ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
+                   UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+        self.output = bytearray()
+        self.lines = queue.Queue()
+        self.received = []
+        self.process = subprocess.Popen(
+            [BINARY, "-d", "-A", "-q", "-n", "bxreview",
+             f"127.0.0.1:{self.port}"], cwd=self.path, env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.reader = threading.Thread(target=self._read_output, daemon=True)
+        self.reader.start()
+        self.connection = None
+        try:
+            self.connection, _ = self.listener.accept()
+            self.connection.settimeout(0.2)
+            self.server_reader = threading.Thread(target=self._read_wire, daemon=True)
+            self.server_reader.start()
+            self.wait_wire(lambda line: line.startswith(b"USER "))
+            self.send(b":test.local 001 bxreview :Welcome\r\n"
+                      b":test.local 004 bxreview test.local test-1 iow ovbnt\r\n"
+                      b":test.local 376 bxreview :End of MOTD\r\n")
+            self.command("/set AUTO_RECONNECT OFF")
+            self.command("/set FLOOD_PROTECTION OFF")
+            self.barrier("ready")
+        except BaseException:
+            self.close()
+            raise
+
+    def _read_output(self):
+        while True:
+            data = self.process.stdout.read1(65536)
+            if not data:
+                return
+            self.output.extend(data)
+
+    def _read_wire(self):
+        pending = b""
+        while True:
+            try:
+                data = self.connection.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if not data:
+                return
+            pending += data
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                line = line.rstrip(b"\r")
+                self.received.append(line)
+                self.lines.put(line)
+
+    def send(self, data):
+        self.connection.sendall(data)
+
+    def command(self, line):
+        self.process.stdin.write(line.encode() + b"\n")
+        self.process.stdin.flush()
+
+    def wait_wire(self, predicate, timeout=8):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.process.poll() is not None:
+                raise AssertionError(f"client exited {self.process.returncode}: "
+                                     + self.output[-5000:].decode(errors="replace"))
+            try:
+                line = self.lines.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if predicate(line):
+                return line
+        raise AssertionError("missing IRC response; output: "
+                             + self.output[-5000:].decode(errors="replace"))
+
+    def barrier(self, marker):
+        # A command sent on stdin establishes that preceding client commands
+        # have executed; a server PING establishes wire processing progress.
+        self.command("/quote PING :" + marker)
+        self.wait_wire(lambda line: line == b"PING :" + marker.encode())
+        self.send(b"PING :" + marker.encode() + b"\r\n")
+        self.wait_wire(lambda line: line.startswith(b"PONG ") and marker.encode() in line)
+
+    def close(self):
+        if self.process.poll() is None:
+            try:
+                self.command("/quit regression complete")
+                self.process.wait(timeout=4)
+            except (BrokenPipeError, subprocess.TimeoutExpired):
+                self.process.kill()
+                self.process.wait(timeout=4)
+        if self.connection:
+            self.connection.close()
+        self.listener.close()
+        self.reader.join(timeout=2)
+        self.process.stdout.close()
+        try:
+            self.process.stdin.close()
+        except BrokenPipeError:
+            pass
+        self.temp.cleanup()
+
+
+class ProtocolTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.addCleanup(self.client.close)
+
+    def tearDown(self):
+        c = self.client
+        if c.process.poll() is None:
+            c.command("/quit regression complete")
+        c.process.wait(timeout=5)
+        c.reader.join(timeout=2)
+        self.assertEqual(c.process.returncode, 0, c.output[-5000:])
+        self.assertNotIn(b"runtime error:", c.output)
+        self.assertNotIn(b"ERROR: AddressSanitizer", c.output)
+
+    def test_malformed_protocol(self):
+        lines = [b"", b"\r", b":", b":test.local", b":test.local CAP",
+                 b":test.local CAP bxreview", b":test.local 004 bxreview",
+                 b":test.local 302 bxreview :nick*x@y", b":test.local 329 bxreview #test",
+                 b":test.local 329 bxreview #test 99999999999999999",
+                 b":test.local 317 bxreview peer 42 99999999999999999 :idle"]
+        for cmd in (b"PRIVMSG", b"NOTICE"):
+            for value in (b"99999999999999999", b"-99999999999999999", b"", b"oops"):
+                lines.append(b":peer!u@h " + cmd + b" bxreview :\x01UTC " + value + b"\x01")
+        for command in (b"JOIN", b"MODE", b"KICK", b"NICK", b"TOPIC", b"INVITE", b"SILENCE"):
+            lines.extend((b":peer!u@h " + command, b":peer!u@h " + command + b" :"))
+        self.client.send(b"\r\n".join(lines) + b"\r\n")
+        self.client.barrier("malformed-survived")
+
+    def test_overlong_line_does_not_inject_tail(self):
+        c = self.client
+        c.send(b"x" * 4096 + b"PING :smuggled\r\nPING :after-long-line\r\n")
+        c.wait_wire(lambda line: line.startswith(b"PONG ") and b"after-long-line" in line)
+        self.assertFalse(any(b"smuggled" in line for line in c.received))
+
+    def test_ansi_expansion_stays_bounded(self):
+        c = self.client
+        c.command("/set MANGLE_INBOUND ANSI")
+        c.barrier("mangler-ready")
+        # 8-bit CSI renders as three bytes; cursor movement expands still
+        # further. Neither is allowed to overrun a MODE handler's buffer.
+        c.send(b":peer!u@h MODE #test +k " + b"\x9b" * 1000 + b"\r\n")
+        c.send(b":peer!u@h MODE #test +k " + b"\x1b[256C" * 20 + b"\r\n")
+        c.barrier("expanded-survived")
+        self.assertIn(b"Dropped a server line", c.output)
+
+    def test_private_save_and_symlink_refusal(self):
+        c = self.client
+        settings = c.path / "saved-settings"
+        c.command(f"/saveirc -all -file {settings}")
+        c.barrier("settings-saved")
+        self.assertTrue(settings.is_file())
+        self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
+        old = settings.read_bytes()
+        self.assertTrue(old)
+        link = c.path / "save-link"
+        link.symlink_to(settings)
+        c.command(f"/saveirc -all -file {link}")
+        c.barrier("unsafe-save-refused")
+        self.assertEqual(settings.read_bytes(), old)
+        self.assertIn(b"Error opening", c.output)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
