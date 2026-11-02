@@ -116,6 +116,56 @@ class Downloads(unittest.TestCase):
         self.send_file(listener, b"new", 3)
         self.assertEqual((c.path / "resume.bin").read_bytes(), b"oldnew")
 
+    def test_resumed_outgoing_send_delivers_suffix_and_finishes(self):
+        c = self.client
+        c.command("/set DCC_BLOCK_SIZE 16")
+        c.barrier("send-resume-settings")
+        payload = b"already-sent:remaining-payload"
+        offset = len(b"already-sent:")
+        for fast, relative in ((False, False), (False, True), (True, False), (True, True)):
+            with self.subTest(fast=fast, relative=relative):
+                c.command(f"/set DCC_FAST {'ON' if fast else 'OFF'}")
+                c.barrier(f"send-resume-fast-{fast}-relative-{relative}")
+                name = f"send-resume-{fast}-{relative}.bin"
+                (c.path / name).write_bytes(payload)
+                c.command(f"/dcc send peer {c.path / name}")
+                offer = c.wait_wire(lambda line: b"\x01DCC SEND " in line)
+                fields = offer.split(b"\x01DCC SEND ", 1)[1].split(b"\x01", 1)[0].split()
+                self.assertEqual(fields[0], name.encode())
+                self.assertEqual(int(fields[-1]), len(payload))
+                port = int(fields[-2])
+                c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC RESUME {name} {port} {offset}\x01\r\n".encode())
+                accept = c.wait_wire(lambda line: b"\x01DCC ACCEPT " in line)
+                self.assertIn(f"DCC ACCEPT {name} {port} {offset}".encode(), accept)
+
+                with socket.create_connection(("127.0.0.1", port), timeout=3) as peer:
+                    peer.settimeout(3)
+                    received = bytearray()
+                    while len(received) < 16:
+                        block = peer.recv(16 - len(received))
+                        self.assertTrue(block, "resumed SEND ended before its suffix")
+                        received.extend(block)
+                    if not fast:
+                        final_ack = len(payload) - offset if relative else len(payload)
+                        peer.sendall(struct.pack("!I", final_ack))
+                        peer.settimeout(0.25)
+                        with self.assertRaises(socket.timeout):
+                            peer.recv(1)  # an early final-position ACK cannot finish the send
+                        peer.settimeout(3)
+                    peer.sendall(struct.pack("!I", len(received) + (0 if relative else offset)))
+                    while len(received) < len(payload) - offset:
+                        block = peer.recv(len(payload) - offset - len(received))
+                        self.assertTrue(block, "resumed SEND ended before its suffix")
+                        received.extend(block)
+                    self.assertEqual(received, payload[offset:])
+                    peer.sendall(struct.pack("!I", len(received) + (0 if relative else offset)))
+                    try:
+                        tail = peer.recv(1)
+                    except socket.timeout:
+                        self.fail("resumed SEND stalled after final ACK")
+                    self.assertEqual(tail, b"", "resumed SEND did not finish after final ACK")
+                c.barrier(f"send-resume-complete-{fast}-{relative}")
+
     def test_changed_resume_file_drops_pending_offer(self):
         c = self.client
         c.command("/set DCC_AUTOGET ON")
