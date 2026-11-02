@@ -847,23 +847,54 @@ void	do_server (fd_set *rd, fd_set *wr)
 #ifdef NON_BLOCKING_CONNECTS
 		if (((des = server_list[i].write) > -1) && FD_ISSET(des, wr) && !(server_list[i].login_flags & SF_LOGGED_IN))
 		{
-			struct sockaddr_in sa;
-			socklen_t salen = sizeof(struct sockaddr_in);
+			int socket_error = 0;
+			socklen_t error_len = sizeof socket_error;
+			struct sockaddr_storage peer_addr;
+			socklen_t peer_len = sizeof peer_addr;
 
-			if (getpeername(des, (struct sockaddr *) &sa, &salen) != -1)
+			/* A failed nonblocking connect is writable too. getpeername()
+			 * leaves it in the fd set forever; SO_ERROR completes the check. */
+			if (getsockopt(des, SOL_SOCKET, SO_ERROR, &socket_error, &error_len) < 0)
+				socket_error = errno;
+			if (socket_error)
 			{
-#ifdef HAVE_LIBSSL
-				if (!server_list[i].ssl_fd || server_list[i].ssl_error == SSL_ERROR_WANT_WRITE)
+				int try_once = server_list[i].try_once;
+				unsigned long before = server_list[i].tls_slot_change;
+				char *host = m_strdup(server_list[i].name);
+				int port = server_list[i].port;
+
+				say("Unable to connect to port %d of server %s: %s", port,
+				    host, strerror(socket_error));
+				new_free(&host);
+				/* A diagnostic hook may have changed this slot. */
+				if (i < number_of_servers && server_list[i].tls_slot_change == before &&
+				    server_list[i].write == des)
 				{
-#endif
-					int try_once = server_list[i].try_once;
-					server_list[i].connect_wait = 0;
-					if (finalize_server_connect(i, server_list[i].c_server) && !try_once)
+					unsigned long closed_seq = server_slot_change + 1;
+					server_list[i].reconnecting = 1;
+					close_server(i, empty_string);
+					if (!try_once && i < number_of_servers &&
+					    server_list[i].tls_slot_change == closed_seq)
 						server_lost(i);
-#ifdef HAVE_LIBSSL
 				}
-#endif
+				/* close_server() closed des; do not read it below. */
+				continue;
 			}
+			/* SO_ERROR can be zero while connect is still in progress.
+			 * Only a peer address proves that the TCP socket is connected. */
+			if (getpeername(des, (struct sockaddr *)&peer_addr, &peer_len) < 0)
+				continue;
+#ifdef HAVE_LIBSSL
+			if (!server_list[i].ssl_fd || server_list[i].ssl_error == SSL_ERROR_WANT_WRITE)
+			{
+#endif
+				int try_once = server_list[i].try_once;
+				server_list[i].connect_wait = 0;
+				if (finalize_server_connect(i, server_list[i].c_server) && !try_once)
+					server_lost(i);
+#ifdef HAVE_LIBSSL
+			}
+#endif
 		}
 #endif
 		/* A connection diagnostic hook may have deleted this entry. */

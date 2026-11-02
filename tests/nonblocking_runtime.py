@@ -194,13 +194,24 @@ def unused_port():
         return sock.getsockname()[1]
 
 
+def cpu_seconds(pid):
+    # /proc stat's comm field may contain spaces; fields after ')' begin at 3.
+    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
 def case_refused_silent_closed(root):
     c = Client(root / "refused")
     try:
         port = unused_port()
+        c.send("/set auto_reconnect off")
+        c.send("/set connect_timeout 10")
         c.send(f"/server 127.0.0.1:{port}")
+        c.wait(f"Unable to connect to port {port}", 3)
+        before = cpu_seconds(c.proc.pid)
+        time.sleep(0.4)
+        assert cpu_seconds(c.proc.pid) - before < 0.25, "refused socket kept the event loop busy"
         c.echo("refused-responsive")
-        c.wait(f"port {port}")
         for mode in ("silent", "close"):
             p = Peer(mode=mode)
             c.send("/set connect_timeout 2")
@@ -215,6 +226,25 @@ def case_refused_silent_closed(root):
         c.close()
 
 
+def case_refused_hook(root):
+    replacement = Peer()
+    c = Client(root / "refused-hook")
+    try:
+        refused = unused_port()
+        c.send('/^on ^window "*Unable to connect to port*" '
+               f'{{disconnect 1;server -delete 1;server 127.0.0.1:{replacement.port}}}')
+        c.send(f"/server 127.0.0.1:{refused}")
+        assert replacement.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        replacement.send(b"PING :after-refused-hook\r\n")
+        wait_for(lambda: b"PONG after-refused-hook" in replacement.data, 3,
+                 "replacement server PONG")
+        c.echo("refused-hook-survived")
+        print("PASS refused-connect diagnostic hook may replace its server")
+    finally:
+        c.close()
+        replacement.close()
+
+
 def case_pending_timeout(root):
     pending, fallback = Pending(), Peer()
     c = Client(root / "timeout")
@@ -227,6 +257,9 @@ def case_pending_timeout(root):
         c.send(f"/server 127.0.0.1:{pending.port}")
         c.wait(f"Connecting to port {pending.port}")
         c.echo("pending-responsive")
+        before = cpu_seconds(c.proc.pid)
+        time.sleep(0.4)
+        assert cpu_seconds(c.proc.pid) - before < 0.25, "pending socket kept the event loop busy"
         assert fallback.registered.wait(9), c.output[-6000:].decode(errors="replace")
         print("PASS pending TCP connect stays responsive and fails over at CONNECT_TIMEOUT")
     finally:
@@ -486,6 +519,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="bitchx-nonblocking-") as temp:
         root = Path(temp)
         case_refused_silent_closed(root)
+        case_refused_hook(root)
         case_pending_timeout(root)
         case_pending_commands(root)
         case_two_servers(root)
