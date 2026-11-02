@@ -3373,37 +3373,63 @@ BUILT_IN_COMMAND(evalserver)
 
 #if defined(WINNT) || defined(__EMX__) || defined(__CYGWIN__) || defined(WANT_IDENTD)
 
+/* RFC 1413 request: two decimal port numbers separated by a comma. */
+static int identd_ports(const char *input, unsigned int *local, unsigned int *remote)
+{
+	unsigned int *ports[2] = { local, remote };
+	char *end;
+	unsigned long value;
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		while (*input == ' ' || *input == '\t')
+			input++;
+		if (*input < '0' || *input > '9')
+			return 0;
+		errno = 0;
+		value = strtoul(input, &end, 10);
+		/* Keep the range accepted before this change. */
+		if (errno || value < 1 || value > 65534)
+			return 0;
+		*ports[i] = (unsigned int)value;
+		input = end;
+		while (*input == ' ' || *input == '\t')
+			input++;
+		if (i == 0 && *input++ != ',')
+			return 0;
+	}
+	while (*input == '\r' || *input == '\n' || *input == ' ' || *input == '\t')
+		input++;
+	return *input == '\0';
+}
+
 void identd_read(int s)
 {
 char buffer[100];
-char *bufptr;
 unsigned int lport = 0, rport = 0;
-	*buffer = 0;
-	bufptr = buffer;
+int received;
 
 	already_identd++;
-	if (recv(s, buffer, sizeof(buffer)-1, 0) <=0)
+	received = recv(s, buffer, sizeof(buffer)-1, 0);
+	if (received <= 0)
 	{
 		put_it("ERROR in identd request");
 		close_socketread(s);
 		already_identd = 0;
 		return;
 	}
-	if (sscanf(bufptr, "%d , %d", &lport, &rport) == 2)
+	/* recv does not terminate strings.  Reject full (possibly truncated)
+	 * requests and embedded NULs before parsing. */
+	if (received < (int)sizeof(buffer) - 1 && !memchr(buffer, '\0', received))
 	{
-		if (lport < 1 || rport < 1 || lport > 65534 || rport > 65534)
+		buffer[received] = '\0';
+		if (identd_ports(buffer, &lport, &rport))
 		{
-			close_socketread(s);
-			put_it("ERROR port for identd bad [%d:%d]", lport, rport);
-			already_identd = 0;
-			return;
+			/* Bound username even if its array lost its terminator. */
+			dcc_printf(s, "%u , %u : USERID : UNIX : %.*s\r\n", lport, rport, NAME_LEN, username);
+			set_socketflags(identd, now);
 		}
-		sprintf(buffer, "%hu , %hu : USERID : UNIX : %s", lport, rport, username);
-		dcc_printf(s, "%s\r\n", buffer);
-#if 0
-		put_it("'Sent IDENTD request %s", buffer);
-#endif
-		set_socketflags(identd, now);
 	}
 	close_socketread(s);
 }
