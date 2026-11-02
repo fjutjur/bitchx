@@ -24,7 +24,7 @@ export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
 export CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer --param asan-globals=0"
 export TEST_CFLAGS="$CFLAGS"
 run() { printf '\nRunning %s\n' "$*"; timeout 240 "$@"; }
-for test in private_file download_file display-boundaries identd-request reattach; do
+for test in private_file download_file display-boundaries identd-request reattach test_sasl; do
     run sh "tests/$test.sh"
 done
 run python3 tests/network_regression.py "$client"
@@ -33,7 +33,7 @@ run python3 tests/reattach_integration.py "$client" "$helper" --check-retry
 # Test the transport policy in both configurations, including refusal when
 # SSL support is absent. Do not contact configured or compiled-in networks.
 if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then
-    for test in test_tls_pins test_tls_policy test_sasl; do
+    for test in test_tls_pins test_tls_policy; do
         run sh "tests/$test.sh"
     done
     run python3 tests/test_tls_connections.py "$client"
