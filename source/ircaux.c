@@ -2899,16 +2899,13 @@ char *BX_stripdev(char *ttynam)
 	return ttynam;
 }
 
+#include "reattach.h"
+
 const char *init_socketpath(void)
 {
 	static char socket_path[BIG_BUFFER_SIZE];
 
-	snprintf(socket_path, sizeof socket_path, "%s/.BitchX/screens", my_path);
-
-	if (mkdir(socket_path, 0700) != -1)
-		(void)chown(socket_path, getuid(), getgid());
-
-	return socket_path;
+	return bx_attach_socketpath(my_path, socket_path, sizeof socket_path);
 }
 
 /*
