@@ -77,17 +77,28 @@ unsigned long server_connection_stamp(int refnum)
 	return server_list[refnum].tls_slot_change;
 }
 
-int find_server_connection(unsigned long stamp)
+int find_server_slot(unsigned long stamp)
 {
 	int refnum;
 
 	if (!stamp)
 		return -1;
 	for (refnum = 0; refnum < number_of_servers; refnum++)
-		if (server_list[refnum].tls_slot_change == stamp &&
-		    server_list[refnum].read != -1)
+		if (server_list[refnum].tls_slot_change == stamp)
 			return refnum;
 	return -1;
+}
+
+int find_server_connection(unsigned long stamp)
+{
+	int refnum = find_server_slot(stamp);
+	return refnum >= 0 && server_list[refnum].read != -1 ? refnum : -1;
+}
+
+/* close_server() assigns this stamp before calling any close callback. */
+unsigned long next_server_slot_stamp(void)
+{
+	return server_slot_change + 1;
 }
 
 	int	primary_server = -1;
@@ -969,16 +980,40 @@ void	do_server (fd_set *rd, fd_set *wr)
 				case -1: /* EOF condition */
 					{
 						int try_once = server_list[i].try_once;
+						unsigned long source_stamp = server_connection_stamp(i);
+						unsigned long closed_stamp;
+						int source_index;
 
-						/* Try to make sure output goes to the correct window */
+						/* The diagnostic can run a WINDOW hook that moves this server. */
 						if(server_list[i].server_change_refnum > -1)
 							set_display_target_by_winref(server_list[i].server_change_refnum);
 						say("Connection closed from %s: %s", server_list[i].name, dgets_strerror(dgets_errno));
-
+						source_index = find_server_connection(source_stamp);
+						if (source_index < 0)
+							{
+								from_server = primary_server;
+								goto done;
+							}
+						i = last_server = from_server = source_index;
+						closed_stamp = next_server_slot_stamp();
 						server_list[i].reconnecting = 1;
 						close_server(i, empty_string);
+						source_index = find_server_slot(closed_stamp);
+						if (source_index < 0)
+							{
+								from_server = primary_server;
+								goto done;
+							}
+						i = source_index;
 						if (!try_once)
 							server_lost(i);
+						source_index = find_server_slot(closed_stamp);
+						if (source_index < 0)
+							{
+								from_server = primary_server;
+								goto done;
+							}
+						i = source_index;
 						break;
 					}
 				default:

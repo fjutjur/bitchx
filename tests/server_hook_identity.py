@@ -131,5 +131,47 @@ class ServerHookIdentityTests(unittest.TestCase):
         wait_output(c, b"after-source-delete")
 
 
+    def test_eof_window_hook_deletes_preceding_entry(self):
+        c = self.client
+        c.command('/on +WINDOW "*Connection closed from*" {server -delete 0}')
+        c.command("/echo eof-hook-ready")
+        wait_output(c, b"eof-hook-ready")
+        self.peer.close()
+        wait_output(c, b"Deleting server [0]")
+        c.command("/echo after-eof-shift")
+        wait_output(c, b"after-eof-shift")
+
+    def test_464_hook_preserves_registered_source(self):
+        c = self.client
+        c.command('/on +464 "*" {server -delete 0;server -add 127.0.0.1:2}')
+        c.command("/echo password-hook-ready")
+        wait_output(c, b"password-hook-ready")
+        self.peer.send(b":test.local 464 bxreview :Password mismatch\r\n")
+        wait_output(c, b"Deleting server [0]")
+        c.command("/echo after-464")
+        wait_output(c, b"after-464")
+        self.assertNotIn(b"Password required for connection", c.output)
+        self.peer.send(b"PING :after-464\r\n")
+        self.peer.wait_wire(lambda line: line.startswith(b"PONG ") and
+                            b"after-464" in line)
+
+    def test_465_hook_deletes_the_original_source(self):
+        c = self.client
+        c.command("/server -add 127.0.0.1:1")
+        c.command('/on +465 "*" {server -delete 0;server -add 127.0.0.1:2}')
+        c.command("/echo banned-hook-ready")
+        wait_output(c, b"banned-hook-ready")
+        self.peer.send(b":test.local 465 bxreview :Banned\r\n")
+        wait_output(c, b"Deleting server [0]")
+        saved = c.path / "after-465.servers"
+        c.command(f"/server -save {saved}")
+        c.command("/echo after-465-save")
+        wait_output(c, b"after-465-save")
+        servers = saved.read_text()
+        self.assertNotIn(f":{self.peer.port}", servers)
+        self.assertIn(":1", servers)
+        self.assertIn(":2", servers)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
