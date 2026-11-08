@@ -43,6 +43,7 @@ if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
 fi
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
+run python3 tests/dcc_erase_hook.py "$client"
 run python3 tests/native_display.py "$client"
 run python3 tests/reattach_integration.py "$client" "$helper" --check-retry
 # Test the transport policy in both configurations, including refusal when
