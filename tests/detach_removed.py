@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Native detach is rejected without creating a reconnect endpoint or child."""
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import tempfile
+import time
+
+from network_regression import BINARY, Client
+
+MESSAGE = b'Native detach is unavailable; run BitchX inside tmux or screen.'
+
+
+def tcp_listeners(pid):
+    inodes = set()
+    for fd in Path(f'/proc/{pid}/fd').iterdir():
+        try:
+            match = re.fullmatch(r'socket:\[(\d+)\]', os.readlink(fd))
+        except OSError:
+            continue
+        if match:
+            inodes.add(match.group(1))
+    listeners = set()
+    for table in ('/proc/net/tcp', '/proc/net/tcp6'):
+        if not Path(table).exists():
+            continue
+        for line in Path(table).read_text().splitlines()[1:]:
+            fields = line.split()
+            if fields[3] == '0A' and fields[9] in inodes:
+                listeners.add((table, fields[1]))
+    return listeners
+
+
+c = Client()
+try:
+    pid = c.process.pid
+    listeners_before = tcp_listeners(pid)
+    c.command('/detach')
+    deadline = time.monotonic() + 3
+    while MESSAGE not in c.output and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert MESSAGE in c.output, c.output[-1800:]
+    c.barrier('detach-rejected')
+    assert c.process.pid == pid and c.process.poll() is None
+    assert not (c.path / '.BitchX' / 'screens').exists()
+    assert not (c.path / '.BitchX' / 'pid.bxreview').exists()
+    assert tcp_listeners(pid) <= listeners_before
+finally:
+    c.close()
+    assert c.process.returncode == 0, c.output[-2500:]
+    assert b'ERROR: AddressSanitizer' not in c.output
+    assert b'runtime error:' not in c.output
+
+with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith('IRC') and key not in ('NAME', 'ENV', 'BASH_ENV')}
+    env.update(HOME=home, IRCLIB=home, IRCPATH=home, TERM='xterm')
+    for option in ('-b', '-B', '-R'):
+        process = subprocess.Popen([BINARY, option, '-N', '-A', '-q'],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, env=env,
+                                   start_new_session=True)
+        try:
+            output, error = process.communicate(timeout=5)
+            assert process.returncode != 0, (option, output, error)
+            assert MESSAGE in error, (option, output, error)
+            assert not (Path(home) / '.BitchX' / 'screens').exists()
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            if process.poll() is None:
+                process.wait(timeout=2)
+
+print('detach removal PASS', flush=True)

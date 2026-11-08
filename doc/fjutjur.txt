@@ -123,28 +123,20 @@ DCC
    connecting and appending.
 
 
-Detach and reattach
--------------------
+Native detach removed in FJUTJUR-2.0.0
+--------------------------------------
 
- /detach and scr-bx keep their existing local protocol. Reconnect requests
- must now contain a complete frame, terminated strings, a valid cookie,
- and sensible terminal dimensions (2..1000 rows and columns). Malformed
- requests are rejected before checking the optional password. Short reads
- are assembled with an absolute timeout rather than accepted as a frame.
- The local handshake can still occupy the client for up to five seconds;
- making it fully asynchronous is a separate change.
+ /DETACH now reports that native detach is unavailable and keeps the client
+ running in the foreground. Startup options -b, -B and -R are rejected;
+ DETACH_ON_HUP and the scr-bx helper are removed. Existing scripts and
+ settings that request them need updating. For a session that survives a
+ closed terminal, start BitchX inside tmux or screen. scr-bx from an older
+ release cannot attach to this version. The unrelated -P PID-file option
+ remains available.
 
- Reconnect cookies come from /dev/urandom; failure prevents detaching.
- ~/.BitchX must belong to you and must not be writable by others. Its
- screens directory must belong to you and have mode 0700. Neither may be
- a symbolic link. These checks do not change existing permissions for you;
- fix an intentional shared or linked setup before using /detach.
-
- Cookie files are created exclusively with mode 0600. scr-bx rejects
- symlinks, hard links, nonregular files, nonprivate files and malformed
- cookies. It always connects to 127.0.0.1. Normal /detach now initializes
- its PID file even when the client was started without -P.
-
+ These changes remove the old local reconnect listener, screen cookie files
+ and background child. They do not remove /WINDOW CREATE or its wserv helper.
+ Older upstream FAQ pages describing /DETACH and scr-bx are historical.
 
 
 WINDOW CREATE helper
@@ -155,14 +147,13 @@ WINDOW CREATE helper
  connects or the ten-second wait fails. This keeps other local users from
  connecting as a terminal. The temporary directory path does not come from
  TMPDIR or HOME. On systems without Unix domain sockets, this command fails
- closed. This path is separate from /detach and scr-bx.
+ closed. This path is separate from the removed native detach feature.
 
- BitchX and wserv now use a different helper argument and must be upgraded
- and rolled back together. The default wserv location is under IRCLIB
- (normally /usr/local/lib/bx/wserv); replacing only the versioned BitchX
- binary leaves /WINDOW CREATE unusable. Stage the matching helper under the
- local installation procedure before activating the new client, and retain
- the previous helper for rollback.
+ BitchX embeds its wserv path at build time. A default build uses
+ IRCLIB/wserv (normally /usr/local/lib/bx/wserv); that shared path does not
+ provide independent rollback for versioned clients. Build each versioned
+ BitchX with a release-specific helper path, stage its matching wserv there
+ before activating it, and retain the previous client and helper for rollback.
 
 
 FJUTJUR-1.2.0 upgrade and rollback
@@ -174,10 +165,8 @@ FJUTJUR-1.2.0 upgrade and rollback
  negotiation was already nonblocking so a partial record could not stall
  the client.
 
- Keep matching versioned BitchX and scr-bx binaries when upgrading or
- rolling back. The helper contains its own fixes; replacing only BitchX
- does not update scr-bx. Follow your local installation procedure rather
- than overwriting the previous binaries.
+ Earlier FJUTJUR releases paired BitchX with scr-bx. FJUTJUR-2.0.0
+ removes that helper and native detach; use the migration guidance above.
 
  Saved TLS entries now retain a +port marker. FJUTJUR-1.1.0 reads +6697
  as a numeric port but does not restore TLS from it: it may connect in

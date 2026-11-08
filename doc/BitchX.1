@@ -3,7 +3,7 @@
 BitchX \- The Ultimate IRC Client
 .SH SYPNOSIS
 .B BitchX
-[-aAbBcdfFHilLnNpPqrvxZ]
+[-aAcdfFHilLnNpPqrvxZ]
 .SH DESCRIPTION
 .B BitchX
 is a VERY heavily modified ircII client.  It includes many things such as
@@ -13,7 +13,7 @@ to script things in
 because unlike plain, vanilla ircII, half the script does not have to be
 devoted to changing the appearance of ircII.  It also includes many other
 new features, such as port scanning, advanced TCL, a CD player, a mail
-client, screening process, etc.
+client, etc.
 
 .B BitchX
 - Based on EPIC Software Labs
@@ -27,13 +27,9 @@ Adds default servers and command line servers to server list.
 .I -A
 Do not display the startup ansi.
 .TP
-.I -b
-Load .bitchxrc or .ircrc after connecting to a server.
-.TP
-.I -B
-Force 
-.B BitchX
-to fork and return you to a shell. pid check on.
+.I -b, -B, -R
+No longer accepted. BitchX prints a migration message and
+exits; run it inside tmux or screen to keep a session after closing a terminal.
 .TP
 .I -c <channel>
 Joins <channel> on startup.
@@ -188,11 +184,10 @@ Default random quit messages.  NOTE: Must be copied from /usr/local/lib/bx/
 .I /usr/local/lib/bx/BitchX.help
 .B BitchX 
 help file.
-.TP
-.I ~/.BitchX/screens
-Screen storage for a detached
-.BR BitchX
-session.
+.PP
+Native /DETACH and the scr-bx reattach helper are unavailable in
+FJUTJUR-2.0.0. /WINDOW CREATE still uses the separately installed wserv
+helper at the path compiled into BitchX.
 .PP
 
 .SH OBTAINING
