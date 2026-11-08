@@ -11,7 +11,6 @@ import os
 from pathlib import Path
 import pty
 import select
-import signal
 import socket
 import ssl
 import struct
@@ -397,30 +396,23 @@ def case_pending_exit(root):
         pending.close()
 
 
-def case_pending_detach(root):
+def case_pending_detach_rejected(root):
     pending = Pending()
-    home = root / "detach"
+    home = root / "detach-rejected"
     c = Client(home)
-    detached_pid = None
+    pid = c.proc.pid
     try:
         c.send(f"/server 127.0.0.1:{pending.port}")
         c.wait(f"Connecting to port {pending.port}")
         c.send("/detach")
-        wait_for(lambda: c.proc.poll() is not None, 5, "detach parent exit")
-        pidfile = home / ".BitchX" / "pid.review"
-        wait_for(pidfile.exists, 5, "detached child PID file")
-        detached_pid = int(pidfile.read_text().strip())
-        os.kill(detached_pid, 0)
-        print("PASS /detach returns during pending TCP connect")
+        c.wait("Native detach is unavailable; run BitchX inside tmux or screen.")
+        c.echo("detach-rejected-responsive")
+        assert c.proc.pid == pid and c.proc.poll() is None
+        assert not (home / ".BitchX" / "screens").exists()
+        assert not (home / ".BitchX" / "pid.review").exists()
+        print("PASS /detach is rejected and input continues during pending TCP connect")
     finally:
-        if detached_pid:
-            os.kill(detached_pid, signal.SIGTERM)
-            try:
-                wait_for(lambda: not Path(f"/proc/{detached_pid}").exists(), 3,
-                         "detached child exit")
-            except AssertionError:
-                os.kill(detached_pid, signal.SIGKILL)
-        c.kill()
+        c.close()
         pending.close()
 
 
@@ -709,7 +701,7 @@ def main():
         case_pending_commands(root)
         case_two_servers(root)
         case_pending_exit(root)
-        case_pending_detach(root)
+        case_pending_detach_rejected(root)
         case_reconnect(root)
         case_connect_hooks(root)
         case_disconnect_hook(root)

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Configured/built tree required. Every client fixture uses temporary settings
-# and an explicit loopback server (or -N for a disconnected reattach test).
+# and an explicit loopback server (or -N for disconnected connect tests).
 set -eu
 src=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "${1:-}" != --scoped ]; then
@@ -10,9 +10,8 @@ fi
 shift
 cd "$src"
 client=${1:-"$src/source/BitchX"}
-helper=${2:-"$src/source/scr-bx"}
-test -x "$client" && test -x "$helper" && test -f include/defs.h || {
-    echo 'Configure and build BitchX and scr-bx before running the suite.' >&2
+test -x "$client" && test -f include/defs.h || {
+    echo 'Configure and build BitchX before running the suite.' >&2
     exit 1
 }
 # Historical process-exit allocations are outside this suite's scope. All
@@ -24,7 +23,7 @@ export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
 export CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer --param asan-globals=0"
 export TEST_CFLAGS="$CFLAGS"
 run() { printf '\nRunning %s\n' "$*"; timeout 240 "$@"; }
-for test in private_file download_file display-boundaries identd-request reattach test_sasl; do
+for test in private_file download_file display-boundaries identd-request test_sasl; do
     run sh "tests/$test.sh"
 done
 run python3 tests/network_regression.py "$client"
@@ -45,7 +44,7 @@ run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"
 run python3 tests/native_display.py "$client"
-run python3 tests/reattach_integration.py "$client" "$helper" --check-retry
+run python3 tests/detach_removed.py "$client"
 # Test the transport policy in both configurations, including refusal when
 # SSL support is absent. Do not contact configured or compiled-in networks.
 if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then

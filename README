@@ -1,5 +1,5 @@
-BitchX 1.2.1 / FJUTJUR
-======================
+BitchX 1.2.1 / FJUTJUR-2.0.0
+============================
 
 A maintained fork of the classic terminal IRC client, based on the
 SourceForge tree at eaf6456 (2019-12-28).
@@ -13,6 +13,8 @@ Changes since upstream
  - Server TLS with certificate/hostname checks and SHA-256 certificate pins.
  - Fixes for malformed IRC and DCC input, buffer bounds and command injection.
  - Safer signal handling, DCC cleanup and compiler/linker hardening.
+ - Native detach and scr-bx removed; run BitchX inside tmux or screen for
+   sessions that must survive closing a terminal.
 
 Build
 -----
