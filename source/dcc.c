@@ -413,6 +413,7 @@ void dcc_reap(void)
 void BX_erase_dcc_info(int s, int reject, char *format, ...)
 {
 DCC_int *n = NULL;
+DCC_int *original = check_dcc_socket(s) ? (DCC_int *)get_socketinfo(s) : NULL;
 SocketList *s1;
 static time_t last_reject = 0;
 
@@ -425,6 +426,9 @@ static time_t last_reject = 0;
 		va_end(args);
 		put_it("%s", buffer);
 	}
+	/* A WINDOW hook on the diagnostic may already have closed this DCC. */
+	if (original && get_socketinfo(s) != original)
+		return;
 	dcc_update_stats(s);
 
 	s1 = get_socket(s);
