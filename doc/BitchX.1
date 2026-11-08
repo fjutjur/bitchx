@@ -3,7 +3,7 @@
 BitchX \- The Ultimate IRC Client
 .SH SYPNOSIS
 .B BitchX
-[-aAcdfFHilLnNpPqrvxZ]
+[-aAbcdfFHilLnNpPqrvxZ]
 .SH DESCRIPTION
 .B BitchX
 is a VERY heavily modified ircII client.  It includes many things such as
@@ -27,7 +27,10 @@ Adds default servers and command line servers to server list.
 .I -A
 Do not display the startup ansi.
 .TP
-.I -b, -B, -R
+.I -b
+Load .bitchxrc or .ircrc after connecting to a server, rather than at startup.
+.TP
+.I -B, -R
 No longer accepted. BitchX prints a migration message and
 exits; run it inside tmux or screen to keep a session after closing a terminal.
 .TP

@@ -127,7 +127,8 @@ Native detach removed in FJUTJUR-2.0.0
 --------------------------------------
 
  /DETACH now reports that native detach is unavailable and keeps the client
- running in the foreground. Startup options -b, -B and -R are rejected;
+ running in the foreground. Startup options -B and -R are rejected;
+ lowercase -b still delays script loading until the first connection.
  DETACH_ON_HUP and the scr-bx helper are removed. Existing scripts and
  settings that request them need updating. For a session that survives a
  closed terminal, start BitchX inside tmux or screen. scr-bx from an older

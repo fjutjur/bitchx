@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
     env = {key: value for key, value in os.environ.items()
            if not key.startswith('IRC') and key not in ('NAME', 'ENV', 'BASH_ENV')}
     env.update(HOME=home, IRCLIB=home, IRCPATH=home, TERM='xterm')
-    for option in ('-b', '-B', '-R'):
+    for option in ('-B', '-R'):
         process = subprocess.Popen([BINARY, option, '-N', '-A', '-q'],
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, env=env,
@@ -74,5 +74,18 @@ with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
                 pass
             if process.poll() is None:
                 process.wait(timeout=2)
+
+    script = Path(home) / 'startup.bx'
+    script.write_text('echo STARTUP-SCRIPT-LOADED\n')
+    for delayed in (False, True):
+        command = [BINARY] + (['-b'] if delayed else []) + [
+            '-d', '-A', '-N', '-n', 'bxreview', '-l', str(script), '127.0.0.1:1']
+        result = subprocess.run(command, input=b'/echo FOREGROUND-READY\n/quit\n',
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env=env, timeout=8)
+        assert result.returncode == 0, (command, result.stdout, result.stderr)
+        assert b'FOREGROUND-READY' in result.stdout, result.stdout
+        assert (b'STARTUP-SCRIPT-LOADED' in result.stdout) == (not delayed), result.stdout
+        assert MESSAGE not in result.stdout + result.stderr
 
 print('detach removal PASS', flush=True)
