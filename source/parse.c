@@ -1947,6 +1947,20 @@ unsigned long total = 0;
 	put_it("DEBUG_MSG: Total bytes received %ld", total);
 }
 
+/* Hooks may compact server_list or change from_server with /SERVER -ADD. */
+static int restore_server_source(unsigned long stamp)
+{
+	int refnum;
+
+	if (!stamp)
+		return 1;
+	refnum = find_server_connection(stamp);
+	if (refnum < 0)
+		return 0;
+	from_server = parsing_server_index = refnum;
+	return 1;
+}
+
 void parse_server(char *orig_line)
 {
 	char	*from,
@@ -1963,6 +1977,8 @@ void parse_server(char *orig_line)
 #endif
 	int	loc;
 	int	cnt;
+	unsigned long source_stamp = server_connection_stamp(parsing_server_index);
+	int raw_hook_result;
 
 	if (num_protocol_cmds == -1)
 		num_protocol_cmds = NUMBER_OF_COMMANDS;
@@ -1998,11 +2014,10 @@ void parse_server(char *orig_line)
 		yell("[%d] <- [%s]", get_server_read(from_server), orig_line);
                                                                                                                                                                                                     
 	if (*orig_line == ':')
-	{
-		if (!do_hook(RAW_IRC_LIST, "%s", orig_line + 1))
-			return;
-	}
-	else if (!do_hook(RAW_IRC_LIST, "* %s", orig_line))
+		raw_hook_result = do_hook(RAW_IRC_LIST, "%s", orig_line + 1);
+	else
+		raw_hook_result = do_hook(RAW_IRC_LIST, "* %s", orig_line);
+	if (!restore_server_source(source_stamp) || !raw_hook_result)
 		return;
 
 	if (inbound_line_mangler)
@@ -2049,12 +2064,16 @@ void parse_server(char *orig_line)
 #ifdef WANT_TCL
 	if (check_tcl_raw(copy, comm))
 		return;
+	if (!restore_server_source(source_stamp))
+		return;
 #endif
 
 #ifdef WANT_DLL
 	if ((raw = find_raw_proc(comm, ArgList)))
 		if ((raw->func(comm, from, FromUserHost, ArgList)))
 			return;
+	if (!restore_server_source(source_stamp))
+		return;
 #endif
 
 #if 0

@@ -218,6 +218,10 @@ extern	int	from_server;
 extern 	int	last_server;
 extern	int	parsing_server_index;
 
+/* Identify an open connection across hooks that may move the server list. */
+unsigned long server_connection_stamp(int);
+int find_server_connection(unsigned long);
+
 extern	SGroup	*server_group_list;
 
 	void	servercmd (char *, char *, char *, char *);
