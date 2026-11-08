@@ -98,6 +98,7 @@ int	irc_port = IRC_PORT,			/* port of ircd */
 						 * current numeric! */
 	dumb_mode = 0,				/* if true, IRCII is put in
 						 * "dumb" mode */
+	bflag = 1,
 	
 	use_input = 1,				/* if 0, stdin is never
 						 * checked */
@@ -247,7 +248,8 @@ static const char * const switch_help =
 	"   -l <file>\tloads <file> in place of your " IRCRC_NAME "\n"
 	"   -L <file>\tloads <file> in place of your " IRCRC_NAME " and expands $ expandos\n"
 #if !defined(WINNT) && !defined(__EMX__)
-	"   -b, -B\tUnavailable; run BitchX inside tmux or screen.\n"
+	"   -b\t\tskip startup scripts\n"
+	"   -B\t\tUnavailable; run BitchX inside tmux or screen.\n"
 #endif
 	;
 
@@ -709,8 +711,8 @@ int old_strip_ansi = strip_ansi_in_echo;
  * syntax that would be a nasty thing to break..
  *
  * Sanity check:
- *   Supported flags: -l, -v, -c, -p, -f, -F, -L, -a, -S, -z
- *   Native detach flags -b, -B and -R are rejected with migration guidance.
+ *   Supported flags: -b, -l, -v, -c, -p, -f, -F, -L, -a, -S, -z
+ *   Native detach flags -B and -R are rejected with migration guidance.
  *   New (changed) flags: -s, -I, -i, -n
  *
  * Rules:
@@ -917,6 +919,8 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 			}
 
 			case 'b':
+				bflag = 0;
+				break;
 			case 'B':
 				fprintf(stderr, "Native detach is unavailable; run BitchX inside tmux or screen.\n");
 				exit(1);
@@ -1693,7 +1697,8 @@ int main(int argc, char *argv[], char *envp[])
 	run_level = 1;
 
 	display_bitchx(-1);
-	load_scripts();
+	if (bflag)
+		load_scripts();
 
 #ifdef GUI
 	gui_font_init();
