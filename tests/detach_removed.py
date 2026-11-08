@@ -43,6 +43,23 @@ try:
         time.sleep(0.02)
     assert MESSAGE in c.output, c.output[-1800:]
     c.barrier('detach-rejected')
+    start = len(c.output)
+    c.command('/set DETACH_ON_HUP ON')
+    deadline = time.monotonic() + 3
+    while MESSAGE not in c.output[start:] and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert MESSAGE in c.output[start:], c.output[-1800:]
+    c.barrier('detach-on-hup-rejected')
+    assert b'Value of DETACH_ON_HUP set to OFF' in c.output[start:], c.output[start:]
+    start = len(c.output)
+    c.command('/set DETACH_ON_HUP')
+    c.barrier('detach-on-hup-query')
+    query = bytes(c.output[start:]).lower()
+    assert b'detach_on_hup' in query and b'off' in query, query
+    start = len(c.output)
+    c.command('/detach')
+    c.barrier('detach-still-disabled')
+    assert MESSAGE in c.output[start:], c.output[start:]
     assert c.process.pid == pid and c.process.poll() is None
     assert not (c.path / '.BitchX' / 'screens').exists()
     assert not (c.path / '.BitchX' / 'pid.bxreview').exists()

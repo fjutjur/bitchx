@@ -129,11 +129,12 @@ Native detach removed in FJUTJUR-2.0.0
  /DETACH now reports that native detach is unavailable and keeps the client
  running in the foreground. Startup options -B and -R are rejected;
  lowercase -b still delays script loading until the first connection.
- DETACH_ON_HUP and the scr-bx helper are removed. Existing scripts and
- settings that request them need updating. For a session that survives a
- closed terminal, start BitchX inside tmux or screen. scr-bx from an older
- release cannot attach to this version. The unrelated -P PID-file option
- remains available.
+ The scr-bx helper is removed. DETACH_ON_HUP remains recognized for settings
+ compatibility but is always OFF, cannot enable detach, and is not saved.
+ Setting it ON reports the same migration message. Update scripts that depend
+ on native detach. For a session that survives a closed terminal, start BitchX
+ inside tmux or screen. scr-bx from an older release cannot attach to this
+ version. The unrelated -P PID-file option remains available.
 
  These changes remove the old local reconnect listener, screen cookie files
  and background child. They do not remove /WINDOW CREATE or its wserv helper.
