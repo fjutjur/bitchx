@@ -5,6 +5,7 @@
  */
  
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(userlist_c)
 #include "struct.h"
@@ -1555,7 +1556,7 @@ BUILT_IN_COMMAND(savelists)
 	
 	snprintf(thefile, sizeof thefile, "%s/%s.sav", get_string_var(CTOOLZ_DIR_VAR), version);
 	if ((p = expand_twiddle(thefile)))
-		outfile = fopen(p, "w");
+		outfile = bx_fopen_private(p, 0);
 
 	if (!outfile)
 	{
@@ -1647,10 +1648,15 @@ BUILT_IN_COMMAND(savelists)
 	savebitchx_variables(outfile);
 
 	fprintf(outfile, "BANTYPE %c\n", defban == 1? 'N':defban == 2? 'B':defban==3?'H':defban==4?'D':defban==5?'U':defban==6?'S':'I');
-	if (do_hook(SAVEFILEPOST_LIST, "%s %s", thefile, p))
-		bitchsay("Done Saving to file %s", thefile);
-
-	fclose(outfile);
+	{
+		int failed = ferror(outfile);
+		if (fclose(outfile) != 0)
+			failed = 1;
+		if (failed)
+			bitchsay("Error writing settings to %s", thefile);
+		else if (do_hook(SAVEFILEPOST_LIST, "%s %s", thefile, p))
+			bitchsay("Done Saving to file %s", thefile);
+	}
 	new_free(&p);
 	/* this looks like a bug but it isn't. formats are saved in a
 	 * differant file altogether.

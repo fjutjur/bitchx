@@ -12,6 +12,7 @@
  */
 
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(commands_c)
 
@@ -192,9 +193,7 @@ BUILT_IN_COMMAND(os2submenu);
 BUILT_IN_COMMAND(pmcodepage);
 #endif
 
-#ifdef ALLOW_DETACH
 BUILT_IN_COMMAND(detachcmd);
-#endif
 
 /*
  * irc_command: all the available IRC commands.  Note that the first entry has
@@ -326,9 +325,7 @@ IrcCommand irc_command[] =
 	{ "DEOP",	"o",		dodeop,			SERVERREQ,	"%Y<%C%nnick(s)%Y>%n\n- Deops %Y<%Cnick%y(%Cs%y)%Y>%n" },
 	{ "DEOPER",	NULL,		deop,			SERVERREQ,	"%Y*%n Requires irc operator status\n- Removes irc operator status" },
 	{ "DESCRIBE",	NULL,		describe,		SERVERREQ,	"%Y<%Cnick%G|%Bchannel%Y>%n %Y<%naction%Y>%n\n- Describes to %Y<%Cnick%G|%Bchannel%Y>%n with %Y<%naction%Y>%n" },
-#ifdef ALLOW_DETACH
 	{ "DETACH",	NULL,		detachcmd,		0,	NULL },
-#endif
 	{ "DEVOICE",	"v",	dodeop,			SERVERREQ,	"%Y<%C%nnick(s)%Y>%n\n- de-voices %Y<%Cnick%y(%Cs%y)%Y>%n" },
 #if !defined(WINNT) && !defined(__EMX__)
 	{ "DF",		"df",		exec_cmd,		0,	"- Show disk space usage" },
@@ -2334,9 +2331,8 @@ BUILT_IN_COMMAND(oper)
 void really_save(char *ircrc_file, int flags, int save_all, int save_append)
 {
 	FILE	*fp;
-	char *	mode[] = {"w", "a"};
 
-	if ((fp = fopen(ircrc_file, mode[save_append])) != NULL)
+	if ((fp = bx_fopen_private(ircrc_file, save_append)) != NULL)
 	{
 		if (flags & SFLAG_ALIAS)
 			save_aliases(fp, save_all);
@@ -2354,8 +2350,15 @@ void really_save(char *ircrc_file, int flags, int save_all, int save_append)
 			save_variables(fp, save_all);
 		if (flags & SFLAG_SERVER)
 			save_servers(fp);
-		fclose(fp);
-		bitchsay("IRCII settings saved to %s", ircrc_file);
+		{
+			int failed = ferror(fp);
+			if (fclose(fp) != 0)
+				failed = 1;
+			if (failed)
+				bitchsay("Error writing settings to %s", ircrc_file);
+			else
+				bitchsay("IRCII settings saved to %s", ircrc_file);
+		}
 	}
 	else
 		bitchsay("Error opening %s: %s", ircrc_file, strerror(errno));

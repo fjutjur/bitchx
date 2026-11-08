@@ -159,10 +159,11 @@ typedef	struct
 	struct timeval connect_time;
 #if defined(HAVE_LIBSSL) && !defined(IN_MODULE)   
 	SSL_CTX* ctx;
-	int enable_ssl;
 	int ssl_error;
 	SSL* ssl_fd;
 #endif
+	/* Keep the transport requirement even in a build without TLS. */
+	int enable_ssl;
 	char *sasl_nick;
 	char *sasl_pass;
 
@@ -174,6 +175,7 @@ typedef	struct
 /* fjutjur (FJU-57): the last TLS attempt was refused (certificate or pin) */
 	int tls_refused;
 	unsigned long tls_refusal_seq;	/* which refusal that was, see tls_user_command() */
+	unsigned long tls_slot_change; /* distinguish a server replaced by a diagnostic hook */
 }	Server;
 
 void	tls_user_command(int);
@@ -215,6 +217,12 @@ extern	int	primary_server;
 extern	int	from_server;
 extern 	int	last_server;
 extern	int	parsing_server_index;
+
+/* Identify an open connection across hooks that may move the server list. */
+unsigned long server_connection_stamp(int);
+int find_server_connection(unsigned long);
+int find_server_slot(unsigned long);
+unsigned long next_server_slot_stamp(void);
 
 extern	SGroup	*server_group_list;
 
@@ -336,10 +344,9 @@ ChannelList	*BX_get_server_channels		(int);
 	int	get_server_reconnect		(int);
 	int	get_server_reconnecting		(int);
 	int get_server_change_pending   (int);
-#ifdef HAVE_LIBSSL
 	void set_server_ssl(int, int);
 	int get_server_ssl(int);
-#endif
+	int is_server_tls_verified(int);
     int is_server_valid(char *name, int server);
 
 	Sping	*get_server_sping		(int, char *);

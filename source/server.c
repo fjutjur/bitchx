@@ -24,6 +24,7 @@ CVS_REVISION(server_c)
 
 #include "server.h"
 #include "tls.h"
+#include "private_file.h"
 #include "commands.h"
 #include "ircaux.h"
 #include "input.h"
@@ -65,6 +66,40 @@ static const char umodes[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX
 
 /* number_of_servers: in the server list */
 static	int	number_of_servers = 0;
+/* A diagnostic hook may close, delete or replace the server at a refnum. */
+static unsigned long server_slot_change = 0;
+
+unsigned long server_connection_stamp(int refnum)
+{
+	if (refnum < 0 || refnum >= number_of_servers ||
+	    server_list[refnum].read == -1)
+		return 0;
+	return server_list[refnum].tls_slot_change;
+}
+
+int find_server_slot(unsigned long stamp)
+{
+	int refnum;
+
+	if (!stamp)
+		return -1;
+	for (refnum = 0; refnum < number_of_servers; refnum++)
+		if (server_list[refnum].tls_slot_change == stamp)
+			return refnum;
+	return -1;
+}
+
+int find_server_connection(unsigned long stamp)
+{
+	int refnum = find_server_slot(stamp);
+	return refnum >= 0 && server_list[refnum].read != -1 ? refnum : -1;
+}
+
+/* close_server() assigns this stamp before calling any close callback. */
+unsigned long next_server_slot_stamp(void)
+{
+	return server_slot_change + 1;
+}
 
 	int	primary_server = -1;
 	int	from_server = -1;
@@ -144,9 +179,10 @@ void	BX_close_server (int cs_index, char *message)
 {
 	char buffer[IRCD_BUFFER_SIZE + 1];
 
-	if (cs_index < 0 || cs_index > number_of_servers)
+	if (cs_index < 0 || cs_index >= number_of_servers)
 		return;
 
+	server_list[cs_index].tls_slot_change = ++server_slot_change;
 	if (serv_close_func)
 		(*serv_close_func)(cs_index, server_list[cs_index].local_addr, server_list[cs_index].port);
 	clean_server_queues(cs_index);
@@ -285,6 +321,19 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 			if (time_cmp(wake_time, &connect_wake_time) > 0)
 				*wake_time = connect_wake_time;
 		}
+#ifdef NON_BLOCKING_CONNECTS
+		/* A pending TCP connect or TLS handshake may produce no fd events.
+		 * Wake the loop at its deadline so scan_nonblocking() can end it. */
+		if ((server_list[i].read > -1 || server_list[i].write > -1) &&
+		    !(server_list[i].login_flags & SF_LOGGED_IN) &&
+		    get_int_var(CONNECT_TIMEOUT_VAR) > 0)
+		{
+			struct timeval deadline = server_list[i].connect_time;
+			deadline.tv_sec += get_int_var(CONNECT_TIMEOUT_VAR);
+			if (time_cmp(wake_time, &deadline) > 0)
+				*wake_time = deadline;
+		}
+#endif
 		if (is_server_connected(i))
 		{
 			/* Time to send another ping */
@@ -470,7 +519,7 @@ static void scan_nonblocking(void)
 		if (((server_list[i].read > -1) ||
 		     (server_list[i].write > -1)) &&
 		    !(server_list[i].login_flags & SF_LOGGED_IN) &&
-		    time_since(&server_list[i].connect_time) > connect_timeout) {
+		    time_since(&server_list[i].connect_time) >= connect_timeout) {
 #ifdef HAVE_LIBSSL
 			tls_drop(i);	/* fjutjur (FJU-57): don't reuse a stale handshake */
 #endif
@@ -532,6 +581,78 @@ void	do_idle_server (void)
 	}
 }
 
+#ifdef HAVE_LIBSSL
+/* Failure diagnostics have the same reentrancy rules as certificate checks. */
+static int tls_connect_error(int refnum, const char *reason, int show_errors)
+{
+	SSL *ssl = server_list[refnum].ssl_fd;
+	char *host = m_strdup(server_list[refnum].name);
+	int held = ssl && SSL_up_ref(ssl) == 1, result = 0;
+	unsigned long closed_seq = server_slot_change + 1;
+
+	/* Allocation failures have no SSL identity. The close stamps this slot;
+	 * a diagnostic hook that changes it stamps it again. */
+	if (!held)
+		close_server(refnum, NULL);
+	say("SSL connection failed to %s: %s", host, reason);
+	if (show_errors)
+		SSL_show_errors();
+	if (!held && refnum < number_of_servers &&
+	    server_list[refnum].tls_slot_change == closed_seq)
+		result = -2;
+	if (held && refnum < number_of_servers && server_list[refnum].ssl_fd == ssl)
+	{
+		close_server(refnum, NULL);
+		result = -2;
+	}
+	if (held)
+		SSL_free(ssl);
+	new_free(&host);
+	return result;
+}
+
+/* WINDOW hooks run during certificate diagnostics.  Keep the checked SSL
+ * object and hostname alive; a hook may close, delete or replace its server.
+ * Holding a reference also prevents allocator reuse from faking identity. */
+static int finish_tls_connect(int refnum)
+{
+	SSL *ssl = server_list[refnum].ssl_fd;
+	char *host = m_strdup(server_list[refnum].name);
+	int port = server_list[refnum].port, ok, result = 0;
+
+	if (SSL_up_ref(ssl) != 1)
+	{
+		new_free(&host);
+		close_server(refnum, NULL);
+		return -2;
+	}
+	ok = tls_verify_peer(ssl, host, port);
+	if (refnum < number_of_servers && server_list[refnum].ssl_fd == ssl)
+	{
+		if (!ok)
+		{
+			server_list[refnum].tls_refused = 1;
+			server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
+			tls_last_attempt_refused = 1;
+			close_server(refnum, NULL);
+			result = -2;
+		}
+		else
+		{
+			SSL_set_app_data(ssl, (char *)"verified");
+			say("SSL server %s connected using %s (%s)", host,
+				SSL_get_version(ssl), SSL_get_cipher(ssl));
+			if (refnum < number_of_servers && server_list[refnum].ssl_fd == ssl)
+				result = 1;
+		}
+	}
+	new_free(&host);
+	SSL_free(ssl);
+	/* Zero means a hook took over: do not register or reconnect its server. */
+	return result;
+}
+#endif
+
 /* 
  * finalize_server_connect()
  * This code either gets called from connect_to_server_by_refnum()
@@ -569,10 +690,7 @@ static int finalize_server_connect(int refnum, int c_server)
 
 				if (!server_list[refnum].ctx)
 				{
-					say("SSL connection failed to %s: Could not allocate SSL_CTX", server_list[refnum].name);
-					SSL_show_errors();
-					close_server(refnum, NULL);
-					return -1;
+					return tls_connect_error(refnum, "Could not allocate SSL_CTX", 1);
 				}
 			}
 
@@ -580,10 +698,7 @@ static int finalize_server_connect(int refnum, int c_server)
 			server_list[refnum].ssl_fd = SSL_new(server_list[refnum].ctx);
 			if (!server_list[refnum].ssl_fd)
 			{
-				say("SSL connection failed to %s: Could not create SSL object", server_list[refnum].name);
-				SSL_show_errors();
-				close_server(refnum, NULL);
-				return -1;
+				return tls_connect_error(refnum, "Could not create SSL object", 1);
 			}
 
 			SSL_set_fd (server_list[refnum].ssl_fd, server_list[refnum].read);
@@ -591,10 +706,7 @@ static int finalize_server_connect(int refnum, int c_server)
 			/* fjutjur (FJU-57): name to verify, and SNI */
 			if (tls_prepare(server_list[refnum].ssl_fd, server_list[refnum].name) < 0)
 			{
-				say("SSL connection failed to %s: Could not set up certificate checks", server_list[refnum].name);
-				SSL_show_errors();
-				close_server(refnum, NULL);
-				return -1;
+				return tls_connect_error(refnum, "Could not set up certificate checks", 1);
 			}
 		}
 
@@ -630,9 +742,7 @@ static int finalize_server_connect(int refnum, int c_server)
 				 * Nothing would call us again, and a later SSL_read()
 				 * would finish the handshake unchecked: give up.
 				 */
-				say("SSL connection failed to %s: handshake timed out or was interrupted", server_list[refnum].name);
-				close_server(refnum, NULL);
-				return -2;
+				return tls_connect_error(refnum, "handshake timed out or was interrupted", 0);
 			}
 
 			if (server_list[refnum].ssl_error == SSL_ERROR_SYSCALL)
@@ -640,33 +750,22 @@ static int finalize_server_connect(int refnum, int c_server)
 			else
 				err_string = ltoa(server_list[refnum].ssl_error);
 
-			say("SSL connection failed to %s: %s", server_list[refnum].name, err_string);
-			SSL_show_errors();
-			close_server(refnum, NULL);
-			return -2;
+			return tls_connect_error(refnum, err_string, 1);
 		}
+
+		/* SSL_read must not block the event loop on a partial TLS record,
+		 * including SOCKS and builds with blocking TCP connects. */
+		if (blocking && fcntl(server_list[refnum].read, F_SETFL, fl | O_NONBLOCK) < 0)
+			return tls_connect_error(refnum, "Could not make TLS I/O nonblocking", 0);
 
 		/*
 		 * fjutjur (FJU-57): check the certificate (or its pin) before
 		 * register_server() sends anything.  close_server() with no
 		 * message sends no QUIT.
 		 */
-		if (!tls_verify_peer(server_list[refnum].ssl_fd, server_list[refnum].name, server_list[refnum].port))
-		{
-			/* fjutjur (FJU-57): no automatic retry, see set_server_reconnect() */
-			server_list[refnum].tls_refused = 1;
-			server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
-			tls_last_attempt_refused = 1;
-			close_server(refnum, NULL);
-			return -2;
-		}
-		/* fjutjur (FJU-57): from here on tls_ready() lets data through */
-		SSL_set_app_data(server_list[refnum].ssl_fd, (char *)"verified");
-
-		say("SSL server %s connected using %s (%s)",
-			server_list[refnum].name,
-			SSL_get_version(server_list[refnum].ssl_fd),
-			SSL_get_cipher(server_list[refnum].ssl_fd));
+		err = finish_tls_connect(refnum);
+		if (err <= 0)
+			return err;
 	}
 #endif
 
@@ -780,25 +879,59 @@ void	do_server (fd_set *rd, fd_set *wr)
 #ifdef NON_BLOCKING_CONNECTS
 		if (((des = server_list[i].write) > -1) && FD_ISSET(des, wr) && !(server_list[i].login_flags & SF_LOGGED_IN))
 		{
-			struct sockaddr_in sa;
-			socklen_t salen = sizeof(struct sockaddr_in);
+			int socket_error = 0;
+			socklen_t error_len = sizeof socket_error;
+			struct sockaddr_storage peer_addr;
+			socklen_t peer_len = sizeof peer_addr;
 
-			if (getpeername(des, (struct sockaddr *) &sa, &salen) != -1)
+			/* A failed nonblocking connect is writable too. getpeername()
+			 * leaves it in the fd set forever; SO_ERROR completes the check. */
+			if (getsockopt(des, SOL_SOCKET, SO_ERROR, &socket_error, &error_len) < 0)
+				socket_error = errno;
+			if (socket_error)
 			{
-#ifdef HAVE_LIBSSL
-				if (!server_list[i].ssl_fd || server_list[i].ssl_error == SSL_ERROR_WANT_WRITE)
+				int try_once = server_list[i].try_once;
+				unsigned long before = server_list[i].tls_slot_change;
+				char *host = m_strdup(server_list[i].name);
+				int port = server_list[i].port;
+
+				say("Unable to connect to port %d of server %s: %s", port,
+				    host, strerror(socket_error));
+				new_free(&host);
+				/* A diagnostic hook may have changed this slot. */
+				if (i < number_of_servers && server_list[i].tls_slot_change == before &&
+				    server_list[i].write == des)
 				{
-#endif
-					int try_once = server_list[i].try_once;
-					server_list[i].connect_wait = 0;
-					if (finalize_server_connect(i, server_list[i].c_server) && !try_once)
+					unsigned long closed_seq = server_slot_change + 1;
+					server_list[i].reconnecting = 1;
+					close_server(i, empty_string);
+					if (!try_once && i < number_of_servers &&
+					    server_list[i].tls_slot_change == closed_seq)
 						server_lost(i);
-#ifdef HAVE_LIBSSL
 				}
-#endif
+				/* close_server() closed des; do not read it below. */
+				continue;
 			}
+			/* SO_ERROR can be zero while connect is still in progress.
+			 * Only a peer address proves that the TCP socket is connected. */
+			if (getpeername(des, (struct sockaddr *)&peer_addr, &peer_len) < 0)
+				continue;
+#ifdef HAVE_LIBSSL
+			if (!server_list[i].ssl_fd || server_list[i].ssl_error == SSL_ERROR_WANT_WRITE)
+			{
+#endif
+				int try_once = server_list[i].try_once;
+				server_list[i].connect_wait = 0;
+				if (finalize_server_connect(i, server_list[i].c_server) && !try_once)
+					server_lost(i);
+#ifdef HAVE_LIBSSL
+			}
+#endif
 		}
 #endif
+		/* A connection diagnostic hook may have deleted this entry. */
+		if (i >= number_of_servers)
+			break;
 		if (((des = server_list[i].read) > -1) && FD_ISSET(des, rd))
 		{
 			int	junk = 0;
@@ -847,26 +980,62 @@ void	do_server (fd_set *rd, fd_set *wr)
 				case -1: /* EOF condition */
 					{
 						int try_once = server_list[i].try_once;
+						unsigned long source_stamp = server_connection_stamp(i);
+						unsigned long closed_stamp;
+						int source_index;
 
-						/* Try to make sure output goes to the correct window */
+						/* The diagnostic can run a WINDOW hook that moves this server. */
 						if(server_list[i].server_change_refnum > -1)
 							set_display_target_by_winref(server_list[i].server_change_refnum);
 						say("Connection closed from %s: %s", server_list[i].name, dgets_strerror(dgets_errno));
-
+						source_index = find_server_connection(source_stamp);
+						if (source_index < 0)
+							{
+								from_server = primary_server;
+								goto done;
+							}
+						i = last_server = from_server = source_index;
+						closed_stamp = next_server_slot_stamp();
 						server_list[i].reconnecting = 1;
 						close_server(i, empty_string);
+						source_index = find_server_slot(closed_stamp);
+						if (source_index < 0)
+							{
+								from_server = primary_server;
+								goto done;
+							}
+						i = source_index;
 						if (!try_once)
 							server_lost(i);
+						source_index = find_server_slot(closed_stamp);
+						if (source_index < 0)
+							{
+								from_server = primary_server;
+								goto done;
+							}
+						i = source_index;
 						break;
 					}
 				default:
 				{
+					unsigned long source_stamp = server_connection_stamp(i);
+					int source_index;
+
 					parsing_server_index = i;
 					server_list[i].last_msg = now;
 					parse_server(buffer);
-					new_free(&server_list[i].buffer);
+					/* Parsing may delete an earlier entry or close this one. */
+					source_index = find_server_connection(source_stamp);
+					if (source_index >= 0)
+						new_free(&server_list[source_index].buffer);
 					parsing_server_index = -1;
 					reset_display_target();
+					if (source_index < 0)
+					{
+						from_server = primary_server;
+						goto done;
+					}
+					i = source_index;
 					break;
 				}
 			}
@@ -874,6 +1043,7 @@ void	do_server (fd_set *rd, fd_set *wr)
 		}
 	}
 
+done:
 	if (primary_server == -1 || !is_server_open(primary_server))
 		window_check_servers(-1);
 }
@@ -998,6 +1168,7 @@ int 	BX_find_server_refnum (char *server, char **rest)
 {
 	int 	refnum;
 	int	port = irc_port;
+	int	ssl = server_match_exact, old_match;
 	char 	*cport = NULL, 
 		*password = NULL,
 		*nick = NULL,
@@ -1038,14 +1209,39 @@ int 	BX_find_server_refnum (char *server, char **rest)
 		snetwork = next_arg(*rest, rest);
 	}
 
+	if (cport && *cport == '+')
+	{
+		ssl = 1;
+		cport++;
+		if (!*cport || strspn(cport, "0123456789") != strlen(cport) ||
+		    strlen(cport) > 5 || atoi(cport) < 1 || atoi(cport) > 65535)
+		{
+			say("TLS: a +port must be a number from 1 to 65535");
+			return -1;
+		}
+	}
 	if (cport && *cport)
 		port = my_atol(cport);
+	else
+	{
+		/* A bare name selects its saved port and transport, just like a
+		 * server number.  Do not invent a plaintext entry on port 6667. */
+		old_match = server_match_exact;
+		server_match_exact = ssl;
+		refnum = find_in_server_list(server, 0);
+		server_match_exact = old_match;
+		if (refnum >= 0)
+			port = server_list[refnum].port;
+	}
 
 	/*
 	 * Add to the server list (this will update the port
 	 * and password fields).
 	 */
-	add_to_server_list(server, port, password, nick, snetwork, 0, 1);
+	old_match = server_match_exact;
+	server_match_exact = ssl;
+	add_to_server_list(server, port, password, nick, snetwork, ssl, 1);
+	server_match_exact = old_match;
 	return from_server;
 }
 
@@ -1065,6 +1261,7 @@ extern int default_swatch;
 		from_server = number_of_servers++;
 		RESIZE(server_list, Server, number_of_servers+1);
 		memset(&server_list[from_server], 0, sizeof(Server));		
+		server_list[from_server].tls_slot_change = ++server_slot_change;
 		server_list[from_server].name = m_strdup(server);
 		if (snetwork)
 			server_list[from_server].snetwork = m_strdup(snetwork);
@@ -1074,9 +1271,7 @@ extern int default_swatch;
 		server_list[from_server].motd = 1;
 		server_list[from_server].ircop_flags = default_swatch;
 		server_list[from_server].port = port;
-#ifdef HAVE_LIBSSL
 		set_server_ssl(from_server, ssl);
-#endif
 		malloc_strcpy(&server_list[from_server].umodes, umodes);
 		if (password && *password)
 			malloc_strcpy(&(server_list[from_server].password), password);
@@ -1092,6 +1287,10 @@ extern int default_swatch;
 	}
 	else
 	{
+		/* Updating this entry does not replace its slot or connection. */
+		/* A saved or explicit TLS requirement must survive later lookups. */
+		if (ssl)
+			set_server_ssl(from_server, 1);
 		if (overwrite)
 		{
 			server_list[from_server].port = port;
@@ -1160,14 +1359,26 @@ void 	remove_from_server_list (int i)
 	memmove(&server_list[i], &server_list[i + 1], (number_of_servers - i - 1) * sizeof(Server));
 	number_of_servers--;
 	RESIZE(server_list, Server, number_of_servers);
+	if (parsing_server_index == i)
+		parsing_server_index = -1;
+	else if (parsing_server_index > i)
+		--parsing_server_index;
+	if (last_server == i)
+		last_server = -1;
+	else if (last_server > i)
+		--last_server;
 
 	/* update all he structs with server in them */
 	channel_server_delete(i);
 	exec_server_delete(i);
         if (i < primary_server)
                 --primary_server;
+	else if (i == primary_server)
+		primary_server = -1;
         if (i < from_server)
                 --from_server;
+	else if (i == from_server)
+		from_server = -1;
 	while ((traverse_all_windows(&tmp)))
 		if (tmp->server > i)
 			tmp->server--;
@@ -1260,7 +1471,7 @@ int	BX_build_server_list (char *servers)
 		*nick = NULL,
 		*snetwork = NULL;
 
-	int	port_num;
+	int	port_num, ssl, old_match;
 	int	i = 0;
 #ifdef HAVE_LIBSSL
 	extern int do_use_ssl;
@@ -1299,6 +1510,18 @@ int	BX_build_server_list (char *servers)
 				continue;
 			}
 			parse_server_info(host, &port, &password, &nick, &snetwork);
+			ssl = do_use_ssl;
+			if (port && *port == '+')
+			{
+				ssl = 1;
+				port++;
+				if (!*port || strspn(port, "0123456789") != strlen(port) ||
+				    strlen(port) > 5 || atoi(port) < 1 || atoi(port) > 65535)
+				{
+					say("TLS: a +port must be a number from 1 to 65535");
+					continue;
+				}
+			}
 			if (port && *port)
 			{
 				if (!(port_num = my_atol(port)))
@@ -1307,7 +1530,10 @@ int	BX_build_server_list (char *servers)
 			else
 				port_num = irc_port;
 
-			add_to_server_list(host, port_num, password, nick, snetwork ? snetwork : default_network, do_use_ssl, 0);
+			old_match = server_match_exact;
+			server_match_exact = ssl;
+			add_to_server_list(host, port_num, password, nick, snetwork ? snetwork : default_network, ssl, 0);
+			server_match_exact = old_match;
 			i++;
 		}
 		servers = rest;
@@ -1384,10 +1610,15 @@ void write_server_list(char *filename)
 {
 	FILE *serverfile;
 	char *sgroup = NULL;
-	int i;
+	int i, failed;
 
-	if(!number_of_servers || !(serverfile = fopen(filename, "w")))
+	if (!number_of_servers)
 		return;
+	if (!(serverfile = bx_fopen_private(filename, 0)))
+	{
+		bitchsay("Can't write server list to %s: %s", filename, strerror(errno));
+		return;
+	}
 
 	bitchsay("Writing server list to %s", filename);
 
@@ -1412,13 +1643,20 @@ void write_server_list(char *filename)
 			fprintf(serverfile, "\n[unknown]\n");
 		}
 
-		fprintf(serverfile, "%s:%d", server_list[i].name, server_list[i].port);
+		/* +port preserves TLS across /SERVER -SAVE and the next startup. */
+		fprintf(serverfile, "%s%c%s%d", server_list[i].name,
+			strchr(server_list[i].name, ':') ? ',' : ':',
+			get_server_ssl(i) ? "+" : "", server_list[i].port);
 		if(server_list[i].password)
-			fprintf(serverfile, ":%s", server_list[i].password);
+			fprintf(serverfile, "%c%s", strchr(server_list[i].name, ':') ? ',' : ':', server_list[i].password);
 		fprintf(serverfile, "\n");
 	}
 
-	fclose(serverfile);
+	failed = ferror(serverfile);
+	if (fclose(serverfile) == EOF)
+		failed = 1;
+	if (failed)
+		bitchsay("Error writing server list to %s: %s", filename, strerror(errno));
 }
 
 /*
@@ -1607,11 +1845,21 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	char *sname;
 	int sport;
 	int conn;
-	if (refnum < 0)
+	if (refnum < 0 || refnum >= number_of_servers)
 	{
 		say("Connecting to refnum %d.  That makes no sense.", refnum);
 		return -1;		/* XXXX */
 	}
+#ifndef HAVE_LIBSSL
+	if (get_server_ssl(refnum))
+	{
+		say("TLS: refusing %s: this BitchX was built without TLS", server_list[refnum].name);
+		server_list[refnum].tls_refused = 1;
+		server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
+		tls_last_attempt_refused = 1;
+		return -1;
+	}
+#endif
 
 	/*
 	 * fjutjur (FJU-57): every way of connecting ends up here.  A refused
@@ -1701,19 +1949,15 @@ int next_server(int server)
 {
 	const int original = server;
 	const char *snetwork = NULL;
-#ifdef HAVE_LIBSSL
 	int tls_only;
-#endif
 
 	if (get_int_var(SERVER_GROUPS_VAR))
 		snetwork = server_list[original].snetwork;
-#ifdef HAVE_LIBSSL
 	/*
 	 * fjutjur (FJU-57): when a TLS server fails, move on only to another
 	 * TLS server, never to a plaintext one.  With none, stay put.
 	 */
 	tls_only = get_server_ssl(original);
-#endif
 
 	do {
 		server++;
@@ -1721,9 +1965,7 @@ int next_server(int server)
 		if (server >= number_of_servers)
 			server = 0;
 	} while ((!next_server_ok(server, snetwork)
-#ifdef HAVE_LIBSSL
 		  || (tls_only && !get_server_ssl(server))
-#endif
 		 ) && server != original);
 
 	return server;
@@ -1901,9 +2143,7 @@ BUILT_IN_COMMAND(servercmd)
 {
 	char	*server = NULL;
 	int	i, my_from_server = from_server;
-#ifdef HAVE_LIBSSL 
 	int     ssl_connect = 0;
-#endif
 
 
 	if (!(server = next_arg(args, &args)))
@@ -1911,10 +2151,6 @@ BUILT_IN_COMMAND(servercmd)
 		display_server_list();
 		return;
 	}
-
-#ifdef HAVE_LIBSSL
-	if((i = find_in_server_list(server, 0)) != -1)
-		set_server_ssl(i, 0);
 
 	if (strlen(server) > 1 && !my_strnicmp(server, "-SSL", strlen(server)))
 	{
@@ -1926,7 +2162,6 @@ BUILT_IN_COMMAND(servercmd)
 		say("Trying to establish ssl connection with server: %s",server);
 		ssl_connect = 1;
 	}
-#endif
 
 	/*
 	 * Delete an existing server
@@ -1970,7 +2205,13 @@ BUILT_IN_COMMAND(servercmd)
 	else if (strlen(server) > 1 && !my_strnicmp(server, "-ADD", strlen(server)))
 	{
 		if ((server = new_next_arg(args, &args)))
-			(void) find_server_refnum(server, &args);
+		{
+			server_match_exact = ssl_connect;
+			i = find_server_refnum(server, &args);
+			server_match_exact = 0;
+			if (ssl_connect && i >= 0)
+				set_server_ssl(i, 1);
+		}
 		else
 			say("Need server info for -ADD");
 	}
@@ -1994,28 +2235,58 @@ BUILT_IN_COMMAND(servercmd)
 	{
 		if (*++server)
 		{
-#ifdef HAVE_LIBSSL
-			server_match_exact = ssl_connect;
+#ifdef NON_BLOCKING_CONNECTS
+			int target_window = current_window ? current_window->refnum : 0;
+			unsigned long target_seq;
+			int j;
 #endif
+			server_match_exact = ssl_connect;
 			i = find_server_refnum(server, &args);
 			server_match_exact = 0;
-#ifdef HAVE_LIBSSL
+			if (i < 0)
+				return;
 			if(ssl_connect)
 				set_server_ssl(i, 1);
+#ifdef NON_BLOCKING_CONNECTS
+			/* A later request for this same window supersedes its older pending
+			 * connection. Another window's pending request is independent. */
+			target_seq = server_list[i].tls_slot_change;
+			for (j = 0; j < number_of_servers; j++)
+			{
+				if (j != i && server_list[j].server_change_pending == 1 &&
+				    server_list[j].read > -1 &&
+				    server_list[j].server_change_refnum == target_window)
+				{
+					close_server(j, empty_string);
+					if (i >= number_of_servers ||
+					    server_list[i].tls_slot_change != target_seq)
+						return;
+				}
+			}
+			/* Keep the old server until this one succeeds. The target window
+			 * is the window where the user typed the command. */
+			set_server_change_refnum(i, target_window);
 #endif
 			if (!connect_to_server_by_refnum(i, -1))
+			{
+#ifdef NON_BLOCKING_CONNECTS
+				if (i < number_of_servers &&
+				    server_list[i].tls_slot_change == target_seq &&
+				    server_list[i].server_change_pending == 0)
+					set_window_server(target_window, i, 0);
+#else
 				set_window_server(0, i, 0);
+#endif
+			}
 		}
 		else
 		{
-#ifdef HAVE_LIBSSL
 			/* fjutjur (FJU-57): the next entry may be plaintext; -SSL needs a name */
 			if (ssl_connect)
 			{
 				say("/server -SSL needs a server name");
 				return;
 			}
-#endif
 			get_connected(primary_server + 1, my_from_server);
 		}
 	}
@@ -2037,13 +2308,11 @@ BUILT_IN_COMMAND(servercmd)
 		}
 		else
 		{
-#ifdef HAVE_LIBSSL
 			if (ssl_connect)
 			{
 				say("/server -SSL needs a server name");
 				return;
 			}
-#endif
 			get_connected(from_server - 1, my_from_server);
 		}
 	}
@@ -2052,15 +2321,13 @@ BUILT_IN_COMMAND(servercmd)
 	 */
 	else
 	{
-#ifdef HAVE_LIBSSL
 		server_match_exact = ssl_connect;
-#endif
 		i = find_server_refnum(server, &args);
 		server_match_exact = 0;
-#ifdef HAVE_LIBSSL
+		if (i < 0)
+			return;
 		if(ssl_connect)
 			set_server_ssl(i, 1);
-#endif
 		close_unattached_servers();
 		get_connected(i, my_from_server);
 	}
@@ -2302,16 +2569,16 @@ void BX_update_server_umode(int server, char mode, int value)
 	if (flag > 31)
 	{
 		if (value)
-			server_list[server].flags2 |= 0x1L << (flag - 32);
+			server_list[server].flags2 |= 0x1UL << (flag - 32);
 		else
-			server_list[server].flags2 &= ~(0x1L << (flag - 32));
+			server_list[server].flags2 &= ~(0x1UL << (flag - 32));
 	}
 	else
 	{
 		if (value)
-			server_list[server].flags |= 0x1L << flag;
+			server_list[server].flags |= 0x1UL << flag;
 		else
-			server_list[server].flags &= ~(0x1L << flag);
+			server_list[server].flags &= ~(0x1UL << flag);
 	}
 	set_umode(server);
 }
@@ -2331,9 +2598,9 @@ int	BX_get_server_umode(int server, char mode)
 		return 0;
 
 	if (flag > 31)
-		return !!(server_list[server].flags2 & (0x1L << (flag - 32)));
+		return !!(server_list[server].flags2 & (0x1UL << (flag - 32)));
 	else
-		return !!(server_list[server].flags & (0x1L << flag));
+		return !!(server_list[server].flags & (0x1UL << flag));
 }
 
 /*
@@ -2621,7 +2888,12 @@ void	register_server (int ssn_index, char *nick)
 		my_send_to_server(ssn_index, "PASS %s", server_list[ssn_index].password);
 
 	if (server_list[ssn_index].sasl_nick && server_list[ssn_index].sasl_pass)
-		my_send_to_server(ssn_index, "CAP REQ :sasl");
+	{
+		if (is_server_tls_verified(ssn_index))
+			my_send_to_server(ssn_index, "CAP REQ :sasl");
+		else
+			say("SASL PLAIN requires a verified TLS server connection; credentials were not sent");
+	}
 		
 	my_send_to_server(ssn_index, "USER %s %s %s :%s", username, 
 			(send_umode && *send_umode) ? send_umode : 
@@ -3270,37 +3542,63 @@ BUILT_IN_COMMAND(evalserver)
 
 #if defined(WINNT) || defined(__EMX__) || defined(__CYGWIN__) || defined(WANT_IDENTD)
 
+/* RFC 1413 request: two decimal port numbers separated by a comma. */
+static int identd_ports(const char *input, unsigned int *local, unsigned int *remote)
+{
+	unsigned int *ports[2] = { local, remote };
+	char *end;
+	unsigned long value;
+	int i;
+
+	for (i = 0; i < 2; i++)
+	{
+		while (*input == ' ' || *input == '\t')
+			input++;
+		if (*input < '0' || *input > '9')
+			return 0;
+		errno = 0;
+		value = strtoul(input, &end, 10);
+		/* Keep the range accepted before this change. */
+		if (errno || value < 1 || value > 65534)
+			return 0;
+		*ports[i] = (unsigned int)value;
+		input = end;
+		while (*input == ' ' || *input == '\t')
+			input++;
+		if (i == 0 && *input++ != ',')
+			return 0;
+	}
+	while (*input == '\r' || *input == '\n' || *input == ' ' || *input == '\t')
+		input++;
+	return *input == '\0';
+}
+
 void identd_read(int s)
 {
 char buffer[100];
-char *bufptr;
 unsigned int lport = 0, rport = 0;
-	*buffer = 0;
-	bufptr = buffer;
+int received;
 
 	already_identd++;
-	if (recv(s, buffer, sizeof(buffer)-1, 0) <=0)
+	received = recv(s, buffer, sizeof(buffer)-1, 0);
+	if (received <= 0)
 	{
 		put_it("ERROR in identd request");
 		close_socketread(s);
 		already_identd = 0;
 		return;
 	}
-	if (sscanf(bufptr, "%d , %d", &lport, &rport) == 2)
+	/* recv does not terminate strings.  Reject full (possibly truncated)
+	 * requests and embedded NULs before parsing. */
+	if (received < (int)sizeof(buffer) - 1 && !memchr(buffer, '\0', received))
 	{
-		if (lport < 1 || rport < 1 || lport > 65534 || rport > 65534)
+		buffer[received] = '\0';
+		if (identd_ports(buffer, &lport, &rport))
 		{
-			close_socketread(s);
-			put_it("ERROR port for identd bad [%d:%d]", lport, rport);
-			already_identd = 0;
-			return;
+			/* Bound username even if its array lost its terminator. */
+			dcc_printf(s, "%u , %u : USERID : UNIX : %.*s\r\n", lport, rport, NAME_LEN, username);
+			set_socketflags(identd, now);
 		}
-		sprintf(buffer, "%hu , %hu : USERID : UNIX : %s", lport, rport, username);
-		dcc_printf(s, "%s\r\n", buffer);
-#if 0
-		put_it("'Sent IDENTD request %s", buffer);
-#endif
-		set_socketflags(identd, now);
 	}
 	close_socketread(s);
 }
@@ -3611,7 +3909,6 @@ void set_server_reconnect(int s, int val)
 	}
 }
 
-#ifdef HAVE_LIBSSL
 void set_server_ssl(int s, int val)
 {
 	if (s > -1 && s < number_of_servers)
@@ -3624,7 +3921,15 @@ int get_server_ssl(int s)
 		return server_list[s].enable_ssl;
 	return 0;
 }
+
+int is_server_tls_verified(int s)
+{
+#ifdef HAVE_LIBSSL
+	return s >= 0 && s < number_of_servers && tls_ready(s);
+#else
+	return 0;
 #endif
+}
 
 void set_server_old_server(int s, int val)
 {
@@ -4083,11 +4388,12 @@ int 	save_servers (FILE *fp)
 	for (i = 0; i < number_of_servers; i++)
 	{
 		/* SERVER -ADD server:port:password:nick */
-		fprintf(fp, "SERVER -ADD %s:%d:%s:%s\n",
-			server_list[i].name,
-			server_list[i].port,
+		char delim = strchr(server_list[i].name, ':') ? ',' : ':';
+		fprintf(fp, "SERVER -ADD %s%c%s%d%c%s%c%s\n",
+			server_list[i].name, delim, get_server_ssl(i) ? "+" : "",
+			server_list[i].port, delim,
 			server_list[i].password ? 
-				server_list[i].password : empty_string,
+				server_list[i].password : empty_string, delim,
 			server_list[i].nickname ?
 				server_list[i].nickname : empty_string);
 	}

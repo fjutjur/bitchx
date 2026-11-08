@@ -1,10 +1,9 @@
 Notes for the fjutjur build of BitchX
 =====================================
 
-This is BitchX 1.2.1 (upstream eaf6456) with small hardening patches; see
-FJU-56 and FJU-57.  It should behave like upstream for everything valid.
-This file lists what you may notice that does differ, and what to keep in
-mind.  TLS is described in tls.txt.
+This is BitchX 1.2.1 (upstream eaf6456) with fixes for current systems.
+The commands, scripting and appearance remain familiar; deliberate changes
+to behavior are listed below. TLS is described in tls.txt.
 
 
 Building
@@ -51,6 +50,47 @@ Differences you may notice
    /TLOCK; type /TLO.
 
 
+ - A bare /server name or /window server name reuses the first saved
+   match, including its port and TLS requirement. With multiple entries
+   for one host, their order matters. Prefix matching is unchanged.
+   Leaving out -SSL no longer clears TLS on a saved entry; delete and
+   re-add that entry to change its transport.
+ - SASL PLAIN requires verified TLS, including connections to a local
+   bouncer. Plaintext SASL is refused. The traditional server PASS
+   command is still allowed over plaintext.
+ - Settings, aliases, lists, formats and logs are written only to regular
+   files owned by you with one hard link. The final component cannot be
+   a symlink, device or FIFO. Existing files are restricted to mode 0600
+   before writing. For symlinked dotfiles, save to the real path; loading
+   through a symlink is unchanged. Parent directories must be trusted,
+   and saves still overwrite in place: keep backups. General script file
+   I/O is unchanged. Checked writes require POSIX O_NOFOLLOW support.
+ - Malformed display escapes stop at the end of their input. ROM glyph
+   markers require three digits. With MANGLE_INBOUND ANSI, lines that
+   become too long during conversion are dropped as a whole.
+
+
+Pending server connections
+--------------------------
+
+ This version enables the nonblocking TCP connect path intended by
+ upstream. Earlier FJUTJUR releases connected in blocking mode because
+ the old configure probe failed with current compilers. While a server
+ connect or TLS handshake is pending, other connected servers and your
+ input can continue to run. CONNECT_TIMEOUT still limits an attempt.
+ A TLS server is registered only after its certificate or pin is checked.
+ Builds with SOCKS retain blocking TCP connects.
+
+ DCC socket setup still uses a blocking connect bounded by CONNECT_TIMEOUT.
+ A full loopback accept queue with CONNECT_TIMEOUT set to two seconds held
+ input for about two seconds; input resumed when that attempt timed out.
+
+ Configure selects O_NONBLOCK (or a supported older socket API) by
+ compiling and linking a probe; it no longer runs an alarm-driven socket
+ test. If you reuse an old config.cache, remove it before configuring so
+ the old cached probe result is not reused.
+
+
 Keep INPUT_ALIASES off
 ----------------------
 
@@ -73,3 +113,62 @@ DCC
    may refuse.
  - /dcc bot accepts the first connection to its port and the bot link
    protocol can run commands; use it only on networks you trust.
+
+ - Downloads also require an owned regular file with one link and no
+   final symlink. New downloads use mode 0644 subject to your umask.
+   Automatic GET creates a new file exclusively unless overwrite is on.
+   Auto-rename tries at most 1,000 prefixes (000. through 999.); if all
+   are occupied, choose a destination manually. Resume waits for ACCEPT
+   with the requested port and offset and checks the local length before
+   connecting and appending. For known-size offers, GET reports early EOF as
+   incomplete. Short or interrupted local writes are retried before a block
+   is counted and acknowledged; a write error aborts the transfer. A zero or
+   missing offer size remains unknown-length and finishes at EOF.
+
+
+Native detach removed in FJUTJUR-2.0.0
+--------------------------------------
+
+ /DETACH now reports that native detach is unavailable and keeps the client
+ running in the foreground. Startup options -B and -R are rejected;
+ lowercase -b still delays script loading until the first connection.
+ The scr-bx helper is removed. DETACH_ON_HUP remains recognized for settings
+ compatibility but is always OFF, cannot enable detach, and is not saved.
+ Setting it ON reports the same migration message. Update scripts that depend
+ on native detach. For a session that survives a closed terminal, start BitchX
+ inside tmux or screen. scr-bx from an older release cannot attach to this
+ version. The unrelated -P PID-file option remains available.
+
+ These changes remove the old local reconnect listener, screen cookie files
+ and background child. They do not remove /WINDOW CREATE or its wserv helper.
+ Older upstream FAQ pages describing /DETACH and scr-bx are historical.
+
+
+WINDOW CREATE helper
+--------------------
+
+ /WINDOW CREATE uses a Unix socket under a short, newly created 0700
+ directory in /tmp. The socket and directory are removed after the helper
+ connects or the ten-second wait fails. This keeps other local users from
+ connecting as a terminal. The temporary directory path does not come from
+ TMPDIR or HOME. On systems without Unix domain sockets, this command fails
+ closed. This path is separate from the removed native detach feature.
+
+ BitchX embeds its wserv path at build time. A default build uses
+ IRCLIB/wserv (normally /usr/local/lib/bx/wserv); that shared path does not
+ provide independent rollback for versioned clients. Build each versioned
+ BitchX with a release-specific helper path, stage its matching wserv there
+ before activating it, and retain the previous client and helper for rollback.
+
+
+Upgrade and rollback
+--------------------
+
+ Earlier FJUTJUR releases paired BitchX with scr-bx. FJUTJUR-2.0.0
+ removes that helper and native detach; use the migration guidance above.
+
+ Saved TLS entries now retain a +port marker. FJUTJUR-1.1.0 reads +6697
+ as a numeric port but does not restore TLS from it: it may connect in
+ plaintext and send PASS to that port. Before rolling back, restore a
+ known-good old server list or remove saved passwords and explicitly
+ select TLS. Keep a copy of your settings before upgrading.

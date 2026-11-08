@@ -55,6 +55,11 @@ typedef	struct	myio_struct
 			write_pos;
 	int		segments;
 	int		error;
+#ifdef HAVE_LIBSSL
+	/* Own a reference until new_close(), independently of the server/DCC
+	 * record.  Decrypted bytes may remain here after the socket is empty. */
+	SSL		*ssl;
+#endif
 }           MyIO;
 
 static	MyIO	**io_rec = NULL;
@@ -170,7 +175,23 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 		ioe->buffer_size = IO_BUFFER_SIZE;
 		ioe->buffer = (char *)new_malloc(ioe->buffer_size + 2);
 		ioe->read_pos = ioe->write_pos = 0;
+#ifdef HAVE_LIBSSL
+		ioe->ssl = NULL;
+#endif
 	}
+
+#ifdef HAVE_LIBSSL
+	if (ioe->ssl != ssl_fd)
+	{
+		if (ssl_fd && SSL_up_ref((SSL *)ssl_fd) != 1)
+		{
+			dgets_errno = EIO;
+			return -1;
+		}
+		SSL_free(ioe->ssl);
+		ioe->ssl = (SSL *)ssl_fd;
+	}
+#endif
 
 	if (ioe->read_pos == ioe->write_pos)
 	{
@@ -209,7 +230,14 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 		 * then it's almost always due to the filedesc being 
 		 * bogus.  That's a fatal error.
 		 */
-		if (ioctl(des, FIONREAD, &nbytes) == -1)
+		/* SSL_read can retain the rest of a TLS record inside OpenSSL.
+		 * Those plaintext bytes are readable even when FIONREAD is zero. */
+		nbytes = 0;
+#ifdef HAVE_LIBSSL
+		if (ssl_fd)
+			nbytes = SSL_pending((SSL *)ssl_fd);
+#endif
+		if (!nbytes && ioctl(des, FIONREAD, &nbytes) == -1)
 		{
 			*str = 0;
 			dgets_errno = errno;
@@ -450,7 +478,11 @@ int new_select (fd_set *rd, fd_set *wd, struct timeval *timeout)
 	{
 		if (io_rec[i])
 		{
-			if (has_newline(io_rec[i]))
+			if (has_newline(io_rec[i])
+#ifdef HAVE_LIBSSL
+			    || (io_rec[i]->ssl && SSL_pending(io_rec[i]->ssl) > 0)
+#endif
+			   )
 			{
 				FD_SET(i, &new);
 				set++;
@@ -533,6 +565,9 @@ int	BX_new_close (int des)
 
 	if (io_rec && io_rec[des])
 	{
+#ifdef HAVE_LIBSSL
+		SSL_free(io_rec[des]->ssl);
+#endif
 	        new_free(&(io_rec[des]->buffer));
         	new_free((char **)&(io_rec[des]));
 	}

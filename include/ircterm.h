@@ -728,8 +728,6 @@ SIGNAL_HANDLER(term_cont);
 	char *		term_getsgr		(int, int, int);
 	void		reinit_term		(int);
 	void		term_reset2		(void);
-	void		reset_cols		(int);
-	void		reset_lines		(int);
 	char *		term_getsgr		(int, int, int);
 	char *		get_term_capability	(char *, int, int);
 

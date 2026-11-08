@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Bounded RAW_IRC server-list lifetime tests with two loopback peers.
+
+Usage: python3 tests/server_hook_identity.py /absolute/path/to/BitchX
+Run only inside the release test sandbox; imports Client from network_regression.
+"""
+from collections import deque
+import socket
+import time
+import unittest
+
+from network_regression import Client
+
+
+class Peer:
+    def __init__(self):
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.listener.settimeout(8)
+        self.port = self.listener.getsockname()[1]
+        self.connection = None
+        self.pending = b""
+        self.lines = deque()
+
+    def accept(self):
+        self.connection, _ = self.listener.accept()
+        self.connection.settimeout(0.2)
+        self.wait_wire(lambda line: line.startswith(b"USER "))
+        self.send(b":test.local 001 bxreview :Welcome\r\n"
+                  b":test.local 004 bxreview test.local test-1 iow ovbnt\r\n"
+                  b":test.local 376 bxreview :End of MOTD\r\n")
+
+    def send(self, data):
+        self.connection.sendall(data)
+
+    def wait_wire(self, predicate, timeout=8):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            while self.lines:
+                line = self.lines.popleft()
+                if predicate(line):
+                    return line
+            try:
+                data = self.connection.recv(65536)
+            except socket.timeout:
+                continue
+            if not data:
+                raise AssertionError("loopback connection closed before expected reply")
+            self.pending += data
+            while b"\n" in self.pending:
+                line, self.pending = self.pending.split(b"\n", 1)
+                self.lines.append(line.rstrip(b"\r"))
+        raise AssertionError("missing IRC response from client")
+
+    def close(self):
+        if self.connection:
+            self.connection.close()
+        self.listener.close()
+
+
+def wait_output(client, marker, timeout=8):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if marker in client.output:
+            return
+        if client.process.poll() is not None:
+            break
+        time.sleep(0.02)
+    raise AssertionError(f"missing {marker!r}: {client.output[-5000:]!r}")
+
+
+class ServerHookIdentityTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.addCleanup(self.client.close)
+        self.peer = Peer()
+        self.addCleanup(self.peer.close)
+        c = self.client
+        c.command(f"/server -add 127.0.0.1:{self.peer.port}")
+        c.command("/server 1")
+        self.peer.accept()
+        # The original connection is now a closed entry before this source.
+        c.server_reader.join(timeout=5)
+        self.assertFalse(c.server_reader.is_alive(), "old server was not closed")
+        c.command("/set AUTO_RECONNECT OFF")
+        c.command("/echo second-server-ready")
+        wait_output(c, b"second-server-ready")
+
+    def tearDown(self):
+        c = self.client
+        if c.process.poll() is None:
+            c.command("/quit regression complete")
+        c.process.wait(timeout=5)
+        c.reader.join(timeout=2)
+        self.assertEqual(c.process.returncode, 0, c.output[-5000:])
+        self.assertNotIn(b"runtime error:", c.output)
+        self.assertNotIn(b"ERROR: AddressSanitizer", c.output)
+
+    def test_delete_preceding_entry_keeps_current_source(self):
+        c = self.client
+        c.command('/on +RAW_IRC "* PING :shift-last" {server -delete 0}')
+        c.command("/echo shift-hook-ready")
+        wait_output(c, b"shift-hook-ready")
+        self.peer.send(b"PING :shift-last\r\n")
+        self.peer.wait_wire(lambda line: line.startswith(b"PONG ") and
+                            b"shift-last" in line)
+        wait_output(c, b"Deleting server [0]")
+        c.command("/echo after-shift")
+        wait_output(c, b"after-shift")
+
+    def test_delete_preceding_entry_with_following_slot(self):
+        c = self.client
+        c.command("/server -add 127.0.0.1:1")
+        c.command('/on +RAW_IRC "* PING :shift-middle" {server -delete 0;server -add 127.0.0.1:2}')
+        c.command("/echo middle-hook-ready")
+        wait_output(c, b"middle-hook-ready")
+        self.peer.send(b"PING :shift-middle\r\n")
+        self.peer.wait_wire(lambda line: line.startswith(b"PONG ") and
+                            b"shift-middle" in line)
+        wait_output(c, b"Deleting server [0]")
+
+    def test_close_and_delete_source_stops_parsing(self):
+        c = self.client
+        c.command('/on +RAW_IRC "* PING :delete-source" {disconnect 1;server -delete 1}')
+        c.command("/echo delete-hook-ready")
+        wait_output(c, b"delete-hook-ready")
+        self.peer.send(b"PING :delete-source\r\n")
+        wait_output(c, b"Deleting server [1]")
+        c.command("/echo after-source-delete")
+        wait_output(c, b"after-source-delete")
+
+
+    def test_eof_window_hook_deletes_preceding_entry(self):
+        c = self.client
+        c.command('/on +WINDOW "*Connection closed from*" {server -delete 0}')
+        c.command("/echo eof-hook-ready")
+        wait_output(c, b"eof-hook-ready")
+        self.peer.close()
+        wait_output(c, b"Deleting server [0]")
+        c.command("/echo after-eof-shift")
+        wait_output(c, b"after-eof-shift")
+
+    def test_464_hook_preserves_registered_source(self):
+        c = self.client
+        c.command('/on +464 "*" {server -delete 0;server -add 127.0.0.1:2}')
+        c.command("/echo password-hook-ready")
+        wait_output(c, b"password-hook-ready")
+        self.peer.send(b":test.local 464 bxreview :Password mismatch\r\n")
+        wait_output(c, b"Deleting server [0]")
+        c.command("/echo after-464")
+        wait_output(c, b"after-464")
+        self.assertNotIn(b"Password required for connection", c.output)
+        self.peer.send(b"PING :after-464\r\n")
+        self.peer.wait_wire(lambda line: line.startswith(b"PONG ") and
+                            b"after-464" in line)
+
+    def test_465_hook_deletes_the_original_source(self):
+        c = self.client
+        c.command("/server -add 127.0.0.1:1")
+        c.command('/on +465 "*" {server -delete 0;server -add 127.0.0.1:2}')
+        c.command("/echo banned-hook-ready")
+        wait_output(c, b"banned-hook-ready")
+        self.peer.send(b":test.local 465 bxreview :Banned\r\n")
+        wait_output(c, b"Deleting server [0]")
+        saved = c.path / "after-465.servers"
+        c.command(f"/server -save {saved}")
+        c.command("/echo after-465-save")
+        wait_output(c, b"after-465-save")
+        servers = saved.read_text()
+        self.assertNotIn(f":{self.peer.port}", servers)
+        self.assertIn(":1", servers)
+        self.assertIn(":2", servers)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

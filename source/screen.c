@@ -50,6 +50,9 @@ CVS_REVISION(screen_c)
 
 #include <limits.h>
 #include "utf8.h"
+#ifdef HAVE_SYS_UN_H
+#include <sys/un.h>
+#endif
 
 
 	Screen	*main_screen = NULL;
@@ -1620,18 +1623,25 @@ Screen	* BX_create_new_screen(void)
 #ifndef GUI
 extern	Window	*BX_create_additional_screen (void)
 {
+#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+	say("WINDOW CREATE requires Unix domain sockets");
+	return NULL;
+#else
         Window  *win;
         Screen  *new;
         char    *displayvar,
                 *termvar;
         int     screen_type = ST_NOTHING;
-        struct  sockaddr_in NewSock;
+        struct  sockaddr_un NewSock;
         socklen_t     NsZ;
         int     s;
 	fd_set	fd_read;
 	struct	timeval	timeout;
 	pid_t	child;
-	unsigned short port;
+	unsigned short port = 0;
+	char socket_dir[] = "/tmp/bxw-XXXXXX";
+	char socket_path[sizeof socket_dir + sizeof "/socket"];
+	int path_len;
 	char buffer[IO_BUFFER_SIZE + 1];
 
 
@@ -1668,11 +1678,20 @@ extern	Window	*BX_create_additional_screen (void)
                 screen_type == ST_XTERM ?  "window" :
                 screen_type == ST_SCREEN ? "screen" :
                                            "wound" );
-	port = 0;
-	s = connect_by_number("127.0.0.1", &port, SERVICE_SERVER, PROTOCOL_TCP, 0);
+	path_len = snprintf(socket_path, sizeof socket_path, "%s/socket", socket_dir);
+	if (path_len < 0 || (size_t)path_len >= sizeof socket_path ||
+	    (size_t)path_len >= sizeof NewSock.sun_path || !mkdtemp(socket_dir))
+	{
+		yell("Couldn't create a private wserv socket directory");
+		return NULL;
+	}
+	snprintf(socket_path, sizeof socket_path, "%s/socket", socket_dir);
+	s = connect_by_number(socket_path, &port, SERVICE_SERVER, PROTOCOL_TCP, 0);
 	if (s < 0)
 	{
 		yell("Couldn't establish server side -- error [%d]", s);
+		unlink(socket_path);
+		rmdir(socket_dir);
 		return NULL;
 	}
 
@@ -1682,9 +1701,12 @@ extern	Window	*BX_create_additional_screen (void)
 	{
 		case -1:
 		{
+			close(s);
+			unlink(socket_path);
+			rmdir(socket_dir);
 			kill_screen(new);
 			say("I couldn't fire up a new wserv process");
-			break;
+			return NULL;
 		}
 
 		case 0:
@@ -1692,12 +1714,14 @@ extern	Window	*BX_create_additional_screen (void)
 			char *opts;
 			char *xterm;
 			static char *args[64], **args_ptr = args;
+			char **option_limit = args + (sizeof args / sizeof args[0]) - 4;
 			static char geom[32];
 			int i;
 
 			setgid(getgid());
 			setuid(getuid());
 			setsid();
+			close(s);
 
 			/*
 			 * Make sure that no inhereted file descriptors
@@ -1718,15 +1742,20 @@ extern	Window	*BX_create_additional_screen (void)
 
 			if (screen_type == ST_SCREEN)
 			{
-				opts = LOCAL_COPY(get_string_var(SCREEN_OPTIONS_VAR));
+				opts = get_string_var(SCREEN_OPTIONS_VAR);
+				if (opts) opts = LOCAL_COPY(opts);
 				*args_ptr++ = "screen";
 				while (opts && *opts)
+				{
+					if (args_ptr >= option_limit) _exit(127);
 					*args_ptr++ = new_next_arg(opts, &opts);
+				}
 			}
 			else if (screen_type == ST_XTERM)
 			{
 				snprintf(geom, sizeof geom, "%dx%d", current_term->co, current_term->li);
-				opts = LOCAL_COPY(get_string_var(XTERM_OPTIONS_VAR));
+				opts = get_string_var(XTERM_OPTIONS_VAR);
+				if (opts) opts = LOCAL_COPY(opts);
 				if (!(xterm = getenv("XTERM")))
 					if (!(xterm = get_string_var(XTERM_VAR)))
 						xterm = "xterm";
@@ -1735,23 +1764,29 @@ extern	Window	*BX_create_additional_screen (void)
 				*args_ptr++ = "-geometry";
 				*args_ptr++ = geom;
 				while (opts && *opts)
-					*args_ptr++ = new_next_arg(opts, &opts);
-				if (get_string_var(DEFAULT_FONT_VAR))
 				{
-					opts = LOCAL_COPY(get_string_var(DEFAULT_FONT_VAR));
+					if (args_ptr >= option_limit) _exit(127);
+					*args_ptr++ = new_next_arg(opts, &opts);
+				}
+				opts = get_string_var(DEFAULT_FONT_VAR);
+				if (opts)
+				{
+					opts = LOCAL_COPY(opts);
 					while (opts && *opts)
+					{
+						if (args_ptr >= option_limit) _exit(127);
 						*args_ptr++ = new_next_arg(opts, &opts);
+					}
 				}
 				*args_ptr++ = "-e";
 			}
 
 			*args_ptr++ = WSERV_PATH;
-			*args_ptr++ = "127.0.0.1";
-			*args_ptr++ = ltoa((long)port);
+			*args_ptr++ = socket_path;
 			*args_ptr++ = NULL;
 
 			s = execvp(args[0], args);
-			_exit(0);
+			_exit(127);
 		}
 	}
 
@@ -1765,7 +1800,7 @@ extern	Window	*BX_create_additional_screen (void)
 
 	for (;;)
 	
-	switch (select(NFDBITS , &fd_read, NULL, NULL, &timeout))
+	switch (select(s + 1, &fd_read, NULL, NULL, &timeout))
 	{
 		case -1:
 			if ((errno == EINTR) || (errno == EAGAIN))
@@ -1776,6 +1811,8 @@ extern	Window	*BX_create_additional_screen (void)
 			int errnod = get_child_exit (child);
 			
 			close(s);
+			unlink(socket_path);
+			rmdir(socket_dir);
 			kill_screen(new);
 			kill(child, SIGKILL);
         	        yell("child %s with %d", (errnod < 1) ? "signaled" : "exited",
@@ -1786,21 +1823,32 @@ extern	Window	*BX_create_additional_screen (void)
 		default:
 		{
 			new->fdin = new->fdout = my_accept(s, (struct sockaddr *) &NewSock, &NsZ);
+			close(s);
+			unlink(socket_path);
+			rmdir(socket_dir);
 			if (new->fdin < 0)
 			{
 				yell("Couldn't accept the new connection!");
 				kill_screen(new);
+				kill(child, SIGKILL);
 				return NULL;
 			}
 			new_open(new->fdin);
 			new->fpin = new->fpout = fdopen(new->fdin, "r+");
-			close(s);
+			if (!new->fpin)
+			{
+				new->fdin = new_close(new->fdin);
+				new->fdin = new->fdout = 0;
+				kill_screen(new);
+				kill(child, SIGKILL);
+				return NULL;
+			}
 
 			FD_ZERO(&fd_read);
 			FD_SET(new->fdin, &fd_read);
-			select(NFDBITS, &fd_read, NULL, NULL, &timeout);
-
-			if ((s = dgets(buffer, new->fdin, 0, IO_BUFFER_SIZE, NULL)) < 1)
+			s = select(new->fdin + 1, &fd_read, NULL, NULL, &timeout);
+			buffer[0] = '\0';
+			if (s <= 0 || (s = dgets(buffer, new->fdin, 0, IO_BUFFER_SIZE, NULL)) < 1)
 			{
 				yell("Read [%s] from wserv, but dgets() returned [%d]",buffer, s);
 				new->fdin = new_close(new->fdin);
@@ -1818,6 +1866,7 @@ extern	Window	*BX_create_additional_screen (void)
 		}
 	}
 	return NULL;
+#endif /* Unix domain sockets */
 }
 #else
 extern  Window  *BX_create_additional_screen (void)
@@ -2409,6 +2458,23 @@ char *BX_strip_ansi(const char *str)
 			RESIZE(output, char, maxpos + 64);
 		}
 
+		/* A valid UTF-8 character can contain 0x9b as a continuation
+		 * byte.  Preserve the whole character; a lone 0x9b still takes
+		 * the C1 escape path below.  utf8_char checks the full sequence
+		 * before we copy it, including the terminating NUL boundary. */
+		if (eightbit && (unsigned char)chr1 >= 0xc2)
+		{
+			int width;
+			int bytes = utf8_char(str - 1, &width);
+			if (bytes > 1)
+			{
+				memcpy(output + pos, str - 1, bytes);
+				pos += bytes;
+				str += bytes - 1;
+				continue;
+			}
+		}
+
 		switch (ansi_state[(unsigned char)chr1])
 		{
 		/*
@@ -2430,7 +2496,7 @@ char *BX_strip_ansi(const char *str)
 			 * This is a very paranoid check to make sure that
 			 * the 8-bit escape code doesn't elude us.
 			 */
-			if (chr == '\x9b')
+			if (chr == '\x9b' || chr == '\x1b')
 			{
 				output[pos++] = REV_TOG;
 				output[pos++] = '[';
@@ -2556,7 +2622,9 @@ char *BX_strip_ansi(const char *str)
 			case ('*') : case ('+') : case ('$') :
 			case ('@') :
 			{
-				next_char();	/* Skip the argument */
+				/* An incomplete designation ends at the NUL. */
+				if (this_char())
+					next_char();	/* Skip the argument */
 				break;
 			}
 
@@ -2691,6 +2759,12 @@ char *BX_strip_ansi(const char *str)
 				 * If we find a new ansi char, start all
 				 * over from the top and strip it out too
 				 */
+				/* The tenth argument may have consumed a trailing ';'. */
+				if (!this_char())
+				{
+					output[pos] = output[pos + 1] = 0;
+					return output;
+				}
 				if (this_char() == '\033')
 					continue;
 
@@ -2964,15 +3038,19 @@ char *BX_strip_ansi(const char *str)
 		case 5:
 		{
 			put_back();
-			if (str[0] && str[1] && str[2] && str[3])
+			/* A ROM glyph is exactly three decimal digits.  Do not
+			 * hide escapes or a short tail inside its payload. */
+			if (isdigit((unsigned char)str[1]) &&
+			    isdigit((unsigned char)str[2]) &&
+			    isdigit((unsigned char)str[3]))
 			{
 				output[pos++] = next_char();
 				output[pos++] = next_char();
 				output[pos++] = next_char();
 				output[pos++] = next_char();
 			}
-			else 
-				output[pos++] = next_char();
+			else
+				next_char(); /* Drop only the malformed ROM marker. */
 			break;
 		}
 

@@ -40,7 +40,7 @@ extern int  use_socks;
 #endif
 char *socks_user = NULL;
 
-#if !defined(WTERM_C) && !defined(STERM_C)
+#ifndef WTERM_C
 
 /*
  * Stuff pertaining to bouncing through socks proxies.
@@ -397,6 +397,11 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 	int is_unix = (hostn && *hostn == '/');
 	int sock_type, proto_type;
 
+#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+	if (is_unix)
+		return -7;
+#endif
+
 #ifndef __OPENNT
 	sock_type = (is_unix) ? AF_UNIX : AF_INET;
 #else
@@ -418,6 +423,8 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 
 		memset(&name, 0, sizeof(struct sockaddr_un));
 		name.sun_family = AF_UNIX;
+		if (strlen(hostn) >= sizeof name.sun_path)
+			return close(fd), -7;
 		strcpy(name.sun_path, hostn);
 #ifdef HAVE_SUN_LEN
 # ifdef SUN_LEN
@@ -620,7 +627,7 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 			return close(fd), -4;
 #endif
 
-#if !defined(WTERM_C) && !defined(STERM_C) && !defined(IPV6)
+#if !defined(WTERM_C) && !defined(IPV6)
 
 		if (use_socks && get_string_var(SOCKS_HOST_VAR))
 		{

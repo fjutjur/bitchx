@@ -1532,7 +1532,8 @@ DCS
     - Closes all DCC SEND connections to %Y<%Cnick%Y>%n
 DETACH
     %gUsage%n: %W/%ndetach
-    - Detaches BitchX (use scr-bx to reattach)
+    - Native detach is unavailable; run BitchX inside tmux or screen.
+      The old scr-bx helper cannot attach to this release.
 DEVOICE
     %gUsage%n: %W/%ndevoice %Y<%Cnick%Y>%n
     - De-voices %Y<%Cnick%Y>%n in current channel

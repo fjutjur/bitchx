@@ -1,111 +1,50 @@
-BitchX 1.2.1 README
-===================
+BitchX 1.2.1 / FJUTJUR-2.0.0
+============================
 
-BitchX is a free software text-based IRC (Internet Relay Chat) client for 
-UNIX-like systems, originally based on ircII and heavily influenced by
-EPIC.  This is the release notes for the 1.2.1 release.
+A maintained fork of the classic terminal IRC client, based on the
+SourceForge tree at eaf6456 (2019-12-28).
 
-I'd like to send out a special thanks to all those who've contributed in
-a large or small way to the BitchX 1.2.1 release, whether through bug reports,
-patches, testing, coding, packaging, updating documentation, maintaining 
-IRC channels or websites, promotion or just keeping the faith:
+The aim is to keep BitchX's commands, scripting, appearance and character
+while fixing bugs and making it safer to use on current systems.
 
-flashback, Xavier, panasync, dialtone, sideshow, hop, Ancient, fudd, tau,
-dan408, cpet, jeezy, zimzum, t3gah, darkfires, gauze, madsage, snadge, 
-packet, nyet, brabes, nenolod, jdhore, riderplus, DJ, oxy, ncopa.
+Changes since upstream
+----------------------
+ - UTF-8 display widths and wrapping, including wide and combining text.
+ - Server TLS with certificate/hostname checks and SHA-256 certificate pins.
+ - Fixes for malformed IRC and DCC input, buffer bounds and command injection.
+ - Safer signal handling, DCC cleanup and compiler/linker hardening.
+ - Native detach and scr-bx removed; run BitchX inside tmux or screen for
+   sessions that must survive closing a terminal.
 
-This release has primarily focussed on fixing a lage number of bugs and 
-updating the code to suit a modern environment - the full list of changes is
-in the Changelog.  Notable changes in the 1.2.1 release that are particularly
-user-visible or of interest to scripters are explained below.
+Build
+-----
+ A C compiler, make, ncurses/termcap and OpenSSL development files are needed.
+ The current hardening flags target Linux x86_64 with GCC 12 or later.
 
-Instructions on building and installing the client are in the INSTALL file,
-and licensing info is found in the COPYRIGHT file.
+     ./configure --with-ssl
+     make
+     ./source/BitchX
 
-The BitchX 1.2 series is dedicated to void.  We'll miss you, man.
+ Connect with /server -SSL irc.example.net:6697 using your network's actual
+ hostname and TLS port. Certificate failures require investigation; see
+ doc/tls.txt before adding a pin.
 
-    - caf
+Notes
+-----
+ doc/fjutjur.txt     behavior changes and known limitations
+ doc/tls.txt         TLS connections and certificate pins
+ doc/README-1.2.1    original 1.2.1 release notes and acknowledgements
+ INSTALL            upstream build/install instructions
+ Changelog          upstream development history
 
-/NAMES and /SCAN
-----------------
+Credits
+-------
+ BitchX: Colten Edwards (panasync) and contributors.
+ BitchX 1.2: Kevin Easton, Tim Cava and contributors.
+ ircII: Michael Sandroff, Troy Rollo and Matthew Green.
+ EPIC: Jeremy Nelson and EPIC Software Labs.
+ Thanks to tunnelvision (oweff), ratatosk, and the artists, scripters,
+ packagers and users who contributed to BitchX.
 
-The formatting of /NAMES and /SCAN output has been substantially reworked.
-The old /FSETs NAMES_BOTCOLOR, NAMES_FRIENDCOLOR, NAMES_NICKCOLOR,
-NAMES_OPCOLOR, NAMES_SHITCOLOR and NAMES_VOICECOLOR have been replaced
-with these new /FSETs:
-
-....................NAMES_NICK %B$[10]0
-................NAMES_NICK_BOT %G$[10]0
-.............NAMES_NICK_FRIEND %Y$[10]0
-.................NAMES_NICK_ME %W$[10]0
-...............NAMES_NICK_SHIT %R$[10]0
-....................NAMES_USER %K[ %n$1-%K]
-.............NAMES_USER_CHANOP %K[%C$0%n$1-%K]
-..............NAMES_USER_IRCOP %K[%R$0%n$1-%K]
-..............NAMES_USER_VOICE %K[%M$0%n$1-%K]
-
-The NAMES_NICK formats control how the nick itself is displayed, depending
-on the status of the nick as recognised by BitchX (the priority order is
-NAMES_NICK_ME > NAMES_NICK_BOT > NAMES_NICK_FRIEND > NAMES_NICK_SHIT >
-NAMES_NICK).  The NAMES_USER formats control how the overall entry appears in
-the /NAMES or /SCAN line, depending on the channel status of the nick (the
-priority order is NAMES_USER_CHANOP > NAMES_USER_VOICE > NAMES_USER_IRCOP >
-NAMES_USER).
-
-You'll need to update any scripts or custom formats that altered the old
-formats.  If you just use the defaults, the main difference you'll see is
-that your own nick is now shown in white, and voiced users are shown with
-the '+' sent by the server instead of the 'v'.  You can go back to the old
-look by setting these formats:
-
-/FSET NAMES_NICK_ME %B$[10]0
-/FSET NAMES_USER_VOICE %K[%Mv%n$1-%K]
-
-Also, the NAMES header and NAMES_FOOTER formats are now called with $3 set
-to the total number of nicks in the channel, and $4 to the mask given to
-/SCAN (if any).
-
-/SCAN now supports a new sort flag "-stat", which sorts the output by
-channel status (chanops, then halfops, then voices, then the riff-raff).
-This functionality was previously provided by the "scan" plugin, so this
-plugin has been removed. If you want this to be the default, just set this
-alias (the double-slash is necessary):
-
-/ALIAS SCAN { //SCAN -STAT }
-
-NEW FORMATS
------------
-
-In addition to the new NAMES_* formats mentioned above, these new /FSET
-formats have been added:
-
-CHANNEL_URL
-USERMODE_OTHER
-WHOIS_CALLERID
-WHOIS_SECURE
-WHOIS_LOGGEDIN
-
-HALF-OP SUPPORT
----------------
-
-New commands /HOP and /DEHOP have been added, to give and remove halfop
-status (on servers that support it).
-
-The scripting function $ishalfop(<nick> <channel) has been added (compatible
-with EPIC), and support for halfops has been added to $channel().
-
-The default status bar now shows your halfop status against your nick.
-
-TCL
----
-
-panasync OK'd releasing the tcl.c source, so this is now part of the main
-client distribution.  If you want TCL support, just pass --with-tcl to
-./configure.
-
-MULTISERVER
------------
-
-The "last nick sent to" and "last nick received from" are now tracked
-per-server, so $. $, $B and the "." and "," message targets are all
-per-server.
+ This is an independent fork. Original notices are preserved in COPYRIGHT
+ and individual files; optional components include separate licenses.

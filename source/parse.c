@@ -904,7 +904,11 @@ static	void p_cap(char *from, char **ArgList)
 			/* Only AUTHENTICATE before registration */
 			if (!strcmp(p, "sasl") && !is_server_connected(from_server))
 			{
-				my_send_to_server(from_server, "AUTHENTICATE PLAIN");
+				if (is_server_tls_verified(from_server) &&
+				    get_server_sasl_nick(from_server) && get_server_sasl_pass(from_server))
+					my_send_to_server(from_server, "AUTHENTICATE PLAIN");
+				else
+					my_send_to_server(from_server, "CAP END");
 				break;
 			}
 		}
@@ -927,7 +931,7 @@ static	void p_cap(char *from, char **ArgList)
 static	void p_authenticate(char *from, char **ArgList)
 {
 	/* "AUTHENTICATE command MUST be used before registration is complete" */
-	if (is_server_connected(from_server))
+	if (is_server_connected(from_server) || !ArgList[0])
 		return;
 
 	if (!strcmp(ArgList[0], "+"))
@@ -939,9 +943,12 @@ static	void p_authenticate(char *from, char **ArgList)
 		char *pass = get_server_sasl_pass(from_server);
 		size_t nick_len = nick ? strlen(nick) + 1 : 0;	/* nick_len includes \0 */
 		size_t pass_len = pass ? strlen(pass) : 0;
+		size_t len, off;
+		int server = from_server;
 
 		/* "The client can abort an authentication by sending an asterisk as the data" */
-		if (!nick || !pass || nick_len * 2 + pass_len > sizeof buf)
+		if (!is_server_tls_verified(server) || !nick || !pass ||
+		    nick_len > sizeof buf / 2 || pass_len > sizeof buf - nick_len * 2)
 		{
 			my_send_to_server(from_server, "AUTHENTICATE *");
 			return;
@@ -952,7 +959,13 @@ static	void p_authenticate(char *from, char **ArgList)
 		memcpy(buf + nick_len * 2, pass, pass_len);
 
 		output = base64_encode(buf, nick_len * 2 + pass_len);
-		my_send_to_server(from_server, "AUTHENTICATE %s", output);
+		/* IRC SASL limits each base64 chunk to 400 characters.  An exact
+		 * multiple needs an extra '+' to signal the end of the payload. */
+		len = strlen(output);
+		for (off = 0; off < len && is_server_tls_verified(server); off += 400)
+			my_send_to_server(server, "AUTHENTICATE %.400s", output + off);
+		if (len % 400 == 0 && is_server_tls_verified(server))
+			my_send_to_server(server, "AUTHENTICATE +");
 		new_free(&output);
 	}
 }
@@ -1934,11 +1947,24 @@ unsigned long total = 0;
 	put_it("DEBUG_MSG: Total bytes received %ld", total);
 }
 
+/* Hooks may compact server_list or change from_server with /SERVER -ADD. */
+static int restore_server_source(unsigned long stamp)
+{
+	int refnum;
+
+	if (!stamp)
+		return 1;
+	refnum = find_server_connection(stamp);
+	if (refnum < 0)
+		return 0;
+	from_server = parsing_server_index = refnum;
+	return 1;
+}
+
 void parse_server(char *orig_line)
 {
 	char	*from,
-		*comm,
-		*end;
+		*comm;
 	int	numeric;
 	char	*line = NULL;
 	int	len = 0;
@@ -1951,6 +1977,8 @@ void parse_server(char *orig_line)
 #endif
 	int	loc;
 	int	cnt;
+	unsigned long source_stamp = server_connection_stamp(parsing_server_index);
+	int raw_hook_result;
 
 	if (num_protocol_cmds == -1)
 		num_protocol_cmds = NUMBER_OF_COMMANDS;
@@ -1961,11 +1989,12 @@ void parse_server(char *orig_line)
 
 	len = strlen(orig_line);
 
-	end = len + orig_line;
-	if (*--end == '\n')
-		*end-- = 0;
-	if (*end == '\r')
-		*end-- = 0;
+	if (len && orig_line[len - 1] == '\n')
+		orig_line[--len] = 0;
+	if (len && orig_line[len - 1] == '\r')
+		orig_line[--len] = 0;
+	if (!len || len >= BIG_BUFFER_SIZE)
+		return;
 
 	/*
 	 * fjutjur (FJU-57): CR is only a line terminator.  parse_line()
@@ -1985,11 +2014,10 @@ void parse_server(char *orig_line)
 		yell("[%d] <- [%s]", get_server_read(from_server), orig_line);
                                                                                                                                                                                                     
 	if (*orig_line == ':')
-	{
-		if (!do_hook(RAW_IRC_LIST, "%s", orig_line + 1))
-			return;
-	}
-	else if (!do_hook(RAW_IRC_LIST, "* %s", orig_line))
+		raw_hook_result = do_hook(RAW_IRC_LIST, "%s", orig_line + 1);
+	else
+		raw_hook_result = do_hook(RAW_IRC_LIST, "* %s", orig_line);
+	if (!restore_server_source(source_stamp) || !raw_hook_result)
 		return;
 
 	if (inbound_line_mangler)
@@ -1997,15 +2025,26 @@ void parse_server(char *orig_line)
 		len = strlen(orig_line) * 3;
 		line = alloca(len + 1);
 		strcpy(line, orig_line);
-		if (mangle_line(line, inbound_line_mangler, len) > len)
-			yell("mangle_line truncated its result. Ack.");
+		if (mangle_line(line, inbound_line_mangler, len + 1) >= len + 1)
+		{
+			yell("Dropped a server line: inbound mangling would truncate it");
+			return;
+		}
 	}
 	else
 		line = orig_line;
 
+	/* ANSI normalization can expand a short network line.  Downstream
+	 * handlers use BIG_BUFFER_SIZE buffers; never parse a truncated line
+	 * or let an expanded one bypass the wire-length limit. */
+	if (strlen(line) >= BIG_BUFFER_SIZE)
+	{
+		yell("Dropped a server line: too long after inbound mangling");
+		return;
+	}
 	ArgList = TrueArgs;
 
-	strncpy(copy, line, BIG_BUFFER_SIZE);
+	strlcpy(copy, line, sizeof copy);
 	BreakArgs(line, &from, ArgList, 0);
 
 	/* XXXX - I don't think 'from' can be null here.  */
@@ -2025,12 +2064,16 @@ void parse_server(char *orig_line)
 #ifdef WANT_TCL
 	if (check_tcl_raw(copy, comm))
 		return;
+	if (!restore_server_source(source_stamp))
+		return;
 #endif
 
 #ifdef WANT_DLL
 	if ((raw = find_raw_proc(comm, ArgList)))
 		if ((raw->func(comm, from, FromUserHost, ArgList)))
 			return;
+	if (!restore_server_source(source_stamp))
+		return;
 #endif
 
 #if 0

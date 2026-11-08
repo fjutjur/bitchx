@@ -29,11 +29,8 @@
 	void x (IrcCommandDll *intp, char *command, char *args, char *subargs, char *helparg)
 #endif
 
-#if defined(WTERM_C) || defined(STERM_C)
-/* If we are building wserv or scr-bx we can't use
- * the global table so we forward to the actual
- * functions instead of throught the global table.
- */
+#if defined(WTERM_C)
+/* wserv uses direct functions rather than the client's global table. */
 #define set_non_blocking(x) BX_set_non_blocking(x)
 #define set_blocking(x) BX_set_blocking(x)
 #define ip_to_host(x) BX_ip_to_host(x)
@@ -697,5 +694,5 @@ extern Function_ptr *global;
 #define gui_mutex_unlock() ((void (*)(void))global[GUI_MUTEX_UNLOCK])()
 #endif
 
-#endif /* WTERM_C || STERM_C */
+#endif /* WTERM_C */
 #endif

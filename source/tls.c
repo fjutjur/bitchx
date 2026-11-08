@@ -18,8 +18,8 @@
  *    connected to.
  *
  * Anything else closes the connection.  There is no switch to turn the
- * check off.  Protocol versions and ciphers are left to the system's
- * OpenSSL configuration.
+ * check off.  TLS 1.2 is the minimum; stricter protocol requirements and
+ * ciphers are left to the system's OpenSSL configuration.
  *
  * Pins file: plain text, one entry per line, '#' starts a comment:
  *     host port fingerprint
@@ -57,6 +57,7 @@
 #include "tls.h"
 
 #define PIN_LINE_MAX 512
+#define PINS_FILE_MAX (256 * 1024)
 
 static int hexval(int c)
 {
@@ -108,9 +109,10 @@ void tls_format_fingerprint(const unsigned char fp[32], char out[96])
 /*
  * Read one line of at most size-1 characters into buf, without the newline.
  * Returns -1 at end of file, 1 if the line was too long or contained a NUL
- * byte (buf then holds only part of it), 0 otherwise.
+ * byte (buf then holds only part of it), 2 if the total file budget was
+ * exhausted, 0 otherwise.
  */
-static int read_pin_line(FILE *f, char *buf, size_t size)
+static int read_pin_line(FILE *f, char *buf, size_t size, size_t *remaining)
 {
 	size_t n = 0;
 	int c, bad = 0;
@@ -119,10 +121,19 @@ static int read_pin_line(FILE *f, char *buf, size_t size)
 		return -1;
 	for (; c != EOF && c != '\n'; c = getc(f))
 	{
+		if (!*remaining)
+			return 2;
+		--*remaining;
 		if (c == '\0' || n + 1 >= size)
 			bad = 1;
 		else
 			buf[n++] = c;
+	}
+	if (c == '\n')
+	{
+		if (!*remaining)
+			return 2;
+		--*remaining;
 	}
 	buf[n] = '\0';
 	return bad;
@@ -143,18 +154,25 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 	char line[PIN_LINE_MAX];
 	FILE *f;
 	struct stat st;
+	size_t remaining = PINS_FILE_MAX;
 	int found = 0, result = 0, bad, fd;
 
 	/* fjutjur (FJU-57): O_NONBLOCK: a FIFO here must not hang the client */
 	if ((fd = open(path, O_RDONLY | O_NONBLOCK)) < 0)
-		return (errno == ENOENT) ? 0 : -2;
-	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || !(f = fdopen(fd, "r")))
+	{
+		/* A dangling symlink is an unreadable pins file, not no pins. */
+		if (errno == ENOENT && lstat(path, &st) < 0 && errno == ENOENT)
+			return 0;
+		return -2;
+	}
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) ||
+	    st.st_size > PINS_FILE_MAX || !(f = fdopen(fd, "r")))
 	{
 		close(fd);
 		return -2;
 	}
 
-	while ((bad = read_pin_line(f, line, sizeof line)) >= 0)
+	while ((bad = read_pin_line(f, line, sizeof line, &remaining)) >= 0)
 	{
 		char *h, *p, *fps, *extra, *end, *save = NULL;
 		unsigned char want[32];
@@ -163,6 +181,8 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 		if (bad)
 		{
 			result = -2;
+			if (bad == 2)
+				break;	/* also bounded if another process appends */
 			continue;
 		}
 		if ((h = strchr(line, '#')))
@@ -219,8 +239,6 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
  * file with rename().  An fcntl() lock on the pins file keeps two clients
  * editing at the same time from losing each other's change.
  */
-
-#define PINS_FILE_MAX	(256 * 1024)
 
 /* A host name as an entry may hold it: 1-255 printable ASCII, no '#'. */
 int tls_pin_host_ok(const char *h)
@@ -1073,9 +1091,18 @@ BUILT_IN_COMMAND(tlscmd)
 int tls_connect_deadline(SSL *ssl, int fd, int seconds)
 {
 	time_t end = time(NULL) + (seconds > 0 ? seconds : 30);
-	int flags = fcntl(fd, F_GETFL), r;
+	int flags, r;
 
-	fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+	/* Never enter a blocking handshake if changing the descriptor failed,
+	 * and never let FD_SET write beyond its fixed-size storage. */
+	if (fd < 0 || fd >= FD_SETSIZE)
+	{
+		errno = EINVAL;
+		return -1;
+	}
+	if ((flags = fcntl(fd, F_GETFL)) < 0 ||
+	    fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)
+		return -1;
 	for (;;)
 	{
 		fd_set fds;
@@ -1108,6 +1135,14 @@ SSL_CTX *tls_client_ctx(void)
 
 	if (!(ctx = SSL_CTX_new(TLS_client_method())))
 		return NULL;
+	/* RFC 8996: never negotiate TLS 1.0/1.1, even with old system defaults.
+	 * Preserve an administrator's stricter minimum (for example TLS 1.3). */
+	if (SSL_CTX_get_min_proto_version(ctx) < TLS1_2_VERSION &&
+	    SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1)
+	{
+		SSL_CTX_free(ctx);
+		return NULL;
+	}
 	if (SSL_CTX_set_default_verify_paths(ctx) != 1)
 	{
 		SSL_CTX_free(ctx);

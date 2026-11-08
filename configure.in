@@ -214,85 +214,36 @@ else
   AC_MSG_RESULT(cross-compiling - assuming setvbuf params are not reversed)
 fi
 
-dnl Check for non-blocking type. This is from ircii-2.8.2's configure.in.
-dnl (c) 1993 Matthew Green
-dnl (c) 1999 David Walluck
-
-AC_CACHE_CHECK(for non-blocking type, ac_cv_non_blocking_type,
-[ changequote(<<, >>)dnl
-<<
-precode='#include <sys/types.h>
+dnl Select the socket API by linking, not by running an alarm-driven probe.
+dnl This also works when cross-compiling and cannot mistake a C compiler
+dnl diagnostic for a platform that requires blocking sockets.
+AC_CACHE_CHECK([for non-blocking type], [ac_cv_non_blocking_type], [
+  ac_cv_non_blocking_type=unknown
+  for bx_nonblock_type in posix bsd sysv; do
+    case "$bx_nonblock_type" in
+      posix) bx_nonblock_code='return fcntl(0, F_SETFL, O_NONBLOCK);' ;;
+      bsd) bx_nonblock_code='return fcntl(0, F_SETFL, O_NDELAY);' ;;
+      sysv) bx_nonblock_code='int enabled = 1; return ioctl(0, FIONBIO, &enabled);' ;;
+    esac
+    AC_TRY_LINK([
+#include <sys/types.h>
 #include <sys/socket.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
-#include <sys/file.h>
-#include <signal.h>
-
-typedef void (*sighandler_t)(int);
-sighandler_t signal(int signum, sighandler_t handler);
-
-int alarmed(void)
-{
-	exit(1);
-}
-
-int main()
-{
-	char b[12], x[32];
-	int f, l = sizeof(x);
-	f = socket(AF_INET, SOCK_DGRAM, 0);
-	if (f >= 0 && (fcntl(f, F_SETFL,'
-postcode=') != -1))
-	{
-		signal(SIGALRM, (sighandler_t)alarmed);
-		alarm(3);
-		recvfrom(f, b, 12, 0, (struct sockaddr *)x, &l);
-		alarm(0);
-		exit(0);
-	}
-	exit(1);
-}'
->>
-changequote([, ])dnl
-
-code="$precode O_NONBLOCK $postcode"
-
-AC_TRY_RUN($code,
-  ac_cv_non_blocking_type="posix",
-  code="$precode O_NDELAY $postcode"
-  AC_TRY_RUN($code,
-    ac_cv_non_blocking_type="bsd",
-    code="$precode FIONBIO $postcode"
-    AC_TRY_RUN($code,
-      ac_cv_non_blocking_type="unknown",
-      ac_cv_non_blocking_type="cross-compiling",
-    :),
-  :),
-:)])
-
+], [$bx_nonblock_code], [ac_cv_non_blocking_type=$bx_nonblock_type; break], [])
+  done
+])
 case "$ac_cv_non_blocking_type" in
-  posix)
-    AC_DEFINE(NBLOCK_POSIX, 1, Define this if your non-blocking type is posix.)
-    ;;
-  bsd)
-    AC_DEFINE(NBLOCK_BSD, 1, Define this if your non-blocking type is bsd.)
-    ;;
-  sysv)
-    AC_DEFINE(NBLOCK_SYSV, 1, Define this if your non-blocking type is sysv.)
-    ;;
-  unknown)
-    AC_MSG_WARN(cannot find a working non-blocking system)
-    ;;
-  cross)
-    AC_MSG_WARN(cross-compiling: assuming non-blocking is posix)
-    AC_DEFINE(NBLOCK_POSIX, 1, Define this if your non-blocking type is posix.)
-    ;;
+  posix) AC_DEFINE(NBLOCK_POSIX, 1, Define this if your non-blocking type is posix.) ;;
+  bsd) AC_DEFINE(NBLOCK_BSD, 1, Define this if your non-blocking type is bsd.) ;;
+  sysv) AC_DEFINE(NBLOCK_SYSV, 1, Define this if your non-blocking type is sysv.) ;;
+  *) AC_MSG_ERROR([no supported non-blocking socket API found]) ;;
 esac
 
-AH_VERBATIM([NON_BLOCKING_CONNECTS],
+AH_BOTTOM(
 [/*
- * Are we doing non-blocking connects? Note: SOCKS support precludes us from
- * using this feature.
+ * This must follow the generated SOCKS definition. External SOCKS support
+ * uses blocking connects.
  */
 #if (defined(NBLOCK_POSIX) || defined(NBLOCK_BSD) || defined(NBLOCK_SYSV)) && !defined(SOCKS)
 #define NON_BLOCKING_CONNECTS
@@ -573,17 +524,15 @@ case "$with_ssl" in
       ;;
 esac
 
-dnl Now that we've checked for PM and GTK support, make sure
-dnl that we "#define GUI" and and that we don't build wserv or
-dnl scr-bx for PMBitchX or GTKBitchX, and substitue the BitchX
-dnl version now that we have the correct one.
+dnl Now that we've checked for PM and GTK support, don't build wserv
+dnl for GUI clients, and substitute the BitchX version.
 if test -n "$gtk" -o -n "$pm" -o -n "$win32"; then
   AC_DEFINE(GUI, 1, Define this if you want GUI support (PM or GTK or Win32).)
   gui=1
 else
   if test -z "$CYGWIN" -a -z "$EMXOS2" -a -z "$MINGWIN32"; then
-    EXTRAS="wserv scr-bx"
-    INSTALL_EXTRAS="installwserv installscr-bx"
+    EXTRAS="wserv"
+    INSTALL_EXTRAS="installwserv"
   fi
 fi
 AC_SUBST(VERSION)
@@ -989,7 +938,6 @@ if test -n "$CYGWIN" -o -n "$EMXOS2" -o -n "$MINGWIN32"; then
   TRANSLATION_PATH="\$(IRCLIB)/translation"
   HELPDIR="\$(IRCLIB)/help"
   INSTALL_WSERV="\$(IRCLIB)/wserv\$(EXEEXT)"
-  INSTALL_SCRBX="\$(IRCLIB)/scr-bx\$(EXEEXT)"
   INSTALL_SCRIPT="\$(IRCLIB)/script"
   PLUGINDIR="\$(IRCLIB)/plugins"
   DEFAULT_CTOOLZ_DIR="/PROGRA~1/BitchX"
@@ -1010,7 +958,6 @@ else
   TRANSLATION_PATH="\$(IRCLIB)/translation"
   HELPDIR="\$(IRCLIB)/help"
   INSTALL_WSERV="\$(IRCLIB)/wserv\$(EXEEXT)"
-  INSTALL_SCRBX="\${bindir}/scr-bx\$(EXEEXT)"
   INSTALL_SCRIPT="\$(IRCLIB)/script"
   PLUGINDIR="\$(IRCLIB)/plugins"
   DEFAULT_CTOOLZ_DIR="~/.BitchX"
@@ -1047,7 +994,6 @@ AC_SUBST(IRCPATH)
 AC_SUBST(TRANSLATION_PATH)
 AC_SUBST(HELPDIR)
 AC_SUBST(INSTALL_WSERV)
-AC_SUBST(INSTALL_SCRBX)
 AC_SUBST(INSTALL_SCRIPT)
 AC_SUBST(PLUGINDIR)
 AC_SUBST(INCLUDES)

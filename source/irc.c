@@ -115,7 +115,6 @@ int	irc_port = IRC_PORT,			/* port of ircd */
 #endif
 	auto_connect = 1,			/* auto-connect to first server*/
 
-	background = 0,
 	do_check_pid = 0,
 	do_ignore_ajoin = 0,
 #ifdef HAVE_LIBSSL
@@ -124,7 +123,6 @@ int	irc_port = IRC_PORT,			/* port of ircd */
 	run_level = 0,
 
 	foreground = 1,
-	reconnect = 0,				/* reconnecting to old process */
 	use_nat_address = 0,			/* use NAT address */
 	term_initialized = 0;
 	
@@ -173,7 +171,7 @@ char	*invite_channel = NULL,		/* last channel of an INVITE */
 	userhost[(NAME_LEN + 1) * 2],
 	realname[REALNAME_LEN + 1],	/* real name of user */
 	username[NAME_LEN + 1],		/* usernameof user */
-	attach_ttyname[500],		/* ttyname for this term */
+	attach_ttyname[500],		/* main terminal name for screen display */
 	*forwardnick = NULL,		/* used for /forward */
 	*send_umode = NULL,		/* sent umode */
 	*args_str = NULL,		/* list of command line args */
@@ -186,8 +184,6 @@ char	*invite_channel = NULL,		/* last channel of an INVITE */
 	int cpu_saver = 0;
 
 	int use_socks = 0;		/* do we use socks info to connect */
-	char	*old_tty = NULL,	/* re-attach tty and password */
-		*old_pass = NULL;
 	
 extern char *FromUserHost;
 
@@ -252,7 +248,8 @@ static const char * const switch_help =
 	"   -l <file>\tloads <file> in place of your " IRCRC_NAME "\n"
 	"   -L <file>\tloads <file> in place of your " IRCRC_NAME " and expands $ expandos\n"
 #if !defined(WINNT) && !defined(__EMX__)
-	"   -B\t\tforce BitchX to fork and return you to shell. pid check on.\n"
+	"   -b\t\tskip startup scripts\n"
+	"   -B\t\tUnavailable; run BitchX inside tmux or screen.\n"
 #endif
 	;
 
@@ -265,7 +262,6 @@ char	*strftime_24hour = "%R";
 char	*strftime_12hour = "%I:%M%p";
 char	time_str[61];
 
-void detachcmd(char *, char *, char *, char *);
 
 
 
@@ -434,12 +430,6 @@ static void init_exit_pipe(void)
 	new_open(exit_pipe[0]);
 }
 
-/* /detach continues the client in a forked child: that is the client now */
-void reset_exit_pid(void)
-{
-	exit_pid = getpid();
-}
-
 /*
  * in io(), after select(): empty the pipe whenever it is readable, so a
  * byte written after a flag was handled cannot keep select() waking up;
@@ -533,7 +523,7 @@ void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 	{
 		va_list arglist;
 		va_start(arglist, format);
-		vsprintf(buffer, format, arglist);
+		vsnprintf(buffer, sizeof buffer, format, arglist);
 		va_end(arglist);
 	}
 	else
@@ -574,9 +564,6 @@ void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 #ifdef GUI
 		gui_exit();
 #else
-#if defined(WANT_DETACH) && !defined(GUI)
-		kill_attached_if_needed(0);
-#endif
 		fprintf(stdout, "\r");
 		fflush(stdout);
 		exit(0);
@@ -669,19 +656,6 @@ static SIGNAL_HANDLER(sig_user1)
 }
 
 
-static SIGNAL_HANDLER(sig_detach)
-{
-	detachcmd(NULL, NULL, NULL, NULL);
-}
-
-void set_detach_on_hup(Window *dummy, char *unused, int value)
-{
-	if(value)
-		my_signal(SIGHUP, sig_detach, 0);
-	else
-		exit_signal_handler(SIGHUP, irc_exit_old);
-}
-
 #ifndef RAND_MAX
 #define RAND_MAX 2147483647
 #endif
@@ -738,6 +712,7 @@ int old_strip_ansi = strip_ansi_in_echo;
  *
  * Sanity check:
  *   Supported flags: -b, -l, -v, -c, -p, -f, -F, -L, -a, -S, -z
+ *   Native detach flags -B and -R are rejected with migration guidance.
  *   New (changed) flags: -s, -I, -i, -n
  *
  * Rules:
@@ -755,7 +730,6 @@ int old_strip_ansi = strip_ansi_in_echo;
  * 		will be parsed in the following way: the first instance
  *		will be an assumed nickname, and the second instance will
  *		will be an assumed server. (some semblance of back compat.)
- *   The -bl sequence will emit a depreciated feature warning.
  *   The -I flag forces you to become invisible <NOT YET SUPPORTED>
  *   The -i flag forces you to become visible <NOT YET SUPPORTED>
  *   The -X flag forces ircII to become an X application <NOT YET SUPPORTED>
@@ -823,14 +797,6 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 			case 'p': /* Default port to use */
 			{
 				char *what = empty_string;
-				if (reconnect)
-				{
-					what = getpass("Enter password : ");
-					if (what && *what)
-						malloc_strcpy(&old_pass, what);
-					break;
-				}
-
 				if (argv[ac][2])
 					what = &argv[ac][2];
 				else if (argv[ac+1] && argv[ac+1][0] != '-')
@@ -934,9 +900,8 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 				break;
 			}
 			case 'R':
-				fprintf(stderr, "Use \"scr-bx\" to reconnect\r\n");
+				fprintf(stderr, "Native detach is unavailable; run BitchX inside tmux or screen.\n");
 				exit(1);
-				break;
 			case 'a': /* add server, not replace */
 			{
 				add_servers = 1;
@@ -954,24 +919,11 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 			}
 
 			case 'b':
-			{
 				bflag = 0;
 				break;
-			}
-
 			case 'B':
-			{
-				if (argv[ac][2] && argv[ac][2] != 'l')
-					fprintf(stderr, "Ignoring junk after -B\n");
-				else if (argv[ac][2] == 'l')
-				{
-					fprintf(stderr, "Usage of -bl is decprecated: use -b -l instead.\n");
-					exit(1);
-				}
-/*				dumb_mode = 1;*/
-/*				use_input = 0;*/
-				background = 1;
-			}
+				fprintf(stderr, "Native detach is unavailable; run BitchX inside tmux or screen.\n");
+				exit(1);
 			case 'P':
 			{
 				do_check_pid ^= 1;
@@ -1514,24 +1466,49 @@ void BX_io (const char *what)
 	return;
 }
 
-char pidfile[80];
+char pidfile[BIG_BUFFER_SIZE];
+
+static int set_pidfile(void)
+{
+	char *dir = expand_twiddle(DEFAULT_CTOOLZ_DIR);
+	int n;
+	if (!dir)
+		return -1;
+	n = snprintf(pidfile, sizeof pidfile, "%s/pid.%s", dir, nickname);
+	new_free(&dir);
+	if (n < 0 || (size_t)n >= sizeof pidfile)
+	{
+		*pidfile = 0;
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	return 0;
+}
 
 void check_pid(void)
 {
-char *p = NULL;
-FILE *t;
+	FILE *t;
 	if (!do_check_pid)
 		return;
-	p = expand_twiddle(DEFAULT_CTOOLZ_DIR);
-	snprintf(pidfile, sizeof pidfile, "%s/pid.%s", p, nickname);
+	if (set_pidfile() < 0)
+	{
+		fprintf(stderr, "Cannot form PID file path: %s\n", strerror(errno));
+		exit(1);
+	}
 	if ((t = fopen(pidfile, "r")))
 	{
-		char buffer[80];
-		int i;
-		fgets(buffer, 10, t);
-		i = atol(buffer);
-		kill(i, SIGCHLD);
-		if (errno != ESRCH)
+		char buffer[80], *end;
+		long pid = 0;
+		if (fgets(buffer, sizeof buffer, t))
+		{
+			errno = 0;
+			pid = strtol(buffer, &end, 10);
+			if (errno || end == buffer || (*end && *end != '\n') ||
+				pid <= 1 || (pid_t)pid != pid)
+				pid = 0;
+		}
+		fclose(t);
+		if (pid > 1 && (kill((pid_t)pid, 0) == 0 || errno == EPERM))
 		{
 			fprintf(stderr, "Bitchx already running as %s\n", nickname);
 			exit(1);
@@ -1539,50 +1516,33 @@ FILE *t;
 	}
 }
 
-extern int save_ipc;
-
 static void remove_pid(void)
 {
-#ifdef WANT_DETACH
-char *p;
-FILE *t;
-	if (!do_check_pid)
-		return;
-	p = expand_twiddle(DEFAULT_CTOOLZ_DIR);
-	snprintf(pidfile, sizeof pidfile, "%s/pid.%s", p, nickname);
-	if ((t = fopen(pidfile, "r")))
-	{
-#if !defined(__EMX__) && !defined(WINNT) && !defined(GUI)
-		SocketList *s;
-		fclose(t);
+#if !defined(WINNT) && !defined(__EMX__) && !defined(GUI) && !defined(BITCHX_LITE)
+	if (do_check_pid && set_pidfile() == 0)
 		unlink(pidfile);
-		if (save_ipc != -1 && (s = get_socket(save_ipc)))
-		{
-			/* fjutjur (FJU-57): s->server is the IPC file's name, not a format */
-			if (s->server)
-				unlink(s->server);
-		}
-#endif
-	}	
 #endif
 }
 
 void setup_pid(void)
 {
-#ifdef WANT_DETACH
-	pid_t pid;
-	if (!do_check_pid)
+#if !defined(WINNT) && !defined(__EMX__) && !defined(GUI) && !defined(BITCHX_LITE)
+	int fd;
+	FILE *t;
+	if (!do_check_pid || set_pidfile() < 0)
 		return;
-	if ((pid = getpid()))
+	unlink(pidfile);
+	/* Do not follow a file substituted between unlink and open. */
+	fd = open(pidfile, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	if (fd < 0)
+		return;
+	if (!(t = fdopen(fd, "w")))
 	{
-		FILE *t;
-		unlink(pidfile);
-		if ((t = fopen(pidfile, "w")))
-		{
-			fprintf(t, "%ld\n", (long)pid);
-			fclose(t);
-		}
+		close(fd);
+		return;
 	}
+	fprintf(t, "%ld\n", (long)getpid());
+	fclose(t);
 #endif
 }
 
@@ -1626,23 +1586,17 @@ int main(int argc, char *argv[], char *envp[])
 	printf("BitchX - Based on EPIC Software Labs epic ircII (1998).\r\n");
 	printf("Version (%s) -- Date (%s).\r\n", irc_version_full, internal_version);
 	printf("Process [%d]", getpid());
-#if !defined(GUI) 
-	if ((isatty(0) && !background) || (!isatty(0) && background))
+#if !defined(GUI)
+	if (isatty(0))
 	{
-		char s[90];
-		if (ttyname(0))
-		{
-			strncpy(s, ttyname(0), 85);
-/*			printf(" connected to tty [%s]", s);*/
-			strncpy(attach_ttyname, s, 400);
-		}		
-		else if (background)
-			strcpy(attach_ttyname, "tty1");
+		const char *tty = ttyname(0);
+		if (tty)
+			strlcpy(attach_ttyname, tty, sizeof attach_ttyname);
 	}
 	else
 		dumb_mode = 1;
 	printf("\n");
-#endif	
+#endif
 
 	
 	channel = parse_args(argv, argc, envp);
@@ -1655,30 +1609,13 @@ int main(int argc, char *argv[], char *envp[])
 	if (!dumb_mode && term_init(NULL))
 		_exit(1);
 
-	if (background)
-	{
-#ifdef WANT_DETACH
-#ifndef PUBLIC_ACCESS
-		detachcmd(NULL, NULL, NULL, NULL);
-#else
-		exit(0);
-#endif
-#else
-		fprintf(stderr, "Try compiling with WANT_DETACH\r\n");
-		exit(0);
-#endif
-	}
 #ifndef WANT_CORE
 	my_signal(SIGSEGV, coredump, 0);
 	my_signal(SIGBUS, coredump, 0);
 #endif
 	my_signal(SIGQUIT, SIG_IGN, 0);
 	init_exit_pipe();
-#ifdef WANT_DETACH
-	set_detach_on_hup(NULL, NULL, DEFAULT_DETACH_ON_HUP);
-#else
 	exit_signal_handler(SIGHUP, irc_exit_old);
-#endif
 	exit_signal_handler(SIGTERM, irc_exit_old);
 	my_signal(SIGPIPE, SIG_IGN, 0);
 	exit_signal_handler(SIGINT, cntl_c);
@@ -1697,14 +1634,6 @@ int main(int argc, char *argv[], char *envp[])
 	if (!dumb_mode) 
 	{
 		init_screen();
-		if (background)
-		{
-			use_input = 0;
-			main_screen->fdin = main_screen->fdout = open("/dev/null", O_RDWR|O_NOCTTY);
-			new_open(main_screen->fdin);
-			main_screen->fpout = fdopen(1, "w");
-			main_screen->fpin = fdopen(0, "r");
-		}
 #ifndef __EMX__
 		my_signal(SIGCONT, term_cont, 0);
 #if !defined(WINNT) && !defined(GTK)
@@ -1715,17 +1644,6 @@ int main(int argc, char *argv[], char *envp[])
 	}
 	else
 	{
-		if (background)
-		{
-			my_signal(SIGHUP, SIG_IGN, 0);
-			background = 0;
-#ifndef WANT_DETACH
-			term_reset();
-			fprintf(stderr, "try recompiling the client with WANT_DETACH defined\r\n");
-			exit(0);
-			use_input = 0;
-#endif
-		}
 		create_new_screen();
 		new_window(main_screen);
 	}

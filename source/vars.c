@@ -81,6 +81,7 @@ static	void	set_numeric_string (Window *, char *, int);
 static	void	set_user_mode (Window *, char *, int);
 static	void	set_ov_mode (Window *, char *, int);
 static	void	set_away_time (Window *, char *, int);
+static	void	reject_detach_on_hup (Window *, char *, int);
 static	void	reinit_screen (Window *, char *, int);
 	void	reinit_status (Window *, char *, int);
 static	void	set_clock_format (Window *, char *, int);
@@ -100,7 +101,6 @@ static	void	set_mangle_operlog (Window *, char *, int);
 static	void	set_nat_address (Window *, char *, int);
 extern	void	debug_window (Window *, char *, int);
 	
-extern	void	set_detach_on_hup (Window *, char *, int);
 
 /*
  * irc_variable: all the irc variables used.  Note that the integer and
@@ -212,7 +212,7 @@ static	IrcVariable irc_variable[] =
 	{ "DEOPFLOOD_TIME",0,		INT_TYPE_VAR,	DEFAULT_DEOPFLOOD_TIME, NULL, NULL, 0, VF_BITCHX },
 	{ "DEOP_ON_DEOPFLOOD",0,	INT_TYPE_VAR,	DEFAULT_DEOP_ON_DEOPFLOOD, NULL, NULL, 0, VF_BITCHX },
 	{ "DEOP_ON_KICKFLOOD",0,	INT_TYPE_VAR,	DEFAULT_DEOP_ON_KICKFLOOD, NULL, NULL, 0, VF_BITCHX },
-	{ "DETACH_ON_HUP",0,		BOOL_TYPE_VAR,	DEFAULT_DETACH_ON_HUP, NULL, set_detach_on_hup, 0, 0 },
+	{ "DETACH_ON_HUP",0,		BOOL_TYPE_VAR,	0, NULL, reject_detach_on_hup, 0, VF_NO_SAVE },
 	{ "DISPATCH_UNKNOWN_COMMANDS",0,BOOL_TYPE_VAR,	DEFAULT_DISPATCH_UNKNOWN_COMMANDS, NULL, NULL, 0, 0 },
 	{ "DISPLAY",0,			BOOL_TYPE_VAR,	DEFAULT_DISPLAY, NULL, NULL, 0, VF_NO_SAVE },
 	{ "DISPLAY_ANSI",0,		BOOL_TYPE_VAR,	DEFAULT_DISPLAY_ANSI, NULL, toggle_reverse_status, 0, 0 },
@@ -524,6 +524,22 @@ void BX_set_int_var(enum VAR_TYPES var, unsigned int value)
 	irc_variable[var].integer = value;
 }
 
+/* Keep the variable's numeric slot for modules, but never enable detach. */
+static void reject_detach_on_hup(Window *win, char *unused, int value)
+{
+	set_int_var(DETACH_ON_HUP, 0);
+	if (value)
+		say("Native detach is unavailable; run BitchX inside tmux or screen.");
+}
+
+static void set_native_string_var(enum VAR_TYPES var, char *value)
+{
+	char *text = value ? m_strdup(value) : NULL;
+	native_format(&text);
+	set_string_var(var, text);
+	new_free(&text);
+}
+
 /*
  * init_variables: initializes the string variables that can't really be
  * initialized properly above 
@@ -553,8 +569,8 @@ void init_variables()
 	set_string_var(XTERM_OPTIONS_VAR, DEFAULT_XTERM);
         set_string_var(XTERM_OPTIONS_VAR, DEFAULT_XTERM_OPTIONS);
         
-	set_string_var(SHOW_NUMERICS_STR_VAR, DEFAULT_SHOW_NUMERICS_STR);
-	set_numeric_string(current_window, DEFAULT_SHOW_NUMERICS_STR, 0);
+	set_native_string_var(SHOW_NUMERICS_STR_VAR, DEFAULT_SHOW_NUMERICS_STR);
+	set_numeric_string(current_window, get_string_var(SHOW_NUMERICS_STR_VAR), 0);
 
 	reinit_autoresponse(current_window, nickname, 0);
 	set_string_var(MSGLOGFILE_VAR, DEFAULT_MSGLOGFILE);
@@ -616,7 +632,7 @@ void init_variables()
 	set_string_var(SHELL_FLAGS_VAR, DEFAULT_SHELL_FLAGS);
 #endif
 	set_string_var(CONTINUED_LINE_VAR, DEFAULT_CONTINUED_LINE);
-	set_string_var(INPUT_PROMPT_VAR, DEFAULT_INPUT_PROMPT);
+	set_native_string_var(INPUT_PROMPT_VAR, DEFAULT_INPUT_PROMPT);
 	set_string_var(HIGHLIGHT_CHAR_VAR, DEFAULT_HIGHLIGHT_CHAR);
 	set_string_var(LASTLOG_LEVEL_VAR, DEFAULT_LASTLOG_LEVEL);
 	set_string_var(NOTIFY_HANDLER_VAR, DEFAULT_NOTIFY_HANDLER);
@@ -624,10 +640,10 @@ void init_variables()
 	set_string_var(REALNAME_VAR, realname);
 
 	set_string_var(STATUS_FLAG_VAR, DEFAULT_STATUS_FLAG);
-	set_string_var(STATUS_FORMAT_VAR, DEFAULT_STATUS_FORMAT);
-	set_string_var(STATUS_FORMAT1_VAR, DEFAULT_STATUS_FORMAT1);
-	set_string_var(STATUS_FORMAT2_VAR, DEFAULT_STATUS_FORMAT2);
-	set_string_var(STATUS_FORMAT3_VAR, DEFAULT_STATUS_FORMAT3);
+	set_native_string_var(STATUS_FORMAT_VAR, DEFAULT_STATUS_FORMAT);
+	set_native_string_var(STATUS_FORMAT1_VAR, DEFAULT_STATUS_FORMAT1);
+	set_native_string_var(STATUS_FORMAT2_VAR, DEFAULT_STATUS_FORMAT2);
+	set_native_string_var(STATUS_FORMAT3_VAR, DEFAULT_STATUS_FORMAT3);
 
 	set_string_var(STATUS_DCCCOUNT_VAR, DEFAULT_STATUS_DCCCOUNT);
 	set_string_var(STATUS_CDCCCOUNT_VAR, DEFAULT_STATUS_CDCCCOUNT);
@@ -696,7 +712,7 @@ void init_variables()
 	set_string_var(STATUS_USER37_VAR, DEFAULT_STATUS_USER37);
 	set_string_var(STATUS_USER38_VAR, DEFAULT_STATUS_USER38);
 	set_string_var(STATUS_USER39_VAR, DEFAULT_STATUS_USER39);
-	set_string_var(STATUS_WINDOW_VAR, DEFAULT_STATUS_WINDOW);
+	set_native_string_var(STATUS_WINDOW_VAR, DEFAULT_STATUS_WINDOW);
 	set_string_var(STATUS_SCROLLBACK_VAR, DEFAULT_STATUS_SCROLLBACK);
 	set_string_var(TIMESTAMP_STRING_VAR, DEFAULT_TIMESTAMP_STR);
 	
@@ -749,7 +765,7 @@ void init_variables()
 	set_translation(current_window, "LATIN1", 0);
 #endif
 	create_fsets(current_window, get_int_var(DISPLAY_ANSI_VAR));
-	set_input_prompt(current_window, DEFAULT_INPUT_PROMPT, 0);
+	set_input_prompt(current_window, get_string_var(INPUT_PROMPT_VAR), 0);
 	if (current_window->wset)
 		remove_wsets_for_window(current_window);
 	current_window->wset = create_wsets_for_window(current_window);
@@ -1428,8 +1444,8 @@ void toggle_reverse_status(Window *win, char *unused, int value)
 	else
 		set_int_var(REVERSE_STATUS_VAR, 0);
 	create_fsets(win, value);
-	set_string_var(SHOW_NUMERICS_STR_VAR, value ? DEFAULT_SHOW_NUMERICS_STR : NO_NUMERICS_STR);
-	set_numeric_string(current_window, value ? DEFAULT_SHOW_NUMERICS_STR : NO_NUMERICS_STR, 0);
+	set_native_string_var(SHOW_NUMERICS_STR_VAR, value ? DEFAULT_SHOW_NUMERICS_STR : NO_NUMERICS_STR);
+	set_numeric_string(current_window, get_string_var(SHOW_NUMERICS_STR_VAR), 0);
 	reinit_status(win, unused, value);
 }
 

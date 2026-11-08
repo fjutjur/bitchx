@@ -1196,20 +1196,20 @@ void numbered_command(char *from, int comm, char **ArgList)
 	}
 	case 464:		/* #define ERR_PASSWDMISMATCH   464 */
 	{
+		unsigned long source_stamp = server_connection_stamp(from_server);
+		unsigned long closed_stamp;
+		int source_index;
+
 		PasteArgs(ArgList, 0);
-
-		if (!is_server_open(from_server))
-			break; 
-
+		if (!source_stamp)
+			break;
 		flag = do_hook(current_numeric, "%s %s", from, ArgList[0]);
+		source_index = find_server_connection(source_stamp);
+		if (source_index < 0)
+			break;
+		from_server = source_index;
 
-		/* If we get this numeric before registering, it means that 
-		 * our server password was wrong - so reprompt and reconnect.
-		 *
-		 * However if we're already registered, the server is trying to
-		 * tell us something else (usually, OPER password wrong) so just
-		 * pass it on to the user.
-		 */
+		/* A registered server's 464 is usually an OPER password error. */
 		if (is_server_connected(from_server))
 		{
 			if (flag)
@@ -1218,16 +1218,25 @@ void numbered_command(char *from, int comm, char **ArgList)
 		}
 		else
 		{
-			static char	server_num[8];
+			static char server_num[8];
 
 			say("Password required for connection to server %s",
-				get_server_name(from_server));
+					get_server_name(from_server));
+			source_index = find_server_connection(source_stamp);
+			if (source_index < 0)
+				break;
+			from_server = source_index;
+			closed_stamp = next_server_slot_stamp();
 			close_server(from_server, empty_string);
+			source_index = find_server_slot(closed_stamp);
+			if (source_index < 0)
+				break;
+			from_server = source_index;
 			if (!dumb_mode)
 			{
 				strcpy(server_num, ltoa(from_server));
-				add_wait_prompt("Server Password:", 
-					password_sendline, server_num, 
+				add_wait_prompt("Server Password:",
+					password_sendline, server_num,
 					WAIT_PROMPT_LINE, 0);
 			}
 		}
@@ -1235,20 +1244,43 @@ void numbered_command(char *from, int comm, char **ArgList)
 	}
 	case 465:		/* #define ERR_YOUREBANNEDCREEP 465 */
 	{
-		int klined = from_server;
+		unsigned long source_stamp = server_connection_stamp(from_server);
+		unsigned long closed_stamp;
+		int source_index, was_primary;
+		int show_message;
 
 		PasteArgs(ArgList, 0);
-		if (!is_server_open(from_server))
+		if (!source_stamp)
 			break;
-		if (do_hook(current_numeric, "%s %s", from, ArgList[0]))
+		show_message = do_hook(current_numeric, "%s %s", from, ArgList[0]);
+		source_index = find_server_connection(source_stamp);
+		if (source_index < 0)
+			break;
+		from_server = source_index;
+		if (show_message)
 			display_msg(from, ArgList);
-				
-		close_server(from_server, empty_string);
-		window_check_servers(from_server);
+		source_index = find_server_connection(source_stamp);
+		if (source_index < 0)
+			break;
+		from_server = source_index;
+		was_primary = source_index == primary_server;
+		closed_stamp = next_server_slot_stamp();
+		close_server(source_index, empty_string);
+		source_index = find_server_slot(closed_stamp);
+		if (source_index < 0)
+			break;
+		from_server = source_index;
+		window_check_servers(source_index);
+		source_index = find_server_slot(closed_stamp);
+		if (source_index < 0)
+			break;
+		from_server = source_index;
 		if (server_list_size() > 1)
-			remove_from_server_list(klined);
-		if (klined == primary_server && (server_list_size() > 0))
-			get_connected(klined, from_server);
+		{
+			remove_from_server_list(source_index);
+			if (was_primary && primary_server == -1 && server_list_size() > 0)
+				get_connected(source_index < server_list_size() ? source_index : 0, -1);
+		}
 		break;
 	}
 

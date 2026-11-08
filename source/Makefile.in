@@ -55,7 +55,7 @@ CFLAGS = @CFLAGS@
 # Set this to -s if you want the binary to be stripped.
 LDFLAGS = @LDFLAGS@
 
-# fjutjur (FJU-57): compiler hardening for BitchX, wserv and scr-bx.
+# fjutjur (FJU-57): compiler hardening for BitchX and wserv.
 # Kept out of CFLAGS/LDFLAGS because the top-level make passes those on
 # the command line, and because plugins (dll/) must not be built as PIE.
 # For x86_64 with gcc >= 12 (FORTIFY 3, -fcf-protection); build with
@@ -114,9 +114,6 @@ WINNT_INSTALL = @WINNT_INSTALL@
 # on new screen/xterm windows.
 INSTALL_WSERV = @INSTALL_WSERV@
 
-# This program allows you to screen BitchX and reattach to it later.
-INSTALL_SCRBX = @INSTALL_SCRBX@
-
 # Set gzip and bzip2 options.
 GZIP_ENV = @GZIP_ENV@
 BZIP2 = @BZIP2@
@@ -174,18 +171,17 @@ OBJECTS = alias.o alist.o @ALLOCA@ array.o art.o banlist.o bot_link.o cdcc.o \
 	functions.o funny.o glob.o hash.o hebrew.o help.o history.o hook.o \
 	if.o ignore.o input.o irc.o ircaux.o ircsig.o keys.o lastlog.o list.o \
 	log.o mail.o misc.o modules.o names.o network.o newio.o notice.o \
-	notify.o numbers.o output.o parse.o queue.o readlog.o reg.o screen.o \
+	notify.o numbers.o output.o parse.o private_file.o queue.o readlog.o reg.o screen.o \
 	server.o stack.o status.o struct.o tcl_public.o term.o timer.o tls.o \
 	translat.o user.o userlist.o utf8.o vars.o who.o whowas.o window.o \
 	words.o \
 	@X_O@
 
 WSERV_OBJECTS = wterm.o wnetwork.o ircsig.o compat.o wserv.o
-SCRBX_OBJECTS = sterm.o ircsig.o compat.o scr-bx.o
 
 SOURCES = $(OBJECTS:%.o=%.c) #$(TCL_SRCS)
 
-all: $(_VERSION_) wserv$(EXEEXT) scr-bx$(EXEEXT)
+all: $(_VERSION_) wserv$(EXEEXT)
 
 ../include/../.config.h:
 	touch $@
@@ -258,16 +254,6 @@ wserv$(EXEEXT): $(WSERV_OBJECTS)
 clean::
 	-$(RM) wserv$(EXEEXT)
 
-# scr-bx
-sterm.o: $(srcdir)/term.c
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(HARDEN_CFLAGS) -DSTERM_C -c $(srcdir)/term.c -o $@
-
-scr-bx$(EXEEXT): $(SCRBX_OBJECTS)
-	$(CC) $(LDFLAGS) $(HARDEN_LDFLAGS) -o scr-bx$(EXEEXT) $(SCRBX_OBJECTS) $(LIBS)
-
-clean::
-	-$(RM) scr-bx$(EXEEXT)
-
 depend: $(SOURCES)
 	cd $(top_srcdir)/source
 	echo "Making dependencies. This takes a while."
@@ -275,7 +261,6 @@ depend: $(SOURCES)
 	$(CC) -I../include $(CPPFLAGS) $(CFLAGS) -MM *.c >> tmp
 	$(CC) -I../include $(CPPFLAGS) $(CFLAGS) -DWTERM_C -MM -MT wterm.o term.c >> tmp
 	$(CC) -I../include $(CPPFLAGS) $(CFLAGS) -DWTERM_C -MM -MT wnetwork.o network.c >> tmp
-	$(CC) -I../include $(CPPFLAGS) $(CFLAGS) -DSTERM_C -MM -MT sterm.o term.c >> tmp
 	$(MV) tmp Makefile.in
 
 # Dont even THINK of deleting this line
@@ -911,14 +896,6 @@ reg.o: reg.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/ircaux.h ../include/irc.h ../include/output.h \
  ../include/modval.h ../include/module.h ../include/struct.h \
  ../include/hash.h
-scr-bx.o: scr-bx.c ../include/irc.h ../include/defs.h ../include/config.h \
- ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
- ../include/debug.h ../include/newio.h ../include/ssl.h \
- ../include/struct.h ../include/irc.h ../include/hash.h \
- ../include/ircterm.h ../include/screen.h ../include/window.h \
- ../include/lastlog.h ../include/translat.h ../include/screen.h \
- ../include/ircaux.h ../include/vars.h ../include/cset.h \
- ../include/struct.h ../include/modval.h ../include/module.h
 screen.o: screen.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/utf8.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \

@@ -23,6 +23,7 @@ CVS_REVISION(ircaux_c)
 #include <sys/stat.h>
 
 #include "ircaux.h"
+#include "utf8.h"
 #include "output.h"
 #include "ircterm.h"
 #define MAIN_SOURCE
@@ -2899,18 +2900,6 @@ char *BX_stripdev(char *ttynam)
 	return ttynam;
 }
 
-const char *init_socketpath(void)
-{
-	static char socket_path[BIG_BUFFER_SIZE];
-
-	snprintf(socket_path, sizeof socket_path, "%s/.BitchX/screens", my_path);
-
-	if (mkdir(socket_path, 0700) != -1)
-		(void)chown(socket_path, getuid(), getgid());
-
-	return socket_path;
-}
-
 /*
  * This mangles up 'incoming' corresponding to the current values of
  * /set mangle_inbound or /set mangle_outbound.  
@@ -2919,6 +2908,7 @@ const char *init_socketpath(void)
  */
 size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 {
+	size_t required = 0;
 	int	stuff;
 	char	*buffer;
 	int	i;
@@ -2971,10 +2961,9 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 		strip_ansi_never_xlate = 1;	/* XXXXX */
 		output = strip_ansi(incoming);
 		strip_ansi_never_xlate = 0;	/* XXXXX */
-		if (strlcpy(incoming, output, how_much) > how_much)
-			say("Mangle_line truncating results (%d > %d) - "
-				"please email " BUG_EMAIL,
-				(int)strlen(output), (int)how_much);
+		/* Preserve truncation information for protocol callers, even if
+		 * later attribute stripping makes the truncated string shorter. */
+		required = strlcpy(incoming, output, how_much);
 		new_free(&output);
 	}
 
@@ -3054,7 +3043,10 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 	}
 
 	buffer[i] = 0;
-	return strlcpy(incoming, buffer, how_much);
+	{
+		size_t result = strlcpy(incoming, buffer, how_much);
+		return required >= how_much ? required : result;
+	}
 }
 
 void strip_chars(char *buffer, char *strip, char replace)
@@ -3291,4 +3283,26 @@ char *base64_encode(const void *data, size_t size)
 	*p = 0;
 
 	return s;
+}
+
+/* Only for known built-in CP437 strings, never user or network text. */
+void native_format(char **text)
+{
+	char probe[3], *converted, *out;
+	const unsigned char *p;
+	int n;
+
+	if (!*text || !utf8_pc(128, probe))
+		return;
+	converted = out = new_malloc(strlen(*text) * 3 + 1);
+	for (p = (const unsigned char *)*text; *p; p++)
+	{
+		if ((n = utf8_pc(*p, out)))
+			out += n;
+		else
+			*out++ = *p;
+	}
+	*out = 0;
+	new_free(text);
+	*text = converted;
 }
