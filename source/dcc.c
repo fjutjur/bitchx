@@ -2393,7 +2393,7 @@ void start_dcc_get(int snum)
 	DCC_int *n = s->info;
 	int bytes_read;
 	char buffer[MAX_DCC_BLOCK_SIZE+1];
-	int err;
+	int err, written = 0;
 
 	set_display_target(NULL, LOG_DCC);
 	bytes_read = read(snum, buffer, MAX_DCC_BLOCK_SIZE);
@@ -2404,7 +2404,14 @@ void start_dcc_get(int snum)
 			close_socketread(snum);
 			return;
 		case 0:
-			close_dcc_file(snum);
+			if (n->filesize && (unsigned long long)n->bytes_read + n->transfer_orders.byteoffset != n->filesize)
+			{
+				erase_dcc_info(snum, 1, "DCC GET: incomplete transfer (peer closed before advertised size)");
+				close_socketread(snum);
+			}
+			else
+				close_dcc_file(snum);
+			reset_display_target();
 			return;
 	}	
 	my_decrypt(buffer, bytes_read, n->encrypt);
@@ -2423,13 +2430,20 @@ void start_dcc_get(int snum)
 		reset_display_target();
 		return;
 	}
-	err = write(n->file, buffer, bytes_read);
-	if (err == -1)
+	/* ACK only a block fully stored; interrupted/short writes can retry. */
+	while (written < bytes_read)
 	{
-		erase_dcc_info(snum, 1, "write to local file failed");
-		reset_display_target();
-		close_socketread(snum);
-		return;
+		err = write(n->file, buffer + written, bytes_read - written);
+		if (err == -1 && errno == EINTR)
+			continue;
+		if (err <= 0)
+		{
+			erase_dcc_info(snum, 1, "write to local file failed");
+			reset_display_target();
+			close_socketread(snum);
+			return;
+		}
+		written += err;
 	}
 	n->bytes_read += bytes_read;
 	n->packets = n->bytes_read / n->blocksize;
