@@ -1714,6 +1714,7 @@ extern	Window	*BX_create_additional_screen (void)
 			char *opts;
 			char *xterm;
 			static char *args[64], **args_ptr = args;
+			char **option_limit = args + (sizeof args / sizeof args[0]) - 4;
 			static char geom[32];
 			int i;
 
@@ -1741,15 +1742,20 @@ extern	Window	*BX_create_additional_screen (void)
 
 			if (screen_type == ST_SCREEN)
 			{
-				opts = LOCAL_COPY(get_string_var(SCREEN_OPTIONS_VAR));
+				opts = get_string_var(SCREEN_OPTIONS_VAR);
+				if (opts) opts = LOCAL_COPY(opts);
 				*args_ptr++ = "screen";
 				while (opts && *opts)
+				{
+					if (args_ptr >= option_limit) _exit(127);
 					*args_ptr++ = new_next_arg(opts, &opts);
+				}
 			}
 			else if (screen_type == ST_XTERM)
 			{
 				snprintf(geom, sizeof geom, "%dx%d", current_term->co, current_term->li);
-				opts = LOCAL_COPY(get_string_var(XTERM_OPTIONS_VAR));
+				opts = get_string_var(XTERM_OPTIONS_VAR);
+				if (opts) opts = LOCAL_COPY(opts);
 				if (!(xterm = getenv("XTERM")))
 					if (!(xterm = get_string_var(XTERM_VAR)))
 						xterm = "xterm";
@@ -1758,12 +1764,19 @@ extern	Window	*BX_create_additional_screen (void)
 				*args_ptr++ = "-geometry";
 				*args_ptr++ = geom;
 				while (opts && *opts)
-					*args_ptr++ = new_next_arg(opts, &opts);
-				if (get_string_var(DEFAULT_FONT_VAR))
 				{
-					opts = LOCAL_COPY(get_string_var(DEFAULT_FONT_VAR));
+					if (args_ptr >= option_limit) _exit(127);
+					*args_ptr++ = new_next_arg(opts, &opts);
+				}
+				opts = get_string_var(DEFAULT_FONT_VAR);
+				if (opts)
+				{
+					opts = LOCAL_COPY(opts);
 					while (opts && *opts)
+					{
+						if (args_ptr >= option_limit) _exit(127);
 						*args_ptr++ = new_next_arg(opts, &opts);
+					}
 				}
 				*args_ptr++ = "-e";
 			}
