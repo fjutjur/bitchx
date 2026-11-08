@@ -524,17 +524,15 @@ case "$with_ssl" in
       ;;
 esac
 
-dnl Now that we've checked for PM and GTK support, make sure
-dnl that we "#define GUI" and and that we don't build wserv or
-dnl scr-bx for PMBitchX or GTKBitchX, and substitue the BitchX
-dnl version now that we have the correct one.
+dnl Now that we've checked for PM and GTK support, don't build wserv
+dnl for GUI clients, and substitute the BitchX version.
 if test -n "$gtk" -o -n "$pm" -o -n "$win32"; then
   AC_DEFINE(GUI, 1, Define this if you want GUI support (PM or GTK or Win32).)
   gui=1
 else
   if test -z "$CYGWIN" -a -z "$EMXOS2" -a -z "$MINGWIN32"; then
-    EXTRAS="wserv scr-bx"
-    INSTALL_EXTRAS="installwserv installscr-bx"
+    EXTRAS="wserv"
+    INSTALL_EXTRAS="installwserv"
   fi
 fi
 AC_SUBST(VERSION)
@@ -940,7 +938,6 @@ if test -n "$CYGWIN" -o -n "$EMXOS2" -o -n "$MINGWIN32"; then
   TRANSLATION_PATH="\$(IRCLIB)/translation"
   HELPDIR="\$(IRCLIB)/help"
   INSTALL_WSERV="\$(IRCLIB)/wserv\$(EXEEXT)"
-  INSTALL_SCRBX="\$(IRCLIB)/scr-bx\$(EXEEXT)"
   INSTALL_SCRIPT="\$(IRCLIB)/script"
   PLUGINDIR="\$(IRCLIB)/plugins"
   DEFAULT_CTOOLZ_DIR="/PROGRA~1/BitchX"
@@ -961,7 +958,6 @@ else
   TRANSLATION_PATH="\$(IRCLIB)/translation"
   HELPDIR="\$(IRCLIB)/help"
   INSTALL_WSERV="\$(IRCLIB)/wserv\$(EXEEXT)"
-  INSTALL_SCRBX="\${bindir}/scr-bx\$(EXEEXT)"
   INSTALL_SCRIPT="\$(IRCLIB)/script"
   PLUGINDIR="\$(IRCLIB)/plugins"
   DEFAULT_CTOOLZ_DIR="~/.BitchX"
@@ -998,7 +994,6 @@ AC_SUBST(IRCPATH)
 AC_SUBST(TRANSLATION_PATH)
 AC_SUBST(HELPDIR)
 AC_SUBST(INSTALL_WSERV)
-AC_SUBST(INSTALL_SCRBX)
 AC_SUBST(INSTALL_SCRIPT)
 AC_SUBST(PLUGINDIR)
 AC_SUBST(INCLUDES)

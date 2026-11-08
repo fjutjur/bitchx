@@ -193,9 +193,7 @@ BUILT_IN_COMMAND(os2submenu);
 BUILT_IN_COMMAND(pmcodepage);
 #endif
 
-#ifdef ALLOW_DETACH
 BUILT_IN_COMMAND(detachcmd);
-#endif
 
 /*
  * irc_command: all the available IRC commands.  Note that the first entry has
@@ -327,9 +325,7 @@ IrcCommand irc_command[] =
 	{ "DEOP",	"o",		dodeop,			SERVERREQ,	"%Y<%C%nnick(s)%Y>%n\n- Deops %Y<%Cnick%y(%Cs%y)%Y>%n" },
 	{ "DEOPER",	NULL,		deop,			SERVERREQ,	"%Y*%n Requires irc operator status\n- Removes irc operator status" },
 	{ "DESCRIBE",	NULL,		describe,		SERVERREQ,	"%Y<%Cnick%G|%Bchannel%Y>%n %Y<%naction%Y>%n\n- Describes to %Y<%Cnick%G|%Bchannel%Y>%n with %Y<%naction%Y>%n" },
-#ifdef ALLOW_DETACH
 	{ "DETACH",	NULL,		detachcmd,		0,	NULL },
-#endif
 	{ "DEVOICE",	"v",	dodeop,			SERVERREQ,	"%Y<%C%nnick(s)%Y>%n\n- de-voices %Y<%Cnick%y(%Cs%y)%Y>%n" },
 #if !defined(WINNT) && !defined(__EMX__)
 	{ "DF",		"df",		exec_cmd,		0,	"- Show disk space usage" },

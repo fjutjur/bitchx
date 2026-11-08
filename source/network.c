@@ -40,7 +40,7 @@ extern int  use_socks;
 #endif
 char *socks_user = NULL;
 
-#if !defined(WTERM_C) && !defined(STERM_C)
+#ifndef WTERM_C
 
 /*
  * Stuff pertaining to bouncing through socks proxies.
@@ -627,7 +627,7 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 			return close(fd), -4;
 #endif
 
-#if !defined(WTERM_C) && !defined(STERM_C) && !defined(IPV6)
+#if !defined(WTERM_C) && !defined(IPV6)
 
 		if (use_socks && get_string_var(SOCKS_HOST_VAR))
 		{

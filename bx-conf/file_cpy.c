@@ -173,7 +173,6 @@ Configure compile_default[] = {
 { "OperView",		"Enable OperView window support", "WANT_OPERVIEW",			ON, BOOL_TYPE, NULL },
 { "CDCC support",	"Enable builtin cdcc which is a XDCC file offer clone", "WANT_CDCC",			ON, BOOL_TYPE, NULL },
 { "DCC ftp support",	"Enable builtin ftp support", "WANT_FTP",				ON, BOOL_TYPE, NULL },
-{ "Internal Screen",	"Enable builtin screen utility for /detach", "WANT_DETACH",			ON, BOOL_TYPE, NULL },
 { "EPIC help file support", "Enable epic helpfile support and /ehelp", "WANT_EPICHELP",		ON, BOOL_TYPE, NULL},
 { "Humble\'s Hades color","Another color option from the dark days of BX.", "HUMBLE",				OFF, BOOL_TYPE, NULL },
 { "Xwindows Window create","Xwindows/screen can /window create to create a new \"screen\"", "WINDOW_CREATE",			ON, BOOL_TYPE, NULL},

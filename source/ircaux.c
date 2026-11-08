@@ -2900,15 +2900,6 @@ char *BX_stripdev(char *ttynam)
 	return ttynam;
 }
 
-#include "reattach.h"
-
-const char *init_socketpath(void)
-{
-	static char socket_path[BIG_BUFFER_SIZE];
-
-	return bx_attach_socketpath(my_path, socket_path, sizeof socket_path);
-}
-
 /*
  * This mangles up 'incoming' corresponding to the current values of
  * /set mangle_inbound or /set mangle_outbound.  
