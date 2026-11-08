@@ -43,7 +43,7 @@ int main (int argc, char **argv)
 {
 	fd_set		reads;
 	int		nread;
-	unsigned short 	port;
+	unsigned short 	port = 0;
 	char 		*host;
 	char		*tmp;
 	int		t;
@@ -56,13 +56,10 @@ int main (int argc, char **argv)
 	my_signal(SIGQUIT, SIG_IGN, 0);
 	my_signal(SIGINT, sigint_handler, 0);
 
-	if (argc != 3)    /* no socket is passed */
+	if (argc != 2 || argv[1][0] != '/')
 		my_exit(1);
 
 	host = argv[1];
-	port = (unsigned short)atoi(argv[2]);
-	if (!port)
-		my_exit(2);		/* what the hey */
 
 	sock = connect_by_number(host, &port, SERVICE_CLIENT, PROTOCOL_TCP, 0);
 	if (sock < 0)

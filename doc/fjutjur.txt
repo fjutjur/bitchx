@@ -147,6 +147,24 @@ Detach and reattach
 
 
 
+WINDOW CREATE helper
+--------------------
+
+ /WINDOW CREATE uses a Unix socket under a short, newly created 0700
+ directory in /tmp. The socket and directory are removed after the helper
+ connects or the ten-second wait fails. This keeps other local users from
+ connecting as a terminal. The temporary directory path does not come from
+ TMPDIR or HOME. On systems without Unix domain sockets, this command fails
+ closed. This path is separate from /detach and scr-bx.
+
+ BitchX and wserv now use a different helper argument and must be upgraded
+ and rolled back together. The default wserv location is under IRCLIB
+ (normally /usr/local/lib/bx/wserv); replacing only the versioned BitchX
+ binary leaves /WINDOW CREATE unusable. Stage the matching helper under the
+ local installation procedure before activating the new client, and retain
+ the previous helper for rollback.
+
+
 FJUTJUR-1.2.0 upgrade and rollback
 ---------------------------------
 

@@ -50,6 +50,9 @@ CVS_REVISION(screen_c)
 
 #include <limits.h>
 #include "utf8.h"
+#ifdef HAVE_SYS_UN_H
+#include <sys/un.h>
+#endif
 
 
 	Screen	*main_screen = NULL;
@@ -1620,18 +1623,25 @@ Screen	* BX_create_new_screen(void)
 #ifndef GUI
 extern	Window	*BX_create_additional_screen (void)
 {
+#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+	say("WINDOW CREATE requires Unix domain sockets");
+	return NULL;
+#else
         Window  *win;
         Screen  *new;
         char    *displayvar,
                 *termvar;
         int     screen_type = ST_NOTHING;
-        struct  sockaddr_in NewSock;
+        struct  sockaddr_un NewSock;
         socklen_t     NsZ;
         int     s;
 	fd_set	fd_read;
 	struct	timeval	timeout;
 	pid_t	child;
-	unsigned short port;
+	unsigned short port = 0;
+	char socket_dir[] = "/tmp/bxw-XXXXXX";
+	char socket_path[sizeof socket_dir + sizeof "/socket"];
+	int path_len;
 	char buffer[IO_BUFFER_SIZE + 1];
 
 
@@ -1668,11 +1678,20 @@ extern	Window	*BX_create_additional_screen (void)
                 screen_type == ST_XTERM ?  "window" :
                 screen_type == ST_SCREEN ? "screen" :
                                            "wound" );
-	port = 0;
-	s = connect_by_number("127.0.0.1", &port, SERVICE_SERVER, PROTOCOL_TCP, 0);
+	path_len = snprintf(socket_path, sizeof socket_path, "%s/socket", socket_dir);
+	if (path_len < 0 || (size_t)path_len >= sizeof socket_path ||
+	    (size_t)path_len >= sizeof NewSock.sun_path || !mkdtemp(socket_dir))
+	{
+		yell("Couldn't create a private wserv socket directory");
+		return NULL;
+	}
+	snprintf(socket_path, sizeof socket_path, "%s/socket", socket_dir);
+	s = connect_by_number(socket_path, &port, SERVICE_SERVER, PROTOCOL_TCP, 0);
 	if (s < 0)
 	{
 		yell("Couldn't establish server side -- error [%d]", s);
+		unlink(socket_path);
+		rmdir(socket_dir);
 		return NULL;
 	}
 
@@ -1682,9 +1701,12 @@ extern	Window	*BX_create_additional_screen (void)
 	{
 		case -1:
 		{
+			close(s);
+			unlink(socket_path);
+			rmdir(socket_dir);
 			kill_screen(new);
 			say("I couldn't fire up a new wserv process");
-			break;
+			return NULL;
 		}
 
 		case 0:
@@ -1698,6 +1720,7 @@ extern	Window	*BX_create_additional_screen (void)
 			setgid(getgid());
 			setuid(getuid());
 			setsid();
+			close(s);
 
 			/*
 			 * Make sure that no inhereted file descriptors
@@ -1746,12 +1769,11 @@ extern	Window	*BX_create_additional_screen (void)
 			}
 
 			*args_ptr++ = WSERV_PATH;
-			*args_ptr++ = "127.0.0.1";
-			*args_ptr++ = ltoa((long)port);
+			*args_ptr++ = socket_path;
 			*args_ptr++ = NULL;
 
 			s = execvp(args[0], args);
-			_exit(0);
+			_exit(127);
 		}
 	}
 
@@ -1765,7 +1787,7 @@ extern	Window	*BX_create_additional_screen (void)
 
 	for (;;)
 	
-	switch (select(NFDBITS , &fd_read, NULL, NULL, &timeout))
+	switch (select(s + 1, &fd_read, NULL, NULL, &timeout))
 	{
 		case -1:
 			if ((errno == EINTR) || (errno == EAGAIN))
@@ -1776,6 +1798,8 @@ extern	Window	*BX_create_additional_screen (void)
 			int errnod = get_child_exit (child);
 			
 			close(s);
+			unlink(socket_path);
+			rmdir(socket_dir);
 			kill_screen(new);
 			kill(child, SIGKILL);
         	        yell("child %s with %d", (errnod < 1) ? "signaled" : "exited",
@@ -1786,21 +1810,32 @@ extern	Window	*BX_create_additional_screen (void)
 		default:
 		{
 			new->fdin = new->fdout = my_accept(s, (struct sockaddr *) &NewSock, &NsZ);
+			close(s);
+			unlink(socket_path);
+			rmdir(socket_dir);
 			if (new->fdin < 0)
 			{
 				yell("Couldn't accept the new connection!");
 				kill_screen(new);
+				kill(child, SIGKILL);
 				return NULL;
 			}
 			new_open(new->fdin);
 			new->fpin = new->fpout = fdopen(new->fdin, "r+");
-			close(s);
+			if (!new->fpin)
+			{
+				new->fdin = new_close(new->fdin);
+				new->fdin = new->fdout = 0;
+				kill_screen(new);
+				kill(child, SIGKILL);
+				return NULL;
+			}
 
 			FD_ZERO(&fd_read);
 			FD_SET(new->fdin, &fd_read);
-			select(NFDBITS, &fd_read, NULL, NULL, &timeout);
-
-			if ((s = dgets(buffer, new->fdin, 0, IO_BUFFER_SIZE, NULL)) < 1)
+			s = select(new->fdin + 1, &fd_read, NULL, NULL, &timeout);
+			buffer[0] = '\0';
+			if (s <= 0 || (s = dgets(buffer, new->fdin, 0, IO_BUFFER_SIZE, NULL)) < 1)
 			{
 				yell("Read [%s] from wserv, but dgets() returned [%d]",buffer, s);
 				new->fdin = new_close(new->fdin);
@@ -1818,6 +1853,7 @@ extern	Window	*BX_create_additional_screen (void)
 		}
 	}
 	return NULL;
+#endif /* Unix domain sockets */
 }
 #else
 extern  Window  *BX_create_additional_screen (void)
