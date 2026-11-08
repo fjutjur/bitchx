@@ -120,7 +120,10 @@ DCC
    Auto-rename tries at most 1,000 prefixes (000. through 999.); if all
    are occupied, choose a destination manually. Resume waits for ACCEPT
    with the requested port and offset and checks the local length before
-   connecting and appending.
+   connecting and appending. For known-size offers, GET reports early EOF as
+   incomplete. Short or interrupted local writes are retried before a block
+   is counted and acknowledged; a write error aborts the transfer. A zero or
+   missing offer size remains unknown-length and finishes at EOF.
 
 
 Native detach removed in FJUTJUR-2.0.0
@@ -158,14 +161,8 @@ WINDOW CREATE helper
  before activating it, and retain the previous client and helper for rollback.
 
 
-FJUTJUR-1.2.0 upgrade and rollback
----------------------------------
-
- FJUTJUR-1.2.0 retained blocking TCP server connects because the old
- configure probe failed on modern compilers. The nonblocking server-connect
- behavior described above is a later change. TLS record I/O after
- negotiation was already nonblocking so a partial record could not stall
- the client.
+Upgrade and rollback
+--------------------
 
  Earlier FJUTJUR releases paired BitchX with scr-bx. FJUTJUR-2.0.0
  removes that helper and native detach; use the migration guidance above.
