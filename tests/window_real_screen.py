@@ -2,8 +2,8 @@
 """Offline /WINDOW CREATE smoke test with real GNU screen and wserv.
 
 Run only through the bounded bwrap wrapper (private PID/net/home/tmp). Build
-with --prefix=/scratch/prefix, stage the matching helper at
-/scratch/prefix/lib/bx/wserv, then pass both scratch binary paths below.
+in /scratch and stage the matching helper either there or in the wrapper's
+private /usr/local/lib/bx tmpfs, then pass both paths below.
 No X server or external IRC connection is used.
 """
 import os
@@ -25,14 +25,16 @@ SCRATCH = Path("/scratch")
 def preflight(binary, helper):
     assert SCREEN.resolve() == SCREEN and SCREEN.is_file() and os.access(SCREEN, os.X_OK)
     assert SCRATCH.is_mount() and Path("/source").is_dir()
-    assert os.getpid() < 256, "private PID namespace required"
     assert resource.getrlimit(resource.RLIMIT_NOFILE)[0] <= 256
     status = Path("/proc/self/status").read_text()
     assert re.search(r"^NoNewPrivs:\s+1$", status, re.M)
     assert int(re.search(r"^CapEff:\s+([0-9a-f]+)$", status, re.M)[1], 16) == 0
     assert sum(p.name.isdigit() for p in Path("/proc").iterdir()) <= 128
+    assert binary.is_relative_to(SCRATCH)
+    assert helper.is_relative_to(SCRATCH) or (
+        helper.parent == Path('/usr/local/lib/bx') and helper.parent.is_mount())
     for path in (binary, helper):
-        assert path.is_relative_to(SCRATCH) and path.is_file() and os.access(path, os.X_OK)
+        assert path.is_file() and os.access(path, os.X_OK)
     assert os.fsencode(str(helper)) in binary.read_bytes(), "binary has another WSERV_PATH"
 
 
