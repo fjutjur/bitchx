@@ -98,9 +98,6 @@ WINNT_INSTALL = @WINNT_INSTALL@
 # on new screen/xterm windows.
 INSTALL_WSERV = @INSTALL_WSERV@
 
-# This program allows you to screen BitchX and reattach to it later.
-INSTALL_SCRBX = @INSTALL_SCRBX@
-
 # Set gzip and bzip2 options.
 GZIP_ENV = @GZIP_ENV@
 BZIP2 = @BZIP2@

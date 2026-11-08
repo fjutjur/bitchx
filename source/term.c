@@ -64,7 +64,6 @@ static	int		tty_des;		/* descriptor for the tty */
 
 static	struct	termios	oldb, newb;
 
-extern	int		already_detached;
 
 #if !defined(WTERM_C)
 
@@ -751,7 +750,6 @@ extern int foreground;
 	}
 }
 
-#if !defined(STERM_C)
 /*
  * term_pause: sets terminal back to pre-program days, then SIGSTOPs itself. 
  */
@@ -798,7 +796,6 @@ PROCESS_INFORMATION pi = { 0 };
 #endif
 #endif /* PUBLIC_ACCESS */
 }
-#endif /* STERM_C */
 #endif /* NOT IN WTERM_C */
 
 /*
@@ -830,10 +827,6 @@ int term_init (char *term)
 		fprintf(stderr, "So we'll be running in dumb mode...\n");
 		return -1;
 	}
-#ifdef WANT_DETACH
-	else if (!already_detached)
-		fprintf(stdout, "Using terminal type [%s]\n", term);
-#endif
 #ifdef HAVE_TERMINFO
 	if (setupterm(NULL, 1, &i) == ERR)
 	{
@@ -1247,18 +1240,6 @@ void tty_dup(int tty)
 	dup2(tty, tty_des);
 }
 
-/* These force the default terminal size, and are used when reattached by scr-bx.
-   They are then used as the fallback by term_resize(). */
-void reset_lines(int nlines)
-{
-	current_term->TI_lines = nlines;
-}
-
-void reset_cols(int cols)
-{
-	current_term->TI_cols = cols;
-}
-
 /*
  * term_resize: gets the terminal height and width.  Trys to get the info
  * from the tty driver about size, if it can't... uses the termcap values. If
@@ -1359,7 +1340,6 @@ void term_clear_screen(void)
 	gui_clrscr();
 #else
 	int i;
-	/* This is called from scr-bx with output_screen == NULL */
 	const long li = output_screen ? output_screen->li : current_term->li;
 
 	/* We have a specific cap for clearing the screen */

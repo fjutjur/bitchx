@@ -525,12 +525,6 @@
 #define WANT_USERLIST	ON
 #undef HUMBLE			/* define this for a hades look */
 
-#define WANT_DETACH OFF	/* this is here for the detach/re-attach code
-			   which is essentially a mini-screen */
-
-#define ALLOW_DETACH ON
-#define DEFAULT_DETACH_ON_HUP OFF
-
 #undef OLD_RANDOM_BEHAVIOR   /* semi randomness for random() */
 
 #ifdef WANT_OPERVIEW
@@ -631,10 +625,6 @@
 #undef WANT_FTP
 #endif
 
-#if defined(WINNT) || defined(__EMX__) || defined(GUI)
-#undef WANT_DETACH
-#endif
-
 /*
  * This is the filename of the identd file to use
  */
@@ -663,7 +653,6 @@
 #if defined(BITCHX_LITE)
 #undef WANT_DLL
 #undef WANT_TRANSLATE
-#undef WANT_DETACH
 #undef WANT_NSLOOKUP
 #undef HEBREW
 #undef CLOAKED
@@ -676,7 +665,6 @@
 #undef WANT_CHELP
 #undef WANT_USERLIST
 #undef COMPRESS_MODES
-#undef ALLOW_DETACH
 #endif
 
 #define DEFAULT_TKLINE_TIME 10
