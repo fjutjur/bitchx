@@ -81,14 +81,14 @@ def launcher():
         os.close(output)
 
 
-def run(binary, helper=None, legacy=False, timeout=False):
+def run(binary, helper=None, legacy=False, timeout=False, xterm=False):
     with tempfile.TemporaryDirectory(prefix="bxw-fixture-") as directory:
         fixture = Path(directory)
         home = fixture / "home"
         home.mkdir()
         bin_dir = fixture / "bin"
         bin_dir.mkdir()
-        (bin_dir / "screen").symlink_to(Path(__file__).resolve())
+        (bin_dir / ("xterm" if xterm else "screen")).symlink_to(Path(__file__).resolve())
         probe = fixture / "probe.bx"
         marker = b"LEGACY-PEER-ACCEPTED" if legacy else b"WINDOW-HELPER-ACCEPTED"
         probe.write_text(f"echo {marker.decode()}\n")
@@ -102,6 +102,9 @@ def run(binary, helper=None, legacy=False, timeout=False):
                    TERM="xterm", STY="bxw-fixture", BXW_FIXTURE=directory,
                    BXW_HELPER=str(helper or ""), BXW_LEGACY="1" if legacy else "0",
                    BXW_TIMEOUT="1" if timeout else "0")
+        if xterm:
+            env.pop("STY", None)
+            env.update(DISPLAY=":9876", XTERM=str(bin_dir / "xterm"))
         client = subprocess.Popen([str(binary), "-N", "-q", "-n", "bxwindow",
                                    "127.0.0.1:1"], stdin=slave, stdout=slave,
                                   stderr=slave, env=env, cwd=directory,
@@ -223,7 +226,7 @@ def run(binary, helper=None, legacy=False, timeout=False):
             combined = main_output + output.read_bytes()
             assert b"AddressSanitizer" not in combined
             assert b"runtime error:" not in combined
-            print("WINDOW CREATE: private socket, genuine helper input and cleanup PASS")
+            print("WINDOW CREATE: " + ("controlled xterm" if xterm else "controlled screen") + ": private socket, genuine helper input and cleanup PASS")
         finally:
             (fixture / "stop").touch()
             if client.poll() is None:
@@ -238,12 +241,14 @@ def run(binary, helper=None, legacy=False, timeout=False):
 
 
 if __name__ == "__main__":
-    if Path(sys.argv[0]).name == "screen":
+    if Path(sys.argv[0]).name in ("screen", "xterm"):
         launcher()
     elif len(sys.argv) == 3 and sys.argv[1] == "--observe-legacy":
         run(Path(sys.argv[2]).resolve(), legacy=True)
     elif len(sys.argv) == 4 and sys.argv[1] == "--timeout-only":
         run(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), timeout=True)
+    elif len(sys.argv) == 4 and sys.argv[1] == "--xterm":
+        run(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), xterm=True)
     elif len(sys.argv) == 3:
         run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
     else:
