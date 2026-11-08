@@ -205,6 +205,8 @@ def run(binary, helper=None, legacy=False, timeout=False):
                 assert result in (0, 3), "other UID reached socket"
                 if result == 3:
                     print("cross-UID connect skipped: UID is not mapped")
+            else:
+                print("cross-UID connect skipped: fixture runs as one UID")
 
             (fixture / "go").touch()
             until(lambda: not sock.exists(), "wserv connection")
