@@ -69,6 +69,27 @@ static	int	number_of_servers = 0;
 /* A diagnostic hook may close, delete or replace the server at a refnum. */
 static unsigned long server_slot_change = 0;
 
+unsigned long server_connection_stamp(int refnum)
+{
+	if (refnum < 0 || refnum >= number_of_servers ||
+	    server_list[refnum].read == -1)
+		return 0;
+	return server_list[refnum].tls_slot_change;
+}
+
+int find_server_connection(unsigned long stamp)
+{
+	int refnum;
+
+	if (!stamp)
+		return -1;
+	for (refnum = 0; refnum < number_of_servers; refnum++)
+		if (server_list[refnum].tls_slot_change == stamp &&
+		    server_list[refnum].read != -1)
+			return refnum;
+	return -1;
+}
+
 	int	primary_server = -1;
 	int	from_server = -1;
 	int	never_connected = 1;		/* true until first connection
@@ -962,12 +983,24 @@ void	do_server (fd_set *rd, fd_set *wr)
 					}
 				default:
 				{
+					unsigned long source_stamp = server_connection_stamp(i);
+					int source_index;
+
 					parsing_server_index = i;
 					server_list[i].last_msg = now;
 					parse_server(buffer);
-					new_free(&server_list[i].buffer);
+					/* Parsing may delete an earlier entry or close this one. */
+					source_index = find_server_connection(source_stamp);
+					if (source_index >= 0)
+						new_free(&server_list[source_index].buffer);
 					parsing_server_index = -1;
 					reset_display_target();
+					if (source_index < 0)
+					{
+						from_server = primary_server;
+						goto done;
+					}
+					i = source_index;
 					break;
 				}
 			}
@@ -975,6 +1008,7 @@ void	do_server (fd_set *rd, fd_set *wr)
 		}
 	}
 
+done:
 	if (primary_server == -1 || !is_server_open(primary_server))
 		window_check_servers(-1);
 }
@@ -1290,14 +1324,26 @@ void 	remove_from_server_list (int i)
 	memmove(&server_list[i], &server_list[i + 1], (number_of_servers - i - 1) * sizeof(Server));
 	number_of_servers--;
 	RESIZE(server_list, Server, number_of_servers);
+	if (parsing_server_index == i)
+		parsing_server_index = -1;
+	else if (parsing_server_index > i)
+		--parsing_server_index;
+	if (last_server == i)
+		last_server = -1;
+	else if (last_server > i)
+		--last_server;
 
 	/* update all he structs with server in them */
 	channel_server_delete(i);
 	exec_server_delete(i);
         if (i < primary_server)
                 --primary_server;
+	else if (i == primary_server)
+		primary_server = -1;
         if (i < from_server)
                 --from_server;
+	else if (i == from_server)
+		from_server = -1;
 	while ((traverse_all_windows(&tmp)))
 		if (tmp->server > i)
 			tmp->server--;
