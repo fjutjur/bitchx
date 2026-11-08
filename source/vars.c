@@ -81,6 +81,7 @@ static	void	set_numeric_string (Window *, char *, int);
 static	void	set_user_mode (Window *, char *, int);
 static	void	set_ov_mode (Window *, char *, int);
 static	void	set_away_time (Window *, char *, int);
+static	void	reject_detach_on_hup (Window *, char *, int);
 static	void	reinit_screen (Window *, char *, int);
 	void	reinit_status (Window *, char *, int);
 static	void	set_clock_format (Window *, char *, int);
@@ -211,6 +212,7 @@ static	IrcVariable irc_variable[] =
 	{ "DEOPFLOOD_TIME",0,		INT_TYPE_VAR,	DEFAULT_DEOPFLOOD_TIME, NULL, NULL, 0, VF_BITCHX },
 	{ "DEOP_ON_DEOPFLOOD",0,	INT_TYPE_VAR,	DEFAULT_DEOP_ON_DEOPFLOOD, NULL, NULL, 0, VF_BITCHX },
 	{ "DEOP_ON_KICKFLOOD",0,	INT_TYPE_VAR,	DEFAULT_DEOP_ON_KICKFLOOD, NULL, NULL, 0, VF_BITCHX },
+	{ "DETACH_ON_HUP",0,		BOOL_TYPE_VAR,	0, NULL, reject_detach_on_hup, 0, VF_NO_SAVE },
 	{ "DISPATCH_UNKNOWN_COMMANDS",0,BOOL_TYPE_VAR,	DEFAULT_DISPATCH_UNKNOWN_COMMANDS, NULL, NULL, 0, 0 },
 	{ "DISPLAY",0,			BOOL_TYPE_VAR,	DEFAULT_DISPLAY, NULL, NULL, 0, VF_NO_SAVE },
 	{ "DISPLAY_ANSI",0,		BOOL_TYPE_VAR,	DEFAULT_DISPLAY_ANSI, NULL, toggle_reverse_status, 0, 0 },
@@ -520,6 +522,14 @@ void BX_set_string_var(enum VAR_TYPES var, char *string)
 void BX_set_int_var(enum VAR_TYPES var, unsigned int value)
 {
 	irc_variable[var].integer = value;
+}
+
+/* Keep the variable's numeric slot for modules, but never enable detach. */
+static void reject_detach_on_hup(Window *win, char *unused, int value)
+{
+	set_int_var(DETACH_ON_HUP, 0);
+	if (value)
+		say("Native detach is unavailable; run BitchX inside tmux or screen.");
 }
 
 static void set_native_string_var(enum VAR_TYPES var, char *value)
