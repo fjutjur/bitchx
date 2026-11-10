@@ -513,6 +513,27 @@ commonName=supplied
             p.close()
         print("PASS expired certificates cannot use first-use acceptance")
 
+        # Two pending requests for the same host must not select each other.
+        # Keep fingerprint PIN coverage too; it shares the editor with ACCEPT.
+        peers = (Peer(ctx), Peer(ctx2))
+        c = Client(home)
+        for peer in peers:
+            c.send(f"/server 127.0.0.1:+{peer.port}:must-not-leak")
+            c.wait(f"/TLS ACCEPT 127.0.0.1:{peer.port}".encode())
+            assert peer.done.wait(6) and not peer.data
+            peer.close()
+        c.send(f"/TLS ACCEPT 127.0.0.1:{peers[0].port}")
+        c.wait(b"TLS: pinned: added")
+        assert f"127.0.0.1 {peers[0].port} " in pins.read_text()
+        assert str(peers[1].port) not in pins.read_text().splitlines()[0].split()[:2]
+        c.output.clear()
+        c.send(f"/TLS PIN 127.0.0.1:{peers[1].port} {fingerprint2}")
+        c.wait(b"TLS: pinned: added")
+        assert len(pins.read_text().splitlines()) == 2
+        c.stop()
+        pins.unlink()
+        print("PASS independent pending endpoints and explicit fingerprint PIN")
+
         # A new handshake failure supersedes a previously displayed certificate.
         p = Peer(ctx)
         port = p.port

@@ -121,7 +121,7 @@ Pins from inside BitchX
 
 Scripts may define a TLS alias. Use //TLS to bypass it.
 
-    /TLS ACCEPT host:port [-ADD]        remember the displayed certificate
+    /TLS ACCEPT host:port [-ADD]         remember the displayed certificate
     /TLS PIN host[:port] fingerprint     pin a refused server's certificate
     /TLS PINS                            list the pins file
     /TLS UNPIN host[:port] [fingerprint] remove pins
@@ -129,8 +129,8 @@ Scripts may define a TLS alias. Use //TLS to bypass it.
 /TLS PIN requires the fingerprint of the certificate last refused for that
 exact server name and port in this session. After a successful connection or
 pin, there is nothing left to pin. Use PIN when comparing a fingerprint
-independently, or ACCEPT for explicit first-use trust.  The port may be left out when
-the server was refused on one port only.  The fingerprint may have
+independently, or ACCEPT for explicit first-use trust. For PIN, the port may
+be left out when the server was refused on one port only.  The fingerprint may have
 colons or not, and may be pasted as openssl prints it
 ("sha256 Fingerprint=3F:E7:...").  An IPv6 address with a port is
 written [2001:db8::1]:6697, or 2001:db8::1,6697 as /server takes it.
