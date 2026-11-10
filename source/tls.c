@@ -26,7 +26,7 @@
  * fingerprint is 64 hex digits, colons optional, as printed by
  *     openssl x509 -noout -fingerprint -sha256
  * Several lines for the same host and port are allowed; any may match.
- * /TLS PIN, /TLS UNPIN and /TLS PINS edit and list the file from the
+ * /TLS ACCEPT, /TLS PIN, /TLS UNPIN and /TLS PINS edit and list the file from the
  * client.  See doc/tls.txt.
  */
 
@@ -570,7 +570,8 @@ static int pins_written_ok(const char *tmp, const struct pin_edit *want)
  * removed entry once the file has been replaced.  Returns 1 if the entry
  * was added, 0 if it was there already, or the number of entries removed;
  * -1 with err set if nothing could be changed.  *others: entries for
- * host/port with another fingerprint (adding only).
+ * host/port with another fingerprint (adding only). TLS_PIN_FIRST refuses
+ * to add a different fingerprint; this is checked under the same file lock.
  */
 int tls_pins_edit(const char *path, const char *host, int port, const unsigned char *fp, int add,
 		  tls_pin_fn fn, void *arg, int *others, char *err, size_t errlen)
@@ -626,6 +627,13 @@ int tls_pins_edit(const char *path, const char *host, int port, const unsigned c
 		if (e.matches)
 		{
 			result = 0;
+			goto done;
+		}
+		if (add == TLS_PIN_FIRST && e.others)
+		{
+			snprintf(err, errlen, strchr(host, ':') ?
+				"Different certificate already trusted; to add this one explicitly: /TLS ACCEPT [%s]:%d -ADD" :
+				"Different certificate already trusted; to add this one explicitly: /TLS ACCEPT %s:%d -ADD", host, port);
 			goto done;
 		}
 		if (e.outlen && e.out[e.outlen - 1] != '\n')
@@ -734,8 +742,8 @@ int tls_pins_list(const char *path, tls_pin_fn fn, void *arg, char *err, size_t 
 
 /*
  * Certificates refused in this session, by host and port, so that
- * /TLS PIN can check that the fingerprint the user typed is the one the
- * server actually sent.  The last few are kept.
+ * PIN compares a typed fingerprint; ACCEPT uses the displayed one.
+ * The last few are kept; a new attempt or successful pin clears the entry.
  */
 #define TLS_REFUSALS	8
 
@@ -744,10 +752,11 @@ static struct tls_refusal {
 	int port;
 	unsigned char fp[32];
 	int used;
+	int acceptable; /* identity/trust failure, not expiry or other TLS errors */
 } tls_refusals[TLS_REFUSALS];
 static unsigned int tls_refusal_next;
 
-void tls_note_refusal(const char *host, int port, const unsigned char fp[32])
+void tls_note_refusal(const char *host, int port, const unsigned char fp[32], int acceptable)
 {
 	struct tls_refusal *r = NULL;
 	int i;
@@ -763,6 +772,7 @@ void tls_note_refusal(const char *host, int port, const unsigned char fp[32])
 	r->port = port;
 	memcpy(r->fp, fp, 32);
 	r->used = 1;
+	r->acceptable = acceptable;
 }
 
 /* host:port was accepted: its last refusal is no longer "the certificate just refused". */
@@ -780,7 +790,7 @@ void tls_forget_refusal(const char *host, int port)
  * else 0.  port 0: the number of ports host was refused on, the last one
  * found in *found_port and its fingerprint in fp.
  */
-int tls_refusal_find(const char *host, int port, unsigned char fp[32], int *found_port)
+int tls_refusal_find(const char *host, int port, unsigned char fp[32], int *found_port, int *acceptable)
 {
 	int i, n = 0;
 
@@ -791,6 +801,8 @@ int tls_refusal_find(const char *host, int port, unsigned char fp[32], int *foun
 		if (port && tls_refusals[i].port != port)
 			continue;
 		n++;
+		if (acceptable)
+			*acceptable = tls_refusals[i].acceptable;
 		memcpy(fp, tls_refusals[i].fp, 32);
 		if (found_port)
 			*found_port = tls_refusals[i].port;
@@ -887,7 +899,8 @@ static int tls_read_fingerprint(const char *arg, unsigned char fp[32])
 
 static void tls_usage(void)
 {
-	say("Usage: /TLS PIN host[:port] fingerprint, /TLS PINS, /TLS UNPIN host[:port] [fingerprint]");
+	say("Usage: /TLS ACCEPT host:port [-ADD]");
+	say("       /TLS PIN host[:port] fingerprint, /TLS PINS, /TLS UNPIN host[:port] [fingerprint]");
 	say("TLS: see doc/tls.txt (the pins file and how to check a fingerprint)");
 }
 
@@ -912,27 +925,27 @@ static void tls_say_removed(void *arg, int lineno, const char *host, int port, c
 	say("TLS: removed %s %d %s", host, port, fps);
 }
 
-static void tls_pin_cmd(const char *path, char *args)
+static void tls_pin_cmd(const char *path, char *args, int accept)
 {
 	char *hp = next_arg(args, &args), *fparg = next_arg(args, &args), *host;
 	char err[BIG_BUFFER_SIZE/2], where[300], srv[300], fps[96];
 	unsigned char fp[32], sent[32];
-	int port, n, others;
+	int port, n, others, acceptable, add = TLS_PIN_FIRST;
 
 	/* openssl x509 -fingerprint prints "sha256 Fingerprint=AB:CD:..." */
-	if (fparg && !my_stricmp(fparg, "sha256") && args && *args)
+	if (!accept && fparg && !my_stricmp(fparg, "sha256") && args && *args)
 		fparg = next_arg(args, &args);
-	if (!hp || !fparg || (args && *args))
+	if (!hp || (!accept && !fparg) || (accept && fparg && my_stricmp(fparg, "-ADD")) || (args && *args))
 	{
 		tls_usage();
 		return;
 	}
-	if (split_hostport(hp, &host, &port) < 0)
+	if (split_hostport(hp, &host, &port) < 0 || (accept && !port))
 	{
-		say("TLS: not a server name (host or host:port)");
+		say("TLS: use a server name%s", accept ? " and explicit port (host:port)" : " (host or host:port)");
 		return;
 	}
-	if (tls_read_fingerprint(fparg, fp) < 0)
+	if (!accept && tls_read_fingerprint(fparg, fp) < 0)
 	{
 		say("TLS: not a SHA-256 fingerprint (64 hex digits, colons optional)");
 		return;
@@ -941,20 +954,17 @@ static void tls_pin_cmd(const char *path, char *args)
 	say("TLS: this BitchX was built without TLS (configure --with-ssl); there is nothing to pin");
 	return;
 #endif
-	/*
-	 * Only the certificate this server was refused with: a fingerprint
-	 * that has not been compared with anything is not pinned.
-	 */
-	n = tls_refusal_find(host, port, sent, port ? NULL : &port);
+	/* Never accept an arbitrary certificate or an ambiguous destination. */
+	n = tls_refusal_find(host, port, sent, port ? NULL : &port, &acceptable);
 	tls_hostport(where, sizeof where, host, port);
 	tls_server_arg(srv, sizeof srv, host, port);
 	if (n == 0)
 	{
 		say("TLS: no certificate from %s was refused in this session", where);
 		if (port)
-			say("TLS: /TLS PIN pins only the certificate of a refused connection; try /server -SSL %s first", srv);
+			say("TLS: connect with /server -SSL %s first", srv);
 		else
-			say("TLS: /TLS PIN pins only the certificate of a refused connection; connect with /server -SSL first");
+			say("TLS: connect with /server -SSL first");
 		return;
 	}
 	if (n > 1)
@@ -963,19 +973,28 @@ static void tls_pin_cmd(const char *path, char *args)
 				      : "TLS: %s was refused on more than one port; say which: /TLS PIN %s:port <fingerprint>", host, host);
 		return;
 	}
+	if (accept && !acceptable)
+	{
+		say("TLS: this failure cannot use /TLS ACCEPT; resolve the certificate error or verify a fingerprint independently for /TLS PIN");
+		return;
+	}
+	if (accept)
+		memcpy(fp, sent, sizeof fp);
 	if (memcmp(fp, sent, 32))
 	{
 		say("TLS: that is not the fingerprint %s sent; nothing changed", where);
 		return;
 	}
 	tls_format_fingerprint(fp, fps);
-	say("TLS: pinning %s to the fingerprint you checked: %s", where, fps);
-	n = tls_pins_edit(path, host, port, fp, 1, NULL, NULL, &others, err, sizeof err);
+	if (!accept || fparg)
+		add = 1; /* fingerprint supplied, or explicit ACCEPT -ADD */
+	n = tls_pins_edit(path, host, port, fp, add, NULL, NULL, &others, err, sizeof err);
 	if (n < 0)
 	{
 		say("TLS: %s", err);
 		return;
 	}
+	tls_forget_refusal(host, port);
 	if (n == 0)
 		say("TLS: %s already has that pin in %s", where, path);
 	else
@@ -1050,8 +1069,8 @@ BUILT_IN_COMMAND(tlscmd)
 		say("TLS: can't tell where the pins file is (the CTOOLZ_DIR setting)");
 		return;
 	}
-	if (!my_stricmp(sub, "PIN"))
-		tls_pin_cmd(path, args);
+	if (!my_stricmp(sub, "PIN") || !my_stricmp(sub, "ACCEPT"))
+		tls_pin_cmd(path, args, !my_stricmp(sub, "ACCEPT"));
 	else if (!my_stricmp(sub, "UNPIN"))
 		tls_unpin_cmd(path, args);
 	else if (!my_stricmp(sub, "PINS"))
@@ -1197,7 +1216,7 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 	char *path;
 	X509 *cert;
 	long vr;
-	int pin, ok = 0;
+	int pin, acceptable, ok = 0;
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
 	cert = SSL_get1_peer_certificate(ssl);
@@ -1215,13 +1234,20 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 		say("TLS: refusing %s:%d: could not compute the certificate fingerprint", host, port);
 		return 0;
 	}
+	vr = SSL_get_verify_result(ssl);
+	/* ACCEPT is for unknown identities, not every possible TLS failure. */
+	acceptable = (vr == X509_V_OK || vr == X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT ||
+		vr == X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN || vr == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT ||
+		vr == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY || vr == X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE ||
+		vr == X509_V_ERR_HOSTNAME_MISMATCH || vr == X509_V_ERR_IP_ADDRESS_MISMATCH) &&
+		X509_cmp_current_time(X509_get0_notBefore(cert)) < 0 &&
+		X509_cmp_current_time(X509_get0_notAfter(cert)) > 0;
 	X509_free(cert);
 	tls_format_fingerprint(fp, fps);
 	tls_hostport(hp, sizeof hp, host, port);
 
 	path = pins_path();
 	pin = path ? tls_pin_check(path, host, port, fp) : -2;
-	vr = SSL_get_verify_result(ssl);
 
 	switch (pin)
 	{
@@ -1235,11 +1261,9 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 			say("TLS: the server may have changed its certificate, or someone may be intercepting the connection");
 			say("TLS: check the new fingerprint with a source you trust before you change the pin:");
 			say("TLS: /TLS PIN %s <fingerprint> adds it, /TLS UNPIN %s <old fingerprint> removes the old one", hp, hp);
-			tls_note_refusal(host, port, fp);
 			break;
 		case -2:
 			say("TLS: refusing %s:%d: %s can't be read, or its entry for this server is malformed", host, port, path ? path : "the pins file");
-			tls_note_refusal(host, port, fp);
 			break;
 		default:
 			if (vr == X509_V_OK)
@@ -1252,10 +1276,16 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 			if (vr == X509_V_ERR_HOSTNAME_MISMATCH)
 				say("TLS: %s may be a round-robin name: connect to one server by its own name", host);
 			say("TLS: the server's certificate fingerprint is %s", fps);
-			say("TLS: if you trust this server, check that fingerprint with a source you trust (for example its operators)");
-			say("TLS: and then pin it: /TLS PIN %s <fingerprint>", hp);
-			tls_note_refusal(host, port, fp);
+			say("TLS: this identity is not verified; checking the fingerprint with its operators is safer than first-use trust");
+			say("TLS: pin an independently checked fingerprint with /TLS PIN %s <fingerprint>", hp);
 			break;
+	}
+	if (!ok && pin != -2)
+	{
+		if (acceptable)
+			say("TLS: to trust and remember %s: /TLS ACCEPT %s%s",
+				pin == -1 ? "this additional certificate (keeping existing pins)" : "this certificate", hp, pin == -1 ? " -ADD" : "");
+		tls_note_refusal(host, port, fp, acceptable);
 	}
 	new_free(&path);
 	if (ok)

@@ -1888,6 +1888,7 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 		if (sport == -1)
 			sport = irc_port;
 
+		tls_forget_refusal(sname, sport); /* a new attempt supersedes the old certificate */
 		from_server = refnum;
 		say("Connecting to port %d of server %s [refnum %d]", sport, sname, refnum);
 		conn = connect_to_server_direct(sname, sport);

@@ -24,9 +24,10 @@ args = parser.parse_args()
 
 
 class Peer:
-    def __init__(self, context=None, reject_tls=False):
+    def __init__(self, context=None, reject_tls=False, port=0):
         self.sock = socket.socket()
-        self.sock.bind(("127.0.0.1", 0))
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", port))
         self.sock.listen(4)
         self.sock.settimeout(6)
         self.port = self.sock.getsockname()[1]
@@ -301,6 +302,9 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     c.send("/server localhost")
     if args.without_ssl:
         c.wait(b"built without TLS")
+        c.send("/TLS ACCEPT localhost:6697")
+        c.wait(b"there is nothing to pin")
+        assert not (home / ".BitchX" / "tls_pins").exists()
         c.stop()
         assert not p.connected.is_set(), "no-TLS build attempted a network connection"
         p.close()
@@ -405,6 +409,148 @@ commonName=supplied
                 assert not p.data, p.data
             pins.unlink()
         print("PASS self-signed pin acceptance and mismatch refusal even with trusted CA")
+
+        # First-use trust: command arguments select a single pending endpoint.
+        p = Peer(ctx)
+        port = p.port
+        c = Client(home)
+        c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
+        c.wait(f"/TLS ACCEPT 127.0.0.1:{port}".encode())
+        assert p.done.wait(6) and not p.data, (p.data, p.error)
+        p.close()
+        for command, message in (
+            ("/TLS ACCEPT", b"Usage: /TLS ACCEPT"),
+            ("/TLS ACCEPT 127.0.0.1", b"explicit port"),
+            (f"/TLS ACCEPT 127.0.0.1:{port} yes", b"Usage: /TLS ACCEPT"),
+            (f"/TLS ACCEPT localhost:{port}", b"no certificate from localhost"),
+            (f"/TLS ACCEPT 127.0.0.1:{port + 1}", f"no certificate from 127.0.0.1:{port + 1}".encode()),
+            (f"/TLS PIN 127.0.0.1:{port} {'0' * 64}", b"that is not the fingerprint"),
+        ):
+            c.output.clear()
+            c.send(command)
+            c.wait(message)
+            assert not pins.exists(), command
+        c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
+        c.wait(b"TLS: pinned: added")
+        assert fingerprint.upper() in pins.read_text().replace(":", "")
+        assert pins.stat().st_mode & 0o777 == 0o600
+        c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
+        c.wait(f"no certificate from 127.0.0.1:{port}".encode())
+        c.stop()
+        print("PASS ACCEPT requires an exact pending endpoint, saves mode 0600 and consumes the request")
+
+        # Rotate two certificates at the SAME address/port. No DNS or server
+        # self-reported name may create a new trust identity automatically.
+        ctx2 = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx2.load_cert_chain(wrong, key)
+        fingerprint2 = hashlib.sha256(ssl.PEM_cert_to_DER_cert(wrong.read_text())).hexdigest()
+        p = Peer(ctx2, port=port)
+        c = Client(home)
+        c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
+        c.wait(b"does not match the pinned fingerprint")
+        assert p.done.wait(6) and not p.data, (p.data, p.error)
+        p.close()
+        before = pins.read_bytes()
+        c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
+        c.wait(b"Different certificate already trusted")
+        assert pins.read_bytes() == before
+        c.send(f"/TLS ACCEPT 127.0.0.1:{port} -ADD")
+        c.wait(b"TLS: pinned: added")
+        assert before in pins.read_bytes(), "adding a member removed the old pin"
+        assert fingerprint2.upper() in pins.read_text().replace(":", "")
+        c.stop()
+        for context in (ctx, ctx2):
+            p = Peer(context, port=port)
+            c = Client(home)
+            c.send(f"/server 127.0.0.1:+{port}:accepted-secret")
+            assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+            assert b"PASS accepted-secret\r\n" in p.data
+            c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
+            c.wait(b"no certificate from")
+            c.stop()
+            p.close()
+        pins.unlink()
+        print("PASS rotating certificates need explicit -ADD; both trusted members work after restart")
+
+        # Storage errors must never become trust overrides. Test a file that
+        # breaks AFTER the refusal too (the editor must re-read under lock).
+        for initial_error in (False, True):
+            if initial_error:
+                pins.symlink_to(home / "missing-pins")
+            p = Peer(ctx)
+            c = Client(home)
+            c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
+            c.wait(b"can't be read" if initial_error else b"to trust and remember")
+            assert p.done.wait(6) and not p.data
+            if initial_error:
+                pins.unlink()
+            else:
+                pins.write_text("invalid pin file\n")
+            c.send(f"/TLS ACCEPT 127.0.0.1:{p.port} -ADD")
+            c.wait(b"no certificate from" if initial_error else b"not a valid entry")
+            if initial_error:
+                assert not pins.exists()
+            else:
+                assert pins.read_text() == "invalid pin file\n"
+                pins.unlink()
+            c.stop()
+            p.close()
+        print("PASS ACCEPT cannot bypass corrupt or unreadable trust storage")
+
+        # Expiry is not an unknown identity. Even -ADD cannot quick-accept it.
+        expired_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        expired_ctx.load_cert_chain(expired, key)
+        for trust in (cert, None):
+            p = Peer(expired_ctx)
+            c = Client(home, cert=trust)
+            c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
+            c.wait(b"certificate verification failed")
+            assert p.done.wait(6) and not p.data
+            c.send(f"/TLS ACCEPT 127.0.0.1:{p.port} -ADD")
+            c.wait(b"this failure cannot use /TLS ACCEPT")
+            assert not pins.exists()
+            c.stop()
+            p.close()
+        print("PASS expired certificates cannot use first-use acceptance")
+
+        # Two pending requests for the same host must not select each other.
+        # Keep fingerprint PIN coverage too; it shares the editor with ACCEPT.
+        peers = (Peer(ctx), Peer(ctx2))
+        c = Client(home)
+        for peer in peers:
+            c.send(f"/server 127.0.0.1:+{peer.port}:must-not-leak")
+            c.wait(f"/TLS ACCEPT 127.0.0.1:{peer.port}".encode())
+            assert peer.done.wait(6) and not peer.data
+            peer.close()
+        c.send(f"/TLS ACCEPT 127.0.0.1:{peers[0].port}")
+        c.wait(b"TLS: pinned: added")
+        assert f"127.0.0.1 {peers[0].port} " in pins.read_text()
+        assert str(peers[1].port) not in pins.read_text().splitlines()[0].split()[:2]
+        c.output.clear()
+        c.send(f"/TLS PIN 127.0.0.1:{peers[1].port} {fingerprint2}")
+        c.wait(b"TLS: pinned: added")
+        assert len(pins.read_text().splitlines()) == 2
+        c.stop()
+        pins.unlink()
+        print("PASS independent pending endpoints and explicit fingerprint PIN")
+
+        # A new handshake failure supersedes a previously displayed certificate.
+        p = Peer(ctx)
+        port = p.port
+        c = Client(home)
+        c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
+        c.wait(b"to trust and remember")
+        assert p.done.wait(6) and not p.data
+        p.close()
+        p = Peer(reject_tls=True, port=port)
+        c.send(f"/server -SSL 127.0.0.1:{port}")
+        c.wait(b"wrong version number")
+        c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
+        c.wait(b"no certificate from")
+        assert not pins.exists()
+        c.stop()
+        p.close()
+        print("PASS a new failed handshake invalidates the old acceptance request")
 
         ctx.maximum_version = ssl.TLSVersion.TLSv1_2
         p = Peer(ctx)

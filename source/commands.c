@@ -634,7 +634,7 @@ IrcCommand irc_command[] =
 	{ "TKB",	"TKB",		kickban,		0,	"%Y<%Cnick%Y>%n %R[%ntime%R]%n\n- Deops, kicks, and bans %Y<%Cnick%Y>%n for %R[%ntime%R]%n" },
 	{ "TKLINE",	"TKLINE",	send_kline,		0,	"%Y<%nuser%y@%nhost%Y> <%nreason%Y>%n\n%Y*%n Requires irc operator status\n- Adds a temporary K-line" },
 	{ "TLOCK",	"TLock",	topic_lock,		0,	"%Y<%Bchannel%Y>%n %R[%non%G|%noff%R]%n\n- [Un]Locks %Y<%Bchannel%Y>%n with the current topic" },
-	{ "TLS",	NULL,		tlscmd,			0,	"PIN %Y<%nhost%R[%n:port%R]%Y> <%nfingerprint%Y>%n | PINS | UNPIN %Y<%nhost%R[%n:port%R]%Y>%n %R[%nfingerprint%R]%n\n- Pin a refused server's certificate, list or remove pins (doc/tls.txt)" },
+	{ "TLS",	NULL,		tlscmd,			0,	"ACCEPT host:port [-ADD] | PIN %Y<%nhost%R[%n:port%R]%Y> <%nfingerprint%Y>%n | PINS | UNPIN %Y<%nhost%R[%n:port%R]%Y>%n %R[%nfingerprint%R]%n\n- Pin a refused server's certificate, list or remove pins (doc/tls.txt)" },
 	{ "TOGGLE",	NULL,		do_toggle,		0,	"- Various Client toggles which can be change" },
 	{ "TOPIC",	"TOPIC",	e_topic,		0,	"- Change or show the current or specified channel topic" },
 	{ "TRACE",	"TRACE",	do_trace,		0,	"<argument> <server>\n- Without a specified server it shows the current connections on local server\n- Arguments: -s -u -o   trace for servers, users, ircops" },
