@@ -34,9 +34,11 @@ the check.  Server connections require TLS 1.2 or later.  A stricter
 minimum version and the ciphers come from your system's OpenSSL
 configuration; BitchX does not lower its requirements.
 
-Use the server's own name.  Round-robin names (irc.network.org) often
-point at servers whose certificates carry only their own names, so the
-name check fails.  Connect to the individual server name instead.
+An individual server name gives the most predictable identity. Round-robin
+names (irc.network.org) can select different servers and certificates.
+They work with TLS too: normal certificate checks apply, or you can explicitly
+accept each certificate for that address and port. BitchX never changes the
+trust identity to a name supplied by the peer or a reverse DNS lookup.
 
 The name checked is the name you type.  For plain connections /server
 accepts an abbreviation of a name in the server list (irc.ef for
@@ -75,43 +77,59 @@ against a wrongly issued certificate, but then you must update the pin
 whenever the server renews its certificate.
 
 
-Adding a pin safely
--------------------
+Accepting an unknown certificate
+--------------------------------
 
-When BitchX refuses a server, it prints the certificate's fingerprint.
-Do not pin it just because BitchX printed it: if someone is intercepting
-this connection, that is their certificate.  Confirm the fingerprint from
-a second, independent source first, for example:
+BitchX shows the reason and SHA-256 fingerprint when it refuses a certificate.
+For an unknown issuer, a self-signed certificate, or a name mismatch, you can
+choose to trust the displayed certificate on first use, as with SSH:
 
- - the fingerprint published by the server's operators (network website
-   over HTTPS, server MOTD seen over a connection you already trust);
- - the same server checked from a different network connection:
+    /TLS ACCEPT irc.example.net:6697
+    /server -SSL irc.example.net:6697
 
-     openssl s_client -connect irc.example.net:6697 \
-         -servername irc.example.net </dev/null 2>/dev/null |
-       openssl x509 -noout -fingerprint -sha256
+This remembers the certificate; it does not prove who operates the server.
+An attacker present on that first connection could be remembered instead.
+Checking the fingerprint with the operators or another trusted source first
+is safer. /TLS PIN host:port fingerprint remains available for that method.
 
-If both sources agree, pin it from BitchX:
+The host and port are required and must identify a refusal in this session.
+Only the most recently refused certificate for that endpoint can be accepted.
+A new connection attempt or a successful pin clears the pending request.
+Acceptance saves a pin; reconnect explicitly. If the next connection presents
+a different certificate, it is checked again, never accepted automatically.
+No PASS, NICK, USER or SASL credentials are sent before verification succeeds.
 
-    /TLS PIN irc.example.net:6697 3F:E7:64:...:14:E7
+If a different certificate is already pinned, ordinary ACCEPT changes nothing.
+For another round-robin member, or a replacement you have decided to trust:
 
-or add the line "irc.example.net 6697 3F:E7:64:...:14:E7" to the pins
-file yourself.  Then connect again with /server -SSL irc.example.net:6697.
+    /TLS ACCEPT irc.example.net:6697 -ADD
 
+This keeps existing pins. /TLS PINS lists them; /TLS UNPIN can remove obsolete
+ones. An unfamiliar certificate might be another member, a renewal or an
+impostor; BitchX cannot tell those apart automatically. Pins stay scoped to
+the address you requested and its port, even when the peer advertises another
+IRC server name. A direct connection to that other name is checked separately.
+
+ACCEPT is not a general bypass: handshake and trust-file errors cannot be
+accepted. Expired/not-yet-valid leaf certificates and other reported
+certificate errors require resolving the problem or independently verifying
+a fingerprint for explicit PIN. A saved pin retains the existing pin policy:
+an exact match takes precedence over CA/name/expiry checks on later connections.
 
 Pins from inside BitchX
 -----------------------
 
+Scripts may define a TLS alias. Use //TLS to bypass it.
+
+    /TLS ACCEPT host:port [-ADD]        remember the displayed certificate
     /TLS PIN host[:port] fingerprint     pin a refused server's certificate
     /TLS PINS                            list the pins file
     /TLS UNPIN host[:port] [fingerprint] remove pins
 
-/TLS PIN adds a pin only for the certificate that BitchX refused last
-for exactly that server name and port in this session, and only when
-the fingerprint you type is the one that server sent.  Once a connection
-to that server and port is accepted, there is nothing left to pin.  There is no way to
-trust "the last certificate" without typing (or pasting) its fingerprint;
-checking it elsewhere first is the point.  The port may be left out when
+/TLS PIN requires the fingerprint of the certificate last refused for that
+exact server name and port in this session. After a successful connection or
+pin, there is nothing left to pin. Use PIN when comparing a fingerprint
+independently, or ACCEPT for explicit first-use trust.  The port may be left out when
 the server was refused on one port only.  The fingerprint may have
 colons or not, and may be pasted as openssl prints it
 ("sha256 Fingerprint=3F:E7:...").  An IPv6 address with a port is
@@ -121,7 +139,7 @@ written [2001:db8::1]:6697, or 2001:db8::1,6697 as /server takes it.
 port, with a fingerprint only that one.
 
 The pins file is changed only when all of it can be read: if a line is
-not a valid entry (or is too long, or holds a NUL byte), /TLS PIN and
+not a valid entry (or is too long, or holds a NUL byte), /TLS ACCEPT, /TLS PIN and
 /TLS UNPIN say which line and change nothing; fix it by hand.  The new
 file replaces the old one in one step and is readable only by you
 (mode 0600).  A pins file that is a symbolic link is not changed; edit

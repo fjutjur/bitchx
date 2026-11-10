@@ -23,7 +23,8 @@ int main(void)
 {
     char dir[] = "/tmp/bitchx-pins-XXXXXX", path[128], target[128];
     unsigned char other[32] = {1};
-    char *large;
+    char *large, err[512];
+    int others;
     assert(mkdtemp(dir));
     snprintf(path, sizeof path, "%s/tls_pins", dir);
     snprintf(target, sizeof target, "%s/target", dir);
@@ -60,6 +61,19 @@ int main(void)
     put(path, "#\0\n", 3);
     assert(tls_pin_check(path, "irc.example", 6697, fp) == -2);
     free(large);
+    assert(unlink(path) == 0);
+    /* First-use and additive acceptance share the locked editor. */
+    assert(tls_pins_edit(path, "irc.example", 6697, fp, TLS_PIN_FIRST,
+                         NULL, NULL, &others, err, sizeof err) == 1);
+    assert(tls_pins_edit(path, "irc.example", 6697, other, TLS_PIN_FIRST,
+                         NULL, NULL, &others, err, sizeof err) == -1);
+    assert(others == 1 && strstr(err, "-ADD"));
+    assert(tls_pin_check(path, "irc.example", 6697, fp) == 1);
+    assert(tls_pin_check(path, "irc.example", 6697, other) == -1);
+    assert(tls_pins_edit(path, "irc.example", 6697, other, 1,
+                         NULL, NULL, &others, err, sizeof err) == 1);
+    assert(tls_pin_check(path, "irc.example", 6697, fp) == 1);
+    assert(tls_pin_check(path, "irc.example", 6697, other) == 1);
     assert(unlink(path) == 0);
     assert(rmdir(dir) == 0);
     puts("TLS pins: PASS");
