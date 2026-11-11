@@ -60,6 +60,7 @@ char *BX_skip_ctl_c_seq(const char *, int *, int *, int);
 char **BX_prepare_display(const char *, int, int *, int);
 int	BX_output_with_count(const char *, int, int);
 char *BX_skip_incoming_mirc(char *);
+	void	dumb_write (const char *, int);
 
 /* Dont do any word-wrapping, just truncate each line at its place. */
 #define PREPARE_NOWRAP	0x01

@@ -159,6 +159,22 @@ class DumbOutput(unittest.TestCase):
         c.command("/set BEEP OFF")
         self.assertIn(b"<^G^G^G^G^G>", self.shown([line]))
 
+    def test_script_output_routes(self):
+        # A script that shows network text with /XECHO -R, -X or -Y
+        # wrote it to stdout without going through add_to_screen();
+        # /WINDOW ECHO went to the display code, which has no terminal
+        # in dumb mode, and crashed the client.
+        c = self.client
+        utf8 = self.locale == UTF8_LOCALE
+        c.command("/set BEEP OFF")
+        for command in ("xecho -R", "xecho -X 0", "xecho -Y 0", "window echo"):
+            with self.subTest(command=command):
+                c.command(f"/on ^msg * {command} <$1->")
+                output = self.shown([b":peer!u@h PRIVMSG bxreview :x" + HOSTILE])
+                c.command("/on ^msg -*")
+                self.assert_inert(output)
+                self.assertIn(b"<x" + cat_v(HOSTILE, utf8), output)
+
 
 class DumbOutputC(DumbOutput):
     locale = "C"

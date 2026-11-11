@@ -214,6 +214,21 @@ static char *dumb_safe(const char *str)
 }
 
 /*
+ * Every line or raw text dumb mode writes to stdout goes through here,
+ * so that none of them skips dumb_safe().
+ */
+void dumb_write(const char *str, int newline)
+{
+	char *safe = dumb_safe(str);
+
+	fputs(safe, stdout);
+	if (newline)
+		fputc('\n', stdout);
+	fflush(stdout);
+	new_free(&safe);
+}
+
+/*
  * add_to_screen: This adds the given null terminated buffer to the screen.
  * That is, it determines which window the information should go to, which
  * lastlog the information should be added to, which log the information
@@ -237,7 +252,10 @@ void BX_add_to_screen(char *buffer)
 
 	if (!current_window)
 	{
-		puts(out);
+		if (dumb_mode)
+			dumb_write(out, 1);
+		else
+			puts(out);
 		return;
 	}
 #ifdef WANT_TCL
@@ -251,12 +269,7 @@ void BX_add_to_screen(char *buffer)
 	{
 		add_to_lastlog(current_window, out);
 		if (do_hook(WINDOW_LIST, "%u %s", current_window->refnum, out))
-		{
-			char *safe = dumb_safe(out);
-
-			puts(safe);
-			new_free(&safe);
-		}
+			dumb_write(out, 1);
 		fflush(stdout);
 		return;
 	}
@@ -295,6 +308,16 @@ void BX_add_to_window(Window *window, const char *str)
 		                                                
 		add_to_log(window->log_fp, 0, str, window->mangler);
 		add_to_lastlog(window, str);
+		/*
+		 * /WINDOW ECHO comes here without add_to_screen().  Dumb
+		 * mode has no display to draw on (the code below crashed
+		 * there): write the line as add_to_screen() does.
+		 */
+		if (dumb_mode)
+		{
+			dumb_write(str, 1);
+			return;
+		}
 		display_standout(OFF);
 		display_bold(OFF);
 
