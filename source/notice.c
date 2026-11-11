@@ -620,8 +620,6 @@ void parse_notice(char *from, char **Args)
 }
 
 
-int loading_savefile = 0;
-
 void load_scripts(void)
 {
 	extern char *new_script;

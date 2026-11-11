@@ -46,6 +46,7 @@ CVS_REVISION(userlist_c)
 #include <sys/types.h>
 #include <sys/stat.h>
 
+static int reading_savefile (void);
 
 /*
  *  Shit levels
@@ -486,14 +487,8 @@ BUILT_IN_COMMAND(add_user)
 			char *newuh = NULL;
 			char *e_pass = passwd;
 			*bang++ = 0;
-			if (passwd)
-			{
-				extern int loading_savefile;
-				if (!loading_savefile)
-					e_pass = cryptit(passwd);
-				else
-					e_pass = passwd;
-			}
+			if (passwd && !reading_savefile())
+				e_pass = cryptit(passwd);
 			if (ppp)
 			{
 				*at++ = 0;
@@ -1437,9 +1432,47 @@ int	flag;
 	}
 }
 
+/* The save file that /RELOAD and startup read, expanded; free it */
+static char *savefile_path(void)
+{
+	char *buffer = NULL, *p;
+
+	if (get_string_var(CTOOLZ_DIR_VAR))
+		malloc_sprintf(&buffer, "%s/%s.sav", get_string_var(CTOOLZ_DIR_VAR), version);
+	else
+		malloc_sprintf(&buffer, "~/%s.sav", version);
+	p = expand_twiddle(buffer);
+	new_free(&buffer);
+	return p;
+}
+
+/*
+ * /SAVE writes each userlist password as it is stored: a hash, or "*"
+ * for an entry that has none that can match.  ADDUSER keeps such a
+ * field as it is and hashes any other password.  Nothing in the line
+ * itself tells a stored field from a typed password, so look at where
+ * the line comes from: the file being loaded right now, compared with
+ * the save file by device and inode.  That covers the load at startup,
+ * /RELOAD and a /LOAD of the save file, and leaves a script loaded from
+ * it, and commands typed or run by aliases elsewhere, hashed as usual.
+ */
+static int reading_savefile(void)
+{
+	const char *file = current_filename();
+	struct stat now, saved;
+	char *path;
+	int same = 0;
+
+	if (!*file || stat(file, &now) || !(path = savefile_path()))
+		return 0;
+	if (!stat(path, &saved))
+		same = now.st_dev == saved.st_dev && now.st_ino == saved.st_ino;
+	new_free(&path);
+	return same;
+}
+
 BUILT_IN_COMMAND(reload_save)
 {
-extern int loading_savefile;
 char *p = NULL;
 char *buffer = NULL;
 
@@ -1454,23 +1487,12 @@ char *buffer = NULL;
 			mkdir(p, S_IWUSR|S_IRUSR|S_IXUSR);
 		}
 		new_free(&p);
-		malloc_sprintf(&buffer, "%s/%s.sav", get_string_var(CTOOLZ_DIR_VAR), version);
 	}
-	else
-		malloc_sprintf(&buffer, "~/%s.sav", version);
 #ifdef WANT_USERLIST
 	remove_all(-1);
 #endif
-	p = expand_twiddle(buffer);
-	/*
-	 * The file holds password hashes, which ADDUSER must store as they
-	 * are.  This was set only for the load at startup: /RELOAD hashed
-	 * them again, and the password became the old hash, or for a locked
-	 * entry ("*") the text that locked it.
-	 */
-	loading_savefile++;
+	p = savefile_path();
 	load(empty_string, p, empty_string, NULL); /*CDE XXX p */
-	loading_savefile--;
 	new_free(&buffer);
 	new_free(&p);
 }
