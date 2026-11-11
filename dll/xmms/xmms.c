@@ -50,6 +50,25 @@ static char xmms_volbar[] = "==========";
 
 static int xmms_session = 0;
 
+/*
+ * Playlist titles come from tags in media files and are not to be
+ * trusted.  Blank out control characters, CR, LF and the CTCP delimiter
+ * among them, so that a title can end neither the line sent to the
+ * server nor the CTCP it is sent in.
+ */
+static char *xmms_title(int pos)
+{
+	char *title = xmms_remote_get_playlist_title(xmms_session, pos);
+	unsigned char *p;
+
+	if (!title)
+		return empty_string;
+	for (p = (unsigned char *)title; *p; p++)
+		if (*p < 0x20 || *p == 0x7f)
+			*p = ' ';
+	return title;
+}
+
 BUILT_IN_DLL(xmms_cmd)
 {
 	char *arg;
@@ -103,7 +122,7 @@ BUILT_IN_DLL(xmms_cmd)
 			char *title;
 			int pl_len = xmms_remote_get_playlist_length(xmms_session);
 			for (i = 0; i < pl_len; i++) {
-				title = xmms_remote_get_playlist_title(xmms_session, i);
+				title = xmms_title(i);
 				put_it("%s", convert_output_format(xmms_format_track, 
 				       "playlist %d %d %s", i + 1, pl_len, title));
 			}
@@ -217,7 +236,7 @@ BUILT_IN_DLL(xmms_cmd)
 			pl_len = xmms_remote_get_playlist_length(xmms_session);
  			if (pl_len) {
 				pl_pos = xmms_remote_get_playlist_pos(xmms_session);
-				title = xmms_remote_get_playlist_title(xmms_session, pl_pos);
+				title = xmms_title(pl_pos);
 				put_it("%s", convert_output_format(xmms_format_track, 
 				       "track %d %d %s", pl_pos + 1, pl_len, 
 				       title));
@@ -267,18 +286,42 @@ BUILT_IN_DLL(xmms_cmd)
 			{
 				char message[512];
 				char putbuf[IRCD_BUFFER_SIZE];
+				int n, over, len;
 
-				title = xmms_remote_get_playlist_title(xmms_session, pl_pos);
-				sprintf(message,
-				        "[XMMS Playing: %s]", 
-				        title);
+				title = xmms_title(pl_pos);
+				/*
+				 * The line goes out as "PRIVMSG <target> :\001ACTION
+				 * <message>\001" and is cut at MAX_PROTOCOL_SIZE.
+				 * Shorten the title until the closing delimiter fits,
+				 * without splitting a UTF-8 character, and send
+				 * nothing if no part of the title fits.
+				 */
+				for (;;)
+				{
+					n = snprintf(message, sizeof message,
+					        "[XMMS Playing: %s]", 
+					        title);
+					over = n + (int)(sizeof "PRIVMSG  :\001ACTION \001" - 1)
+						+ (int)strlen(target) - MAX_PROTOCOL_SIZE;
+					if (n + (int)sizeof "\001ACTION \001" - (int)sizeof putbuf > over)
+						over = n + (int)sizeof "\001ACTION \001" - (int)sizeof putbuf;
+					if (over <= 0)
+						break;
+					if ((len = (int)strlen(title) - over) <= 0)
+						return;
+					while (len > 0 && ((unsigned char)title[len] & 0xc0) == 0x80)
+						len--;
+					if (!len)
+						return;
+					title[len] = 0;
+				}
 
 				set_display_target(target, LOG_ACTION);
 				
 				do_hook(SEND_CTCP_LIST, "PRIVMSG %s ACTION %s",
 					target, message);
-				sprintf(putbuf, "%cACTION %s%c", 
-					CTCP_DELIM_CHAR, message, 
+				snprintf(putbuf, sizeof putbuf, "%cACTION %.*s%c",
+					CTCP_DELIM_CHAR, (int)sizeof putbuf - 10, message,
 					CTCP_DELIM_CHAR);
 				send_text(target, putbuf, STXT_QUIET);
 				
