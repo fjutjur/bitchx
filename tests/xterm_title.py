@@ -74,6 +74,9 @@ class Session:
                       b':test.local 376 bxreview :End of MOTD\r\n')
             self.type('/set AUTO_RECONNECT OFF')
             self.type('/set XTERM_TITLE ON')
+            # Defined before any /SET TRANSLATION: a table may also rewrite
+            # typed input, and SWEDISH turns "$" into another character.
+            self.type('/alias bxsync echo $toupper(sync-$0)')
             self.sync('ready')
         except BaseException:
             self.close()
@@ -116,8 +119,13 @@ class Session:
         self.send(b'PING :' + token + b'\r\n')
         self.pump(lambda: b'PONG ' in self.wire and
                   token in self.wire.split(b'PONG ')[-1])
-        self.type('/echo SYNC-' + marker)
-        self.pump(lambda: b'SYNC-' + token in self.output)
+        # The input line is drawn on the terminal as it is typed.  The
+        # client prints the token upper-cased (see the alias), so what was
+        # typed can never be taken for it.
+        assert marker == marker.lower(), marker
+        self.type('/bxsync ' + marker)
+        expected = f'SYNC-{marker}'.upper().encode()
+        self.pump(lambda: expected in self.output)
 
     def join(self, channel, marker):
         self.send(b':bxreview!u@h JOIN :' + channel + b'\r\n')
