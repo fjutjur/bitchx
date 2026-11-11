@@ -329,7 +329,7 @@ distclean: clean
 	-$(RM) source/*~ source/*.rej source/core source/*.orig source/.#*
 	-$(RM) bitchx-docs/.#* bx-conf/.#* contrib/.#* dll/.#* doc/.#*
 	-$(RM) script/.#* macros/.#* translation/.#*
-	-$(RM) doc/*~ doc/BitchX.bat *.spec
+	-$(RM) doc/*~ *.spec
 	-$(RM) Makefile
 	-$(RM) .config.h
 

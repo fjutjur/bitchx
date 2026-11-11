@@ -47,12 +47,6 @@
 /* Define to 1 if the `getpgrp' function requires zero arguments. */
 #undef GETPGRP_VOID
 
-/* Define this if you want GTK support. */
-#undef GTK
-
-/* Define this if you want GUI support (PM or GTK or Win32). */
-#undef GUI
-
 /* Define to 1 if you have `alloca', as a function or macro. */
 #undef HAVE_ALLOCA
 
@@ -176,9 +170,6 @@
 
 /* Define to 1 if you have the <net/if.h> header file. */
 #undef HAVE_NET_IF_H
-
-/* Define this if your ZVT is newer than 1.0.10. */
-#undef HAVE_NEW_ZVT
 
 /* Define this if you want QMAIL support. */
 #undef HAVE_QMAIL
@@ -368,9 +359,6 @@
 /* Define this if you want SOCKS support. */
 #undef SOCKS
 
-/* Define this is you want sound support via ESD. */
-#undef SOUND
-
 /* If using the C implementation of alloca, define if you know the
    direction of stack growth for your system; otherwise it will be
    automatically deduced at run-time.
@@ -403,15 +391,6 @@
 /* Define this if an unsigned long is 32 bits. */
 #undef UNSIGNED_LONG32
 
-/* Define this if you want GNOME support. */
-#undef USE_GNOME
-
-/* Define this if you want imlib support. */
-#undef USE_IMLIB
-
-/* Define this if you want ZVT support. */
-#undef USE_ZVT
-
 /* Define long BitchX version here. */
 #undef VERSION
 
@@ -435,11 +414,6 @@
 /* Define this if you want Tcl support. */
 #undef WANT_TCL
 
-/* WIN32 is true if we are building a GUI client under Windows NT */
-#if defined(GUI) && defined(WINNT)
-#define WIN32 1
-#endif
-
 /* Define to 1 if on AIX 3.
    System headers sometimes define this.
    We just want to avoid a redefinition error message.  */
@@ -449,9 +423,6 @@
 
 /* Define short BitchX version here. */
 #undef _VERSION_
-
-/* Define this is you want OS/2 PM support. */
-#undef __EMXPM__
 
 /* Define like PROTOTYPES; this can be used by system headers. */
 #undef __PROTOTYPES
