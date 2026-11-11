@@ -2053,15 +2053,31 @@ void do_screens (fd_set *rd)
  * channel and server names in it come from the network: a BEL or ESC there
  * ends the sequence early and the rest is read as terminal commands, and a
  * C1 byte (0x80-0x9f) does the same on an 8-bit terminal.  Remove colour
- * sequences left by the format, then every control byte.  A C1-range byte
- * is kept only inside a well-formed UTF-8 character at or above U+00A0,
- * which utf8_char() accepts only in a UTF-8 locale.
+ * sequences left by the format, then every control byte.
+ *
+ * In a UTF-8 locale (the one in which utf8_char() accepts anything) a byte
+ * above 0x7f is kept only as part of a well-formed character at or above
+ * U+00A0.  A stray lead or continuation byte, as a hostile name or a title
+ * cut at the end of the buffer leaves, is removed: a terminal may take the
+ * BEL that ends the sequence for the rest of that character.  In other
+ * locales bytes from 0xa0 up are ordinary characters and are kept.
+ *
+ * The TRANSLATION table is applied here, before anything is removed: it
+ * can turn a printable byte into a control byte (CP437 maps 0xa2 to 0x9b).
+ * The caller must then write the result without translating it again.
  */
 static void clean_xterm_title(char *str)
 {
 	unsigned char *in = (unsigned char *)str, *out = (unsigned char *)str;
-	int len, width;
+	int len, width, utf8;
 
+#ifdef TRANSLATE
+	if (translation)
+		for (; *in; in++)
+			*in = transToClient[*in];
+	in = (unsigned char *)str;
+#endif
+	utf8 = utf8_char("\303\251", &width);
 	while (*in)
 	{
 		if (in[0] == 0x1b && in[1] == '[')
@@ -2079,7 +2095,7 @@ static void clean_xterm_title(char *str)
 			else
 				in += len;
 		}
-		else if (*in < 0x20 || (*in >= 0x7f && *in <= 0x9f))
+		else if (*in < 0x20 || *in == 0x7f || (*in >= 0x80 && (utf8 || *in <= 0x9f)))
 			in++;
 		else
 			*out++ = *in++;
@@ -2138,7 +2154,8 @@ void BX_xterm_settitle(void)
 		}
 	}
 #else
-	if (get_int_var(XTERM_TITLE_VAR) && (getenv("STY") || getenv("DISPLAY")))
+	/* Without a terminal (-d) no title was ever written; keep it so */
+	if (!dumb_mode && get_int_var(XTERM_TITLE_VAR) && (getenv("STY") || getenv("DISPLAY")))
 	{
 		extern char attach_ttyname[];
 		char *s, *o = NULL, *t;
@@ -2157,14 +2174,16 @@ void BX_xterm_settitle(void)
 					 is_server_connected(current_window->server) ?get_server_itsname(current_window->server):"<not connected>", c);
 		clean_xterm_title(titlestring);
 		/*
-		 * Not tputs_x() for the text: tputs() reads "$<n>" in it as
-		 * a padding delay.  The terminator is sent separately so a
-		 * truncated title cannot leave the sequence open.
+		 * Written as it is: tputs_x() and putchar_x() would put
+		 * every byte, the ESC ] and BEL included, through the
+		 * TRANSLATION table after the text was cleaned, and tputs()
+		 * reads "$<n>" as a padding delay.  The terminator is sent
+		 * separately so a truncated title cannot leave the sequence
+		 * open.
 		 */
-		tputs_x("\033]2;");
-		for (t = titlestring; *t; t++)
-			putchar_x((unsigned char)*t);
-		tputs_x("\007");
+		fputs("\033]2;", current_ftarget);
+		fputs(titlestring, current_ftarget);
+		fputc('\007', current_ftarget);
 		term_flush();
 	}
 #endif

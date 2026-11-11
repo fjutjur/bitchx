@@ -11,7 +11,6 @@ import fcntl
 import os
 from pathlib import Path
 import pty
-import re
 import select
 import socket
 import struct
@@ -22,18 +21,24 @@ import termios
 import time
 
 binary = str(Path(sys.argv[1]).resolve())
-OSC = re.compile(rb'\x1b\]2;([^\x07]*)\x07')
+OPENER = b'\x1b]'
 # BEL would close the title; what follows it would then be read by the
 # terminal as a second title and a device status report request, given as
 # 7-bit CSI, 8-bit CSI and UTF-8 encoded C1, then DEL and a 7-bit ST.
 SERVER = b'irc\x07\x1b]2;INJECTED\x07\x1b[6n\x9b6n\xc2\x9b6n\x7f\x1b\\.local'
 SERVER_CLEAN = b'irc]2;INJECTED6n6n\\.local'
 # U+015B ends in byte 0x9b; "$<5/>" is terminfo padding syntax.
-UTF8_CHANNEL = '#śwït-日本語-$<5/>x'.encode()
+UTF8_CHANNEL = '#\u015bw\u00eft-\u65e5\u672c\u8a9e-$<5/>x'.encode()
+# A truncated character, an overlong form, a stray continuation byte, a
+# lead byte past U+10FFFF and a surrogate.
+MALFORMED = b'#mal\xe2\x82-\xc0\xaf-\x80-\xf5\x80\x80\x80-\xed\xa0\x80-end'
+# 8-bit ST and OSC, and a 7-bit ST.
+RAW_ST = b'#st\x9c\x1b\\x\x9d0;t\x9c'
 
 
 class Session:
     def __init__(self, locale, server_name):
+        self.utf8 = locale == 'C.UTF-8'
         self.temp = tempfile.TemporaryDirectory(prefix='bx-title-')
         home = self.temp.name
         self.listener = socket.socket()
@@ -118,7 +123,7 @@ class Session:
         # A window command writes one more title once the join is done.
         self.type('/window refnum 1')
         self.sync(marker + '-title')
-        return OSC.findall(bytes(self.output))
+        return titles(bytes(self.output), self.utf8)
 
     def close(self):
         try:
@@ -144,50 +149,120 @@ class Session:
             self.temp.cleanup()
 
 
-def check_clean(titles, utf8):
-    assert titles, 'no title was written'
-    for title in titles:
-        assert title.startswith(b'BitchX'), title
+def titles(output, utf8):
+    """Every OSC opener in the output must start a title that holds no
+    control byte and is closed by BEL.  Returns the title texts."""
+    found = []
+    start = output.find(OPENER)
+    while start >= 0:
+        end = start + len(OPENER)
+        while end < len(output) and output[end] >= 0x20 and output[end] != 0x7f \
+                and (utf8 or not 0x80 <= output[end] <= 0x9f):
+            end += 1
+        context = output[start:end + 8]
+        assert end < len(output), ('title not terminated', context)
+        assert output[end] == 0x07, ('control byte in title', context)
+        title = output[start + len(OPENER):end]
+        assert title.startswith(b'2;BitchX'), title
+        title = title[2:]
         if utf8:
-            points = [ord(ch) for ch in title.decode('utf-8', 'replace')]
-            assert 0xfffd not in points, title
-        else:
-            points = list(title)
-        assert not [p for p in points if p < 0x20 or 0x7f <= p <= 0x9f], title
+            # Strict: no stray, truncated or overlong sequence.
+            try:
+                text = title.decode('utf-8')
+            except UnicodeDecodeError as error:
+                raise AssertionError(('malformed UTF-8 in title', title)) from error
+            assert not [c for c in text if 0x7f <= ord(c) <= 0x9f], title
+        found.append(title)
+        start = output.find(OPENER, end)
+    assert found, 'no title was written'
+    return found
+
+
+def expect(found, ending):
+    assert found[-1].endswith(ending), (found[-1], ending)
 
 
 for locale in ('C.UTF-8', 'C'):
     utf8 = locale == 'C.UTF-8'
 
+    def c1_free(name):
+        """What a name keeps when this locale is not UTF-8."""
+        return bytes(b for b in name if not 0x80 <= b <= 0x9f)
+
     session = Session(locale, b'test.local')
     try:
-        titles = session.join(b'#bitchx', 'plain')
-        check_clean(titles, utf8)
-        assert titles[-1].endswith(b' bxreview on test.local:#bitchx'), titles[-1]
-        titles = session.join(b'#esc\x1b]2;INJECTED\x1b\\\x9b6n', 'esc')
-        check_clean(titles, utf8)
-        assert titles[-1].endswith(b':#esc]2;INJECTED\\6n'), titles[-1]
-        titles = session.join(UTF8_CHANNEL, 'utf8')
-        check_clean(titles, utf8)
-        if utf8:
-            assert titles[-1].endswith(b':' + UTF8_CHANNEL), titles[-1]
-        else:
-            # Not a UTF-8 terminal: every C1-range byte goes, even inside
-            # what would be a UTF-8 character; the rest is kept.
-            kept = bytes(b for b in UTF8_CHANNEL if not 0x80 <= b <= 0x9f)
-            assert titles[-1].endswith(b':' + kept), titles[-1]
+        expect(session.join(b'#bitchx', 'plain'), b' bxreview on test.local:#bitchx')
+        expect(session.join(b'#esc\x1b]2;INJECTED\x1b\\\x9b6n', 'esc'),
+               b':#esc]2;INJECTED\\6n')
+        # Not a UTF-8 terminal: every C1-range byte goes, even inside what
+        # would be a UTF-8 character; the rest is kept.
+        expect(session.join(UTF8_CHANNEL, 'utf8'),
+               b':' + (UTF8_CHANNEL if utf8 else c1_free(UTF8_CHANNEL)))
+        # A UTF-8 terminal gets nothing that is not a whole character.
+        expect(session.join(MALFORMED, 'malformed'),
+               b':#mal-----end' if utf8 else b':' + c1_free(MALFORMED))
+        expect(session.join(RAW_ST, 'st'), b':#st\\x0;t')
+
+        # A title format: its colour codes go, and so does what the
+        # channel name tries to add.
+        session.type('/fset XTERM_TITLE %R$0%n [$1] %B$2%n')
+        expect(session.join(b'#fmt\x1b[6nx\x9b6n', 'format'), b' [bxreview] #fmtx6n')
+
+        # Longer than the title buffer.  The cut must not leave the title
+        # open, nor half a character in it; three paddings so that one of
+        # them cuts inside a character whatever the version string is.
+        wide = '#' + '\u65e5' * 150
+        for pad in ('', 'x', 'xx'):
+            session.type('/fset XTERM_TITLE ' + pad + '$2' * 12)
+            found = session.join(wide.encode(), 'long' + pad)
+            assert len(found[-1]) > (1900 if utf8 else 1300), len(found[-1])
     finally:
         session.close()
     assert session.returncode == 0, session.returncode
 
     session = Session(locale, SERVER)
     try:
-        titles = session.join(b'#bitchx', 'server')
-        check_clean(titles, utf8)
         # Outside UTF-8 the lead byte 0xc2 is an ordinary character.
         clean = SERVER_CLEAN if utf8 else SERVER_CLEAN.replace(b'6n6n', b'6n\xc26n')
-        assert titles[-1].endswith(b' bxreview on ' + clean + b':#bitchx'), titles[-1]
+        expect(session.join(b'#bitchx', 'server'), b' bxreview on ' + clean + b':#bitchx')
     finally:
         session.close()
     assert session.returncode == 0, session.returncode
+
+    # /SET TRANSLATION rewrites bytes on their way to the terminal.  The
+    # bundled CP437 table turns 0xa3 and 0xa2 into ST and CSI; SWEDISH
+    # turns "]" into ")", which must not happen to the sequence itself.
+    # 0xfa and 0xf3 become 0xa3 and 0xa2: applying the table a second time
+    # after the text is cleaned would make controls of those as well.
+    for table, channel, ending in (
+            ('CP437', b'#tr\xa3\xa26n\xfa\xf3', b':#tr6n' + (b'' if utf8 else b'\xa3\xa2')),
+            ('SWEDISH', b'#tr[x]', b':#tr(x)')):
+        session = Session(locale, b'test.local')
+        try:
+            session.type('/set TRANSLATION ' + table)
+            session.sync('table')
+            if b'character table' in session.output:
+                # The tables are read from the compiled-in install path.
+                print(locale + ': SKIP translation table ' + table + ' is not installed')
+                continue
+            expect(session.join(channel, 'translated'), ending)
+        finally:
+            session.close()
+        assert session.returncode == 0, session.returncode
     print(locale + ': terminal title carries no control bytes PASS')
+
+# Without a terminal (-d) no title sequence is written at all.
+with tempfile.TemporaryDirectory(prefix='bx-title-') as home:
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith('IRC') and k != 'DISPLAY'}
+    env.update(HOME=home, IRCLIB=home, IRCPATH=home, TERM='xterm',
+               LC_ALL='C.UTF-8', STY='bitchx-regression')
+    result = subprocess.run(
+        [binary, '-d', '-N', '-q', '-n', 'bxreview', '127.0.0.1:1'], cwd=home,
+        env=env, input=b'/set XTERM_TITLE ON\n/window refnum 1\n/nick bxother\n'
+        b'/echo DUMB-FINISHED\n/quit\n', stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, timeout=20)
+    assert result.returncode == 0, result.returncode
+    assert b'DUMB-FINISHED' in result.stdout, result.stdout[-500:]
+    assert OPENER not in result.stdout, result.stdout[-500:]
+    print('dumb mode: no terminal title PASS')
