@@ -7,11 +7,13 @@ connects.  tests/fake_addresses.c is preloaded so that "fallback.test"
 resolves to ::1 and then 127.0.0.1; all peers listen on loopback.
 """
 import argparse
+import atexit
 import errno
 import os
 from pathlib import Path
 import select
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -28,6 +30,15 @@ parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
 parser.add_argument("--without-ssl", action="store_true")
 parser.add_argument("--blocking", action="store_true")
 args = parser.parse_args()
+
+
+def interrupted(signum, frame):
+    """Leave through the atexit handlers, so that no client outlives the test."""
+    sys.exit(128 + signum)
+
+
+for caught in (signal.SIGTERM, signal.SIGHUP):
+    signal.signal(caught, interrupted)
 
 
 def wait_for(predicate, seconds=8, description="condition"):
@@ -63,10 +74,17 @@ class Client:
         self.proc = subprocess.Popen([args.binary, "-d", "-N", "-A", "-q", "review",
                                       "127.0.0.1:1"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        # A client left behind has lost its stdin; it does not exit by itself.
+        atexit.register(self.reap)
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
         self.send("/set auto_reconnect off")
         self.echo("ready")
+
+    def reap(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait()
 
     def read(self):
         while chunk := os.read(self.proc.stdout.fileno(), 4096):
