@@ -715,6 +715,11 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 		struct sockaddr_in localaddr;
 		if (LocalHostName)
 		{
+			/* A local address that did not resolve is no address: binding
+			 * to it would mean "any", the interface the user asked not
+			 * to connect from. */
+			if (LocalHostAddr.sf_addr.s_addr == htonl(INADDR_ANY))
+				return close(fd), errno = EADDRNOTAVAIL, -2;
 			memset(&localaddr, 0, sizeof(struct sockaddr_in));
 			localaddr.sin_family = AF_INET;
 			localaddr.sin_addr = LocalHostAddr.sf_addr;
@@ -774,10 +779,23 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 		}
 #endif
  
-		if (LocalHostName && !getaddrinfo(LocalHostName, NULL, &hints, &res) && res)
+		if (LocalHostName)
 		{
-			int retval = bind(fd, (struct sockaddr *) res->ai_addr, res->ai_addrlen);
-			freeaddrinfo(res);
+			int retval = -1;
+
+			/*
+			 * The user chose the address to connect from.  If it has no
+			 * address in the family of the destination, or cannot be
+			 * bound, fail: connecting unbound would show the server (and
+			 * DCC peers) the default address instead.
+			 */
+			if (!getaddrinfo(LocalHostName, NULL, &hints, &res) && res)
+			{
+				retval = bind(fd, (struct sockaddr *) res->ai_addr, res->ai_addrlen);
+				freeaddrinfo(res);
+			}
+			else
+				errno = EADDRNOTAVAIL;
 
 			if (retval)	
 				return close(fd), -2;

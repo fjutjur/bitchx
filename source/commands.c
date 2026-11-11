@@ -2907,6 +2907,8 @@ BUILT_IN_COMMAND(e_hostname)
 #ifndef IPV6
         if ((hp = gethostbyname(LocalHostName)))
             memcpy((void *)&LocalHostAddr.sf_addr, hp->h_addr, sizeof(struct in_addr));
+        else
+            memset(&LocalHostAddr, 0, sizeof(LocalHostAddr));
 #endif
 
         bitchsay("Local host name is now [%s]", LocalHostName);
