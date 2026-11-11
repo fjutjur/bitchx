@@ -74,6 +74,7 @@ class Proxy:
         self.requests = []      # (address type, address bytes, port)
         self.first_bytes = []   # first byte of every connection
         self.after = bytearray()
+        self.peers = []         # source address of every connection
         self.listener = socket.socket()
         self.listener.bind(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
@@ -86,9 +87,10 @@ class Proxy:
     def accept(self):
         while True:
             try:
-                conn, _ = self.listener.accept()
+                conn, peer = self.listener.accept()
             except OSError:
                 return
+            self.peers.append(peer[0])
             threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
 
     def serve(self, conn):
@@ -144,10 +146,12 @@ class Destination:
 
 
 class Client:
-    def __init__(self, home):
+    def __init__(self, home, irchost=None):
         (home / ".BitchX").mkdir(parents=True, exist_ok=True)
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
+        if irchost:
+            env["IRCHOST"] = irchost
         env.update(HOME=str(home), TERM="xterm", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
                    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
         self.output = bytearray()
@@ -186,14 +190,15 @@ class Client:
         assert b"runtime error:" not in self.output
 
 
-def run(name, family, server, proxy_mode, expect_types):
+def run(name, family, server, proxy_mode, expect_types, irchost=None):
     """proxy_mode: "ok", "fail" (SOCKS5 refuses the request), "down",
     "hostile" (control bytes as the bound host name), "stall" (accepts and
-    never answers) or "unresolved" (the proxy's name does not resolve)."""
+    never answers) or "unresolved" (the proxy's name does not resolve).
+    With irchost, every connection to the proxy must come from it."""
     dest = Destination(family)
     proxy = Proxy(proxy_mode)
     with tempfile.TemporaryDirectory(prefix="bitchx-socks-") as home:
-        client = Client(Path(home))
+        client = Client(Path(home), irchost)
         try:
             client.send("/set AUTO_RECONNECT OFF")
             client.send("/set CONNECT_TIMEOUT " + ("2" if proxy_mode == "stall" else "5"))
@@ -246,6 +251,10 @@ def run(name, family, server, proxy_mode, expect_types):
                 assert address == (b"\x7f\x00\x00\x01" if kind == 1 else bytes(15) + b"\x01"), address
             if family == socket.AF_INET6 and proxy_mode == "fail":
                 assert 4 not in proxy.first_bytes, name + ": SOCKS4 tried for an IPv6 address"
+            if irchost:
+                expected = 2 if family == socket.AF_INET and proxy_mode == "fail" else 1
+                assert len(proxy.peers) == expected, (name, proxy.peers)
+                assert set(proxy.peers) == {irchost}, (name, proxy.peers)
         finally:
             client.close()
             dest.listener.close()
@@ -264,6 +273,23 @@ run("control bytes in the proxy's bound host name are not shown", socket.AF_INET
     "127.0.0.1:{port}", "hostile", (1,))
 run("a stalling proxy holds the client for one CONNECT_TIMEOUT", socket.AF_INET,
     "127.0.0.1:{port}", "stall", ())
+def can_bind(family, address):
+    try:
+        with socket.socket(family) as probe:
+            probe.bind((address, 0))
+    except OSError:
+        return False
+    return True
+
+
+second_loopback = can_bind(socket.AF_INET, "127.0.0.2")
+if second_loopback:
+    run("SOCKS5 and the SOCKS4 retry both leave from the chosen local address",
+        socket.AF_INET, "127.0.0.1:{port}", "fail", (1,), irchost="127.0.0.2")
+else:
+    report("SKIP", "local address cases: 127.0.0.2 cannot be bound on this host")
+
+
 def ipv6_loopback():
     try:
         with socket.socket(socket.AF_INET6) as probe:
@@ -284,3 +310,6 @@ elif args.ipv6:
         "::1,{port}", "down", ())
     run("server name with IPv6 and IPv4 addresses goes through the proxy", socket.AF_INET6,
         "localhost:{port}", "ok", (1, 4))
+    if second_loopback:
+        run("IPv6 server: the proxy connection leaves from the chosen IPv4 local address",
+            socket.AF_INET6, "::1,{port}", "ok", (4,), irchost="127.0.0.2")

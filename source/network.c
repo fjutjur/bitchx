@@ -485,18 +485,6 @@ int handle_socks(int fd, struct sockaddr_foobar addr, char *host, int portnum)
 		close(fd);
 		return -1;
 	}
-	/* The proxy is reached over IPv4, but the caller's socket has the
-	 * family of the destination. */
-	if (addr.sf_family != AF_INET)
-	{
-		close(fd);
-		if ((fd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
-		{
-			bitchsay("Unable to get socket: %s", strerror(errno));
-			return -1;
-		}
-		set_socket_options(fd);
-	}
 	memcpy(&proxy.sin_addr, hp->h_addr, hp->h_length);
 	proxy.sin_family = AF_INET;
 	proxy.sin_port = htons(portnum);
@@ -770,6 +758,21 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 		memset(&hints, 0, sizeof hints);
 		hints.ai_family = res->ai_family;
 		freeaddrinfo(res_list);
+#if !defined(WTERM_C)
+		/*
+		 * Through a proxy, the socket connects to the proxy, over IPv4.
+		 * Make it in that family before the local address is bound, so
+		 * that the address bound is the one the proxy will see.
+		 */
+		if (use_socks && get_string_var(SOCKS_HOST_VAR) && hints.ai_family != AF_INET)
+		{
+			close(fd);
+			if ((fd = socket(AF_INET, SOCK_STREAM, 0)) < 0)
+				return -1;
+			set_socket_options(fd);
+			hints.ai_family = AF_INET;
+		}
+#endif
  
 		if (LocalHostName && !getaddrinfo(LocalHostName, NULL, &hints, &res) && res)
 		{

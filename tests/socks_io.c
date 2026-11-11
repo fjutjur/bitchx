@@ -335,8 +335,9 @@ static void run_unresolved(void)
 }
 
 #ifdef IPV6
-/* An IPv6 destination goes to the proxy as a SOCKS5 IPv6 address, over a
- * new IPv4 socket.  If SOCKS5 fails there is no SOCKS4 retry. */
+/* An IPv6 destination goes to the proxy as a SOCKS5 IPv6 address, over the
+ * IPv4 socket the caller made for the proxy.  If SOCKS5 fails there is no
+ * SOCKS4 retry. */
 static void run_ipv6(int refuse)
 {
 	int listener, client, accepted, result, status;
@@ -383,7 +384,7 @@ static void run_ipv6(int refuse)
 		FD_SET(listener, &ready);
 		_exit(select(listener + 1, &ready, NULL, NULL, &wait) != 0);
 	}
-	client = socket(AF_INET6, SOCK_STREAM, 0);
+	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
 	memset(&target, 0, sizeof target);
 	target.sf_family = AF_INET6;
