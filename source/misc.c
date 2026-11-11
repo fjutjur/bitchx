@@ -3080,6 +3080,41 @@ int numchar(char *string, char c)
 }
 
 /*
+ * If host is an IPv6 address with its first four groups written out, cut
+ * it after them and put a "*" there: the mask for its /64, as "10.20.30.*"
+ * is the mask for an IPv4 address.
+ *
+ * The mask is cut from the address as the server wrote it.  An address can
+ * be written in several ways and a pattern is text, so no one mask matches
+ * them all; this one matches the address it was made from and the others
+ * of its /64 in the same writing, and nothing outside that /64.  Where "::"
+ * stands for any of the first four groups there is no such text to keep
+ * and the address stays whole.  So do loopback, link-local and the other
+ * addresses under an all-zero prefix, whose /64 is not one network's, and
+ * whatever inet_pton() does not take as an address: a cloak, a zone id.
+ */
+static void cluster_ipv6 (char *host)
+{
+	static const unsigned char zero[8] = { 0 };
+	struct in6_addr addr;
+	char *p = host;
+	int groups;
+
+	if (inet_pton(AF_INET6, host, &addr) != 1)
+		return;
+	if (IN6_IS_ADDR_LINKLOCAL(&addr) || !memcmp(addr.s6_addr, zero, sizeof zero))
+		return;
+	for (groups = 0; groups < 4; groups++)
+	{
+		if (*p == ':' || !(p = strchr(p, ':')))
+			return;
+		p++;
+	}
+	/* something follows the fourth colon of an address: room for this */
+	strcpy(p, "*");
+}
+
+/*
  * Set by cluster() when the host did not fit its result.  A caller that
  * must not use a cut mask looks at this right after the call.
  */
@@ -3122,10 +3157,12 @@ char *cluster (char *hostname)
 	 * A host without a dot, a bare name or an IPv6 address, has no part
 	 * that can stand for the rest of it: keep it whole.  Taken as a
 	 * dotted host it came back as "*host", or as "*" alone when it
-	 * ended in a digit, and "*" is every host there is.
+	 * ended in a digit, and "*" is every host there is.  The one
+	 * exception is the /64 of an IPv6 address.
 	 */
 	if (!strchr(host, '.'))
 	{
+		cluster_ipv6(host);
 		if (strlcat(result, host, sizeof result) >= sizeof result)
 			cluster_cut = 1;
 		return result;
