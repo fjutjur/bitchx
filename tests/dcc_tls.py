@@ -358,6 +358,45 @@ def old_version():
         finish(c)
 
 
+def late_flight():
+    """The peer's last handshake flight arrives while the client is busy
+    past the deadline.  When the client gets to it, the deadline has
+    passed: the handshake must not complete."""
+    c = start_client({"OPENSSL_CONF": str(openssl_conf())})
+    conn = None
+    try:
+        conn = we_accept(c)
+        conn.settimeout(5)
+        incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+        tls = adh_context().wrap_bio(incoming, outgoing, server_side=True)
+        while True:
+            try:
+                tls.do_handshake()
+                break
+            except ssl.SSLWantReadError:
+                if outgoing.pending:
+                    conn.sendall(outgoing.read())
+                data = conn.recv(16384)
+                assert data, "client closed during the handshake"
+                incoming.write(data)
+        final = outgoing.read()     # our Finished, held back
+        # The client serves stdin before sockets.  While it sleeps through
+        # the first command, the flight and a second, longer sleep arrive
+        # together; the socket is served after that sleep, past the deadline.
+        c.command("/usleep 1000000")
+        time.sleep(0.3)
+        conn.sendall(final)
+        c.command(f"/usleep {(DEADLINE + 1) * 1000000}")
+        wait_output(c, b"TLS handshake timed out", DEADLINE + 6)
+        assert b"DCC-CONNECTED" not in c.output, "handshake completed after the deadline"
+        assert closed_by_client(conn), "socket left open after the deadline"
+        print("PASS late final flight: handshake not completed after the deadline", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
 def high_descriptor():
     """The connected socket's descriptor is too high for select(): the
     socket cannot be registered, so TLS must not be started on it."""
@@ -404,6 +443,7 @@ CASES = {
     "old-version": old_version,
     "not-reading": not_reading,
     "high-descriptor": high_descriptor,
+    "late-flight": late_flight,
 }
 
 try:

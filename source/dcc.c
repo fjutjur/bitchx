@@ -621,6 +621,7 @@ static const char *dcc_tls_start(int s, int doconnect)
 		secs = 30;
 	sl->flags &= ~DCC_ACTIVE;
 	add_sockettimeout(s, secs, dcc_tls_expire);
+	sl->time = time(NULL) + secs;	/* now is stale after a slow command */
 	add_timer(0, empty_string, secs * 1000.0, 1, dcc_tls_timer, m_strdup(ltoa(s)), NULL, -1, "dcc-tls");
 
 	/* The client speaks first; the rest happens as the peer answers. */
@@ -644,6 +645,16 @@ static void dcc_tls_handshake(int s)
 	char *nick = sl->server ? LOCAL_COPY(sl->server) : "?";
 	int type = sl->flags & DCC_TYPES, r;
 
+	/*
+	 * Readable sockets are served before timeouts are looked at, so the
+	 * client may get here after the deadline, when it was busy.  A late
+	 * flight from the peer must not complete the handshake then.
+	 */
+	if (time(NULL) >= sl->time)
+	{
+		dcc_tls_expire(s);
+		return;
+	}
 	ERR_clear_error();
 	if ((r = SSL_do_handshake(sl->ssl_fd)) != 1)
 	{
@@ -654,6 +665,11 @@ static void dcc_tls_handshake(int s)
 		 */
 		if (SSL_get_error(sl->ssl_fd, r) != SSL_ERROR_WANT_READ)
 			dcc_tls_fail(s, "TLS handshake failed");
+		return;
+	}
+	if (time(NULL) >= sl->time)
+	{
+		dcc_tls_expire(s);
 		return;
 	}
 	add_sockettimeout(s, 0, NULL);
