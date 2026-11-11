@@ -144,6 +144,11 @@ run python3 tests/dcc_erase_hook.py "$client"
 run python3 tests/native_display.py "$client"
 run python3 tests/xterm_title.py "$client"
 run python3 tests/detach_removed.py "$client"
+if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
+    run python3 tests/bind_address.py "$client" --ipv6
+else
+    run python3 tests/bind_address.py "$client"
+fi
 # Test the transport policy in both configurations, including refusal when
 # SSL support is absent. Do not contact configured or compiled-in networks.
 if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
