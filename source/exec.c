@@ -587,8 +587,9 @@ BUILT_IN_COMMAND(execcmd)
 #if !defined(WINNT) && !defined(__EMX__)
 			setsid();
 #endif			
-			setgid(getgid());
-			setuid(getuid());
+			/* never go on with privileges that could not be dropped */
+			if (setgid(getgid()) || setuid(getuid()))
+				_exit(127);
 			my_signal(SIGINT, SIG_IGN, 0);
 			my_signal(SIGQUIT, SIG_DFL, 0);
 			my_signal(SIGSEGV, SIG_DFL, 0);
@@ -1029,22 +1030,33 @@ int 		text_to_process (int proc_index, const char *text, int show)
 {
 	Process	*	proc;
 	char	*	my_buffer;
+	unsigned	refnum;
+	int		write_errno = 0;
 
 	if (valid_process_index(proc_index) == 0)
 		return 1;
 
 	proc = process_list[proc_index];
-
-	message_to(proc->refnum);
-	if (show)
-		put_it("%s%s", get_prompt_by_refnum(proc->refnum), text);
-	message_to(0);
+	refnum = proc->refnum;
 
 	my_buffer = alloca(strlen(text) + 2);
 	strcpy(my_buffer, text);
 	strcat(my_buffer, "\n");
-	write(proc->p_stdin, my_buffer, strlen(my_buffer));
-	set_prompt_by_refnum(proc->refnum, empty_string);
+	if (write(proc->p_stdin, my_buffer, strlen(my_buffer)) == -1)
+		write_errno = errno;
+
+	/*
+	 * Output can run a WINDOW hook, and a hook can /WAIT for the
+	 * process, which reaps and frees it.  Everything that needs proc
+	 * is done above; from here on only the saved window is used.
+	 */
+	message_to(refnum);
+	if (show)
+		put_it("%s%s", get_prompt_by_refnum(refnum), text);
+	message_to(0);
+	set_prompt_by_refnum(refnum, empty_string);
+	if (write_errno)
+		say("Unable to write to process %d: %s", proc_index, strerror(write_errno));
 
 	return (0);
 }

@@ -1169,7 +1169,15 @@ char		thing = 0;
 			SSL_write(s->ssl_fd, tmp, len);
 		else
 #endif
-		write(s->is_read, tmp, len);
+		if (write(s->is_read, tmp, len) != len)
+		{
+			/*
+			 * Nothing retries this, so a line the socket did not take
+			 * whole is lost.  Say so and do not show it as sent.
+			 */
+			put_it("%s", convert_output_format("$G %RDCC%n $0 to $1 not sent: write failed", "%s %s", dcc_types[type]->name, user));
+			return;
+		}
 	n->bytes_sent += len;
 
 	if (!(stxt_flags & STXT_QUIET) && type != DCC_RAW)
@@ -2234,7 +2242,11 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 #endif
 	else
 	{
-		getcwd(FileBuf, BIG_BUFFER_SIZE);
+		if (!getcwd(FileBuf, BIG_BUFFER_SIZE))
+		{
+			put_it("%s", convert_output_format("$G %RDCC%n Unable to access $0", "%s", filename));
+			return;
+		}
 		strlcat(FileBuf, "/", BIG_BUFFER_SIZE);
 		strlcat(FileBuf, filename, BIG_BUFFER_SIZE);
 	}
@@ -3984,11 +3996,30 @@ int err;
 			close_dcc_file(snum);
 			break;
 		default:
-			/* fjutjur (FJU-57): write what was read, not what was asked for */
-			write(n->file, buf, err);
+		{
+			int written = 0, w;
+
+			/*
+			 * Store all of what was read or drop the transfer: a full
+			 * disk must not leave a short file that looks complete.
+			 */
+			while (written < err)
+			{
+				w = write(n->file, buf + written, err - written);
+				if (w == -1 && errno == EINTR)
+					continue;
+				if (w <= 0)
+				{
+					erase_dcc_info(snum, 0, "%s", convert_output_format("$G %gFTP%n write to local file failed", NULL, NULL));
+					close_socketread(snum);
+					return;
+				}
+				written += w;
+			}
 			n->bytes_read += err;
 			n->packets++;
 			get_time(&n->lasttime);
+		}
 	}
 }
 

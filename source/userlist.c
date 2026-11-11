@@ -914,7 +914,7 @@ int real_check_auto (void *arg, char *sub)
 		if ((chan = lookup_channel(channel, from_server, CHAN_NOUNLINK)))
 			check_auto(channel, find_nicklist_in_channellist(nick, chan, 0), NULL);
 	}
-	this_server = from_server;
+	from_server = this_server;
 	new_free(&p);
 	return 0;
 }

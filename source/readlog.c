@@ -141,18 +141,15 @@ BUILT_IN_COMMAND(readlog)
  */ 
 static	int show_log(Window *window, char *name)
 {
-	Window	*old_window;
 	int	rows = 0;
 	char	line[500];
 
 	if (window)
 	{
-		old_window = current_window;
 		current_window = window;
 	}
 	else
 	{
-		old_window = NULL;
 		window = current_window;
 	}
 	if (get_int_var(HELP_PAGER_VAR))

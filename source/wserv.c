@@ -32,6 +32,7 @@ static int sock;
 static char buffer[256];
 
 static void my_exit(int);
+static int write_all(int, const char *, int);
 static void sigint_handler(int value);
 
 #ifdef CLOAKED
@@ -95,22 +96,47 @@ int main (int argc, char **argv)
 		if (FD_ISSET(0, &reads))
 		{
 			nread = read(0, buffer, sizeof buffer);
-			if (nread > 0)
-				write(sock, buffer, nread);
-			else
+			if (nread <= 0 || write_all(sock, buffer, nread))
 				my_exit(3);
 		}
 		if (FD_ISSET(sock, &reads))
 		{
 			nread = read(sock, buffer, sizeof buffer);
-			if (nread > 0)
-				write(1, buffer, nread);
-			else
+			if (nread <= 0 || write_all(1, buffer, nread))
 				my_exit(4);
 		}
 	}
 
 	my_exit(8);
+}
+
+/*
+ * write_all: relay the whole buffer.  A short or interrupted write must
+ * not drop part of what passes between the window and the client; when
+ * the other side is gone there is nothing left to relay.
+ */
+static int write_all(int fd, const char *buf, int len)
+{
+	int	n;
+
+	while (len > 0)
+	{
+		if ((n = write(fd, buf, len)) < 0)
+		{
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		/* no progress is a failure, not a reason to try forever */
+		if (n == 0)
+		{
+			errno = EIO;
+			return -1;
+		}
+		buf += n;
+		len -= n;
+	}
+	return 0;
 }
 
 static void sigint_handler(int value)

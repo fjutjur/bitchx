@@ -1718,8 +1718,9 @@ extern	Window	*BX_create_additional_screen (void)
 			static char geom[32];
 			int i;
 
-			setgid(getgid());
-			setuid(getuid());
+			/* never go on with privileges that could not be dropped */
+			if (setgid(getgid()) || setuid(getuid()))
+				_exit(127);
 			setsid();
 			close(s);
 

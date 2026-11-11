@@ -2308,8 +2308,6 @@ static	int	ar_send_res_msg(unsigned char *msg, int len, int rcount)
 		return -1;
 
 	rcount = (_res.nscount > rcount) ? rcount : _res.nscount;
-	if (_res.options & RES_PRIMARY)
-		rcount = 1;
 	if (!rcount)
 		rcount = 1;
 	if (ar_vc)

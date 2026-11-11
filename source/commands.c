@@ -1560,7 +1560,7 @@ BUILT_IN_COMMAND(do_scan)
                 "%s %s %d %d %s", update_clock(GET_TIME), chan->channel, 
                 n_inscan, n_total, match_host ? match_host : empty_string));
 
-	clear_sorted_nicklist(&snick);
+    clear_sorted_nicklist(&snick);
 }
 
 BUILT_IN_COMMAND(do_mynames)
