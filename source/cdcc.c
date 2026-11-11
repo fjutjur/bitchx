@@ -1173,7 +1173,8 @@ static int l_load(char *args, char *rest)
 		ptr->num = ++cdcc_numpacks;
 		malloc_strcpy(&ptr->file, buffer);
 
-		fgets(buffer, BIG_BUFFER_SIZE, file);
+		if (!fgets(buffer, BIG_BUFFER_SIZE, file))
+			*buffer = 0;
 		chop(buffer, 1);
 
 		temp = strrchr(buffer, ' ');
@@ -1191,13 +1192,15 @@ static int l_load(char *args, char *rest)
 		}
 		ptr->numfiles = atoi(temp);
 
-		fgets(buffer, BIG_BUFFER_SIZE, file);
+		if (!fgets(buffer, BIG_BUFFER_SIZE, file))
+			*buffer = 0;
 		chop(buffer, 1);
 		if (*buffer)
 			malloc_strcpy(&ptr->notes, buffer);
 	
 
-		fgets(buffer, BIG_BUFFER_SIZE, file);
+		if (!fgets(buffer, BIG_BUFFER_SIZE, file))
+			*buffer = 0;
 		chop(buffer, 1);
 
 		if ((q = next_arg(p, &p)))
