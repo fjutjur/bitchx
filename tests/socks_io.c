@@ -367,6 +367,168 @@ static void run_large_write(void)
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+static int loopback_listener(struct sockaddr_in *addr, int backlog)
+{
+	socklen_t len = sizeof *addr;
+	int listener = socket(AF_INET, SOCK_STREAM, 0);
+	assert(listener >= 0);
+	memset(addr, 0, sizeof *addr);
+	addr->sin_family = AF_INET;
+	addr->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	assert(bind(listener, (struct sockaddr *)addr, sizeof *addr) == 0);
+	assert(getsockname(listener, (struct sockaddr *)addr, &len) == 0);
+	assert(listen(listener, backlog) == 0);
+	return listener;
+}
+
+/* Fill the accept queue of a listener with backlog 1, so that the next
+ * connect to it stays pending: the kernel drops its SYN. */
+static void fill_queue(const struct sockaddr_in *addr, int fillers[8])
+{
+	struct timeval none = {0, 250000};
+	fd_set ready;
+	int i, probe;
+	for (i = 0; i < 7; i++)
+	{
+		fillers[i] = socket(AF_INET, SOCK_STREAM, 0);
+		assert(fillers[i] >= 0);
+		assert(fcntl(fillers[i], F_SETFL, O_NONBLOCK) == 0);
+		assert(connect(fillers[i], (const struct sockaddr *)addr, sizeof *addr) == 0 ||
+		       errno == EINPROGRESS);
+	}
+	probe = fillers[7] = socket(AF_INET, SOCK_STREAM, 0);
+	assert(probe >= 0);
+	assert(fcntl(probe, F_SETFL, O_NONBLOCK) == 0);
+	assert(connect(probe, (const struct sockaddr *)addr, sizeof *addr) < 0 && errno == EINPROGRESS);
+	FD_ZERO(&ready);
+	FD_SET(probe, &ready);
+	assert(select(probe + 1, NULL, &ready, NULL, &none) == 0);
+}
+
+/* A child that outlives a failed check ends by itself. */
+static void child_watchdog(void)
+{
+	signal(SIGALRM, SIG_DFL);
+	alarm(10);
+}
+
+static void ignore_signal(int sig)
+{
+	(void)sig;
+}
+
+/* As in the client: a signal interrupts a blocking call, it is not restarted. */
+static void catch_signal(int sig)
+{
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = ignore_signal;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = 0;
+	assert(sigaction(sig, &sa, NULL) == 0);
+}
+
+/* SOCKS5 is refused with a fraction of a second left, and the connect for
+ * SOCKS4 does not complete: the attempt still ends at the deadline. */
+static void run_retry_deadline(void)
+{
+	int listener, client, accepted, status;
+	struct sockaddr_in addr;
+	struct sockaddr_in target;
+	pid_t child;
+	double started;
+	listener = loopback_listener(&addr, 1);
+	child = fork();
+	assert(child >= 0);
+	if (!child)
+	{
+		unsigned char method[3], refuse[2] = {5, 0xff};
+		int fillers[8];
+		double accepted_at;
+		child_watchdog();
+		accepted = accept(listener, NULL, NULL);
+		assert(accepted >= 0);
+		accepted_at = seconds();
+		exact(accepted, method, sizeof method);
+		fill_queue(&addr, fillers);
+		usleep((useconds_t)((accepted_at + 1.75 - seconds()) * 1e6));
+		pieces(accepted, refuse, sizeof refuse);
+		stall(accepted);
+		sleep(5);
+		_exit(0);
+	}
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	memset(&target, 0, sizeof target);
+	target.sin_family = AF_INET;
+	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sin_port = htons(6667);
+	said[0] = 0;
+	started = seconds();
+	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
+	assert(seconds() - started > 1.8 && seconds() - started < 2.5);
+	assert(strstr(said, "server wants type ff"));
+	assert(strstr(said, "Unable to connect to SOCKS4 proxy"));
+	close(listener);
+	kill(child, SIGTERM);
+	assert(waitpid(child, &status, 0) == child);
+}
+
+/* Signals arrive all the time while the proxy does not take the connection:
+ * each one is waited out against the same deadline. */
+static void run_interrupted_connect(void)
+{
+	int listener, client, fillers[8], i, status;
+	struct sockaddr_in addr;
+	struct sockaddr_in target;
+	pid_t parent = getpid(), child;
+	double started;
+	listener = loopback_listener(&addr, 1);
+	fill_queue(&addr, fillers);
+	catch_signal(SIGUSR1);
+	child = fork();
+	assert(child >= 0);
+	if (!child)
+	{
+		for (;;)
+		{
+			usleep(50000);
+			if (kill(parent, SIGUSR1) < 0)
+				_exit(0);
+		}
+	}
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	memset(&target, 0, sizeof target);
+	target.sin_family = AF_INET;
+	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sin_port = htons(6667);
+	started = seconds();
+	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
+	assert(seconds() - started > 1.8 && seconds() - started < 2.5);
+	kill(child, SIGTERM);
+	assert(waitpid(child, &status, 0) == child);
+	for (i = 0; i < 8; i++)
+		close(fillers[i]);
+	close(listener);
+}
+
+/* A proxy that refuses the connection is a failure, reported as such. */
+static void run_refused_connect(void)
+{
+	struct sockaddr_in addr;
+	struct timespec end;
+	int listener = loopback_listener(&addr, 1), client;
+	close(listener);
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	assert(socks_deadline(&end) == 0);
+	errno = 0;
+	assert(socks_connect_proxy(client, &addr, &end) == 0);
+	assert(errno == ECONNREFUSED);
+	close(client);
+}
+
 /* CONNECT_TIMEOUT at its largest still gives a deadline the clock holds. */
 static void run_long_timeout(void)
 {
@@ -392,6 +554,10 @@ int main(void)
 	run_deadline();
 	run_unresolved();
 	run_large_write();
+	catch_signal(SIGALRM);
+	run_retry_deadline();
+	run_interrupted_connect();
+	run_refused_connect();
 	run_long_timeout();
 	puts("SOCKS4/5 exact frames, short writes, timeout, fallback and malformed replies: PASS");
 	return 0;

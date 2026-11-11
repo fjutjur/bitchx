@@ -173,17 +173,20 @@ static int socks_deadline(struct timespec *end)
 	return 0;
 }
 
-/* Whole seconds left before the deadline, rounded up; 0 once it has passed. */
-static int socks_seconds_left(const struct timespec *end)
+/* The time left before the deadline in *wait; 0 once it has passed. */
+static int socks_time_left(const struct timespec *end, struct timeval *wait)
 {
 	struct timespec now;
-	long left;
 	if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
 		return 0;
-	left = end->tv_sec - now.tv_sec;
-	if (end->tv_nsec > now.tv_nsec)
-		left++;
-	return left > 0 ? left : 0;
+	wait->tv_sec = end->tv_sec - now.tv_sec;
+	wait->tv_usec = (end->tv_nsec - now.tv_nsec) / 1000;
+	if (wait->tv_usec < 0)
+	{
+		wait->tv_usec += 1000000;
+		wait->tv_sec--;
+	}
+	return wait->tv_sec > 0 || (!wait->tv_sec && wait->tv_usec > 0);
 }
 
 static int socks_begin(SocksIO *sx, int fd, const struct timespec *end)
@@ -228,40 +231,38 @@ static int socks_end(SocksIO *sx, int ok)
 	return ok;
 }
 
+/* Wait until the socket is ready, or the deadline passes.  The time left
+ * is taken again after every interruption. */
+static int socks_wait(SocksIO *sx, int writing)
+{
+	for (;;)
+	{
+		struct timeval wait;
+		fd_set ready;
+		int n;
+		if (!socks_time_left(&sx->end, &wait))
+			return errno = ETIMEDOUT, -1;
+		FD_ZERO(&ready);
+		FD_SET(sx->fd, &ready);
+		n = select(sx->fd + 1, writing ? NULL : &ready,
+			writing ? &ready : NULL, NULL, &wait);
+		if (n > 0)
+			return 0;
+		if (!n)
+			return errno = ETIMEDOUT, -1;
+		if (errno != EINTR)
+			return -1;
+	}
+}
+
 static int socks_transfer(SocksIO *sx, void *data, size_t len, int writing)
 {
 	size_t used = 0;
 	while (used < len)
 	{
-		struct timespec now;
-		struct timeval wait;
-		fd_set ready;
 		ssize_t n;
-		if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
+		if (socks_wait(sx, writing) < 0)
 			return -1;
-		wait.tv_sec = sx->end.tv_sec - now.tv_sec;
-		wait.tv_usec = (sx->end.tv_nsec - now.tv_nsec) / 1000;
-		if (wait.tv_usec < 0)
-		{
-			wait.tv_usec += 1000000;
-			wait.tv_sec--;
-		}
-		if (wait.tv_sec < 0 || (!wait.tv_sec && !wait.tv_usec))
-		{
-			errno = ETIMEDOUT;
-			return -1;
-		}
-		FD_ZERO(&ready);
-		FD_SET(sx->fd, &ready);
-		n = select(sx->fd + 1, writing ? NULL : &ready,
-			writing ? &ready : NULL, NULL, &wait);
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0)
-		{
-			if (!n) errno = ETIMEDOUT;
-			return -1;
-		}
 		if (writing)
 			n = send(sx->fd, (char *)data + used, len - used,
 #ifdef MSG_NOSIGNAL
@@ -421,12 +422,41 @@ int socks5_connect(int s, int portnum, struct sockaddr_in *server)
 	return socks5_exchange(s, server, &end);
 }
 
+/*
+ * Connect to the proxy without blocking.  An alarm cannot bound a blocking
+ * connect to a deadline: it has whole seconds only, alarm(0) cancels it,
+ * and a signal that arrives before connect() leaves it unbounded.
+ */
+static int socks_connect_proxy(int fd, struct sockaddr_in *proxy, const struct timespec *end)
+{
+	SocksIO sx;
+	struct timeval left;
+	int ok = 0, error = 0;
+	socklen_t len = sizeof error;
+	if (!socks_time_left(end, &left))
+		return errno = ETIMEDOUT, 0;
+	if (socks_begin(&sx, fd, end) < 0)
+		return 0;
+	if (!connect(fd, (struct sockaddr *)proxy, sizeof *proxy))
+		ok = 1;
+	else if ((errno == EINPROGRESS || errno == EINTR) && !socks_wait(&sx, 1))
+	{
+		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0)
+			;
+		else if (error)
+			errno = error;
+		else
+			ok = 1;
+	}
+	return socks_end(&sx, ok);
+}
+
 int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 {
 	struct sockaddr_in proxy;
 	struct hostent *hp;
 	struct timespec end;
-	int left;
+	struct timeval left;
                 
 	memset(&proxy, 0, sizeof(proxy));
 	if (!(hp = gethostbyname(host)))
@@ -445,21 +475,18 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 		close(fd);
 		return -1;
 	}
-	alarm(socks_seconds_left(&end));
-	if (connect(fd, (struct sockaddr *)&proxy, sizeof(proxy)) < 0)
+	if (!socks_connect_proxy(fd, &proxy, &end))
 	{
-		alarm(0);
 		bitchsay("Unable to connect to SOCKS5 proxy: %s", strerror(errno));
 		close(fd);
 		return -1;
 	}
-	alarm(0);
 	if (!socks5_exchange(fd, &addr, &end))
 	{
 		close(fd);
 		/* The SOCKS4 attempt gets what is left of the same deadline, not
 		 * a new one: a proxy that stalls must not hold the client twice. */
-		if (!(left = socks_seconds_left(&end)))
+		if (!socks_time_left(&end, &left))
 		{
 			bitchsay("SOCKS proxy did not answer in time");
 			return -1;
@@ -469,15 +496,12 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 			bitchsay("Unable to get socket: %s", strerror(errno));
 			return -1;
 		}
-		alarm(left);
-		if (connect(fd, (struct sockaddr *)&proxy, sizeof(proxy)) < 0)
+		if (!socks_connect_proxy(fd, &proxy, &end))
 		{
-			alarm(0);
 			bitchsay("Unable to connect to SOCKS4 proxy: %s", strerror(errno));
 			close(fd);
 			return -1;
 		}
-		alarm(0);
 		if (!socks4_exchange(fd, &addr, &end))
 		{
 			close(fd);
