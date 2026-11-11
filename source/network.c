@@ -397,7 +397,7 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 	int is_unix = (hostn && *hostn == '/');
 	int sock_type, proto_type;
 
-#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+#if !defined(HAVE_SYS_UN_H)
 	if (is_unix)
 		return -7;
 #endif

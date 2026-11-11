@@ -1589,11 +1589,11 @@ Screen	* BX_create_new_screen(void)
 	return new;
 }
 
-#if defined(WINDOW_CREATE) && !defined(WINNT)
+#if defined(WINDOW_CREATE)
 
 extern	Window	*BX_create_additional_screen (void)
 {
-#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+#if !defined(HAVE_SYS_UN_H)
 	say("WINDOW CREATE requires Unix domain sockets");
 	return NULL;
 #else

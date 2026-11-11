@@ -27,7 +27,7 @@ CVS_REVISION(newio_c)
 #define MAIN_SOURCE
 #include "modval.h"
 
-#if defined(HAVE_SYSCONF) && defined(_SC_OPEN_MAX) && !defined(__EMX__)
+#if defined(HAVE_SYSCONF) && defined(_SC_OPEN_MAX)
 # define IO_ARRAYLEN sysconf(_SC_OPEN_MAX)
 #else
 # ifdef FD_SETSIZE

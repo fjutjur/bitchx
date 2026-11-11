@@ -27,7 +27,7 @@ CVS_REVISION(dcc_c)
 #include <sys/filio.h>
 #endif
 
-#if defined(HAVE_SYSCONF) && defined(_SC_OPEN_MAX) && !defined(__EMX__)
+#if defined(HAVE_SYSCONF) && defined(_SC_OPEN_MAX)
 # define IO_ARRAYLEN sysconf(_SC_OPEN_MAX)
 #else
 # ifdef FD_SETSIZE
@@ -2711,7 +2711,7 @@ void dcc_glist(char *command, char *args)
 	DCC_List *c;
 	
 	reset_display_target();
-#if !defined(WINNT) && !defined(__EMX__) && (defined(LATIN1) || defined(CHARSET_CUSTOM))
+#if defined(LATIN1) || defined(CHARSET_CUSTOM)
 	charset_ibmpc();
 #endif
 	if (do_hook(DCC_HEADER_LIST, "%s %s %s %s %s %s %s", "Dnum","Type","Nick", "Status", "K/s", "File","Encrypt"))

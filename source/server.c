@@ -114,7 +114,7 @@ unsigned long next_server_slot_stamp(void)
 		dgets_errno;
 	int	identd = -1;
 
-#if defined(WINNT) || defined(__EMX__) || defined(__CYGWIN__) || defined(WANT_IDENTD)
+#if defined(__CYGWIN__) || defined(WANT_IDENTD)
 	int	already_identd = 0;
 #endif
 
@@ -247,7 +247,7 @@ void	BX_close_server (int cs_index, char *message)
 	server_list[cs_index].write = server_list[cs_index].read = -1;
 	if (identd != -1)
 		set_socketflags(identd, 0);
-#if defined(WINNT) || defined(__EMX__) || defined(CYGWIN) || defined(WANT_IDENTD)
+#if defined(WANT_IDENTD)
 	already_identd = 0;
 #endif
 }
@@ -3537,7 +3537,7 @@ BUILT_IN_COMMAND(evalserver)
 	}
 }
 
-#if defined(WINNT) || defined(__EMX__) || defined(__CYGWIN__) || defined(WANT_IDENTD)
+#if defined(__CYGWIN__) || defined(WANT_IDENTD)
 
 /* RFC 1413 request: two decimal port numbers separated by a comma. */
 static int identd_ports(const char *input, unsigned int *local, unsigned int *remote)
@@ -3616,7 +3616,7 @@ int sock = -1;
 
 void start_identd(void)
 {
-#if defined(WINNT) || defined(__EMX__) || defined(__CYGWIN__) || defined(WANT_IDENTD)
+#if defined(__CYGWIN__) || defined(WANT_IDENTD)
 int sock = -1;
 unsigned short port = 113;
 	if ((sock = connect_by_number(NULL, &port, SERVICE_SERVER, PROTOCOL_TCP, 1)) > -1)

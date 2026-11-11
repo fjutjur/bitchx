@@ -5521,7 +5521,7 @@ BUILT_IN_FUNCTION(function_cexist, input)
 	RETURN_INT(command_exist(fname));
 }
 
-#if defined(HAVE_REGEX_H) && !defined(__EMX__) && !defined(WINNT)
+#if defined(HAVE_REGEX_H)
 /*
  * These are used as an interface to regex support.  Here's the plan:
  *

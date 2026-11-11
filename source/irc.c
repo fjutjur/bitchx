@@ -1458,7 +1458,7 @@ void check_pid(void)
 
 static void remove_pid(void)
 {
-#if !defined(WINNT) && !defined(__EMX__) && !defined(GUI) && !defined(BITCHX_LITE)
+#if !defined(BITCHX_LITE)
 	if (do_check_pid && set_pidfile() == 0)
 		unlink(pidfile);
 #endif
@@ -1466,7 +1466,7 @@ static void remove_pid(void)
 
 void setup_pid(void)
 {
-#if !defined(WINNT) && !defined(__EMX__) && !defined(GUI) && !defined(BITCHX_LITE)
+#if !defined(BITCHX_LITE)
 	int fd;
 	FILE *t;
 	if (!do_check_pid || set_pidfile() < 0)
