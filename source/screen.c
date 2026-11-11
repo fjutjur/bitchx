@@ -2062,8 +2062,8 @@ void do_screens (fd_set *rd)
  * BEL that ends the sequence for the rest of that character.  In other
  * locales bytes from 0xa0 up are ordinary characters and are kept.
  *
- * The TRANSLATION table is applied here, before anything is removed: it
- * can turn a printable byte into a control byte (CP437 maps 0xa2 to 0x9b).
+ * The TRANSLATION table is applied here, before any control byte is
+ * removed: it can make one of a printable byte (CP437 maps 0xa2 to 0x9b).
  * The caller must then write the result without translating it again.
  */
 static void clean_xterm_title(char *str)
@@ -2071,13 +2071,7 @@ static void clean_xterm_title(char *str)
 	unsigned char *in = (unsigned char *)str, *out = (unsigned char *)str;
 	int len, width, utf8;
 
-#ifdef TRANSLATE
-	if (translation)
-		for (; *in; in++)
-			*in = transToClient[*in];
-	in = (unsigned char *)str;
-#endif
-	utf8 = utf8_char("\303\251", &width);
+	/* Colour sequences first: the table below may rewrite their "[" */
 	while (*in)
 	{
 		if (in[0] == 0x1b && in[1] == '[')
@@ -2087,7 +2081,21 @@ static void clean_xterm_title(char *str)
 			if (*in >= 0x40 && *in <= 0x7e)
 				in++;
 		}
-		else if ((len = utf8_char((char *)in, &width)))
+		else
+			*out++ = *in++;
+	}
+	*out = 0;
+	in = out = (unsigned char *)str;
+#ifdef TRANSLATE
+	if (translation)
+		for (; *in; in++)
+			*in = transToClient[*in];
+	in = (unsigned char *)str;
+#endif
+	utf8 = utf8_char("\303\251", &width);
+	while (*in)
+	{
+		if ((len = utf8_char((char *)in, &width)))
 		{
 			if (len > 2 || in[0] > 0xc2 || in[1] >= 0xa0)
 				while (len--)

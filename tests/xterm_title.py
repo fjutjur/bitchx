@@ -234,11 +234,17 @@ for locale in ('C.UTF-8', 'C'):
     # turns "]" into ")", which must not happen to the sequence itself.
     # 0xfa and 0xf3 become 0xa3 and 0xa2: applying the table a second time
     # after the text is cleaned would make controls of those as well.
-    for table, channel, ending in (
-            ('CP437', b'#tr\xa3\xa26n\xfa\xf3', b':#tr6n' + (b'' if utf8 else b'\xa3\xa2')),
-            ('SWEDISH', b'#tr[x]', b':#tr(x)')):
+    # The last case has a title format with colours: their "[" must not
+    # be rewritten before the sequences are recognised and removed.
+    for table, colours, channel, ending in (
+            ('CP437', False, b'#tr\xa3\xa26n\xfa\xf3',
+             b':#tr6n' + (b'' if utf8 else b'\xa3\xa2')),
+            ('SWEDISH', False, b'#tr[x]', b':#tr(x)'),
+            ('SWEDISH', True, b'#tr[x]', b' (bxreview) #tr(x)')):
         session = Session(locale, b'test.local')
         try:
+            if colours:
+                session.type('/fset XTERM_TITLE %R$0%n [$1] %B$2%n')
             session.type('/set TRANSLATION ' + table)
             session.sync('table')
             if b'character table' in session.output:
