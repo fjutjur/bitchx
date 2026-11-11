@@ -59,6 +59,7 @@ CVS_REVISION(dcc_c)
 #include "tcl_bx.h"
 #include "userlist.h"
 #include "hash2.h"
+#include "timer.h"
 #define MAIN_SOURCE
 #include "modval.h"
 
@@ -534,19 +535,134 @@ struct stat buf;
 } 
 
 #ifdef HAVE_LIBSSL
-int SSL_dcc_create(SocketList *s, int sock, int doconnect)
+/*
+ * DCC over TLS.  The handshake runs from the main loop on a non-blocking
+ * socket, never in a blocking SSL_connect() or SSL_accept(): a peer that
+ * completes the TCP connection and then sends nothing, or drips bytes,
+ * must not freeze the client.  It has CONNECT_TIMEOUT seconds (30 if
+ * unset) to finish.  Until then the DCC is not active, so nothing is
+ * written to it, and DCC_CONNECT runs only once the handshake is done.
+ * The socket stays non-blocking, so that a partial TLS record cannot
+ * block SSL_read() later either.
+ */
+
+/* Close the DCC first, then say why: a hook may run while we print. */
+static void dcc_tls_fail(int s, const char *why)
 {
-	set_blocking(sock);
+	SocketList *sl = get_socket(s);
+	const char *type = dcc_types[sl->flags & DCC_TYPES]->name;
+	char *nick = sl->server ? LOCAL_COPY(sl->server) : "?";
+
+	erase_dcc_info(s, 0, NULL);
+	close_socketread(s);
+	set_display_target(NULL, LOG_DCC);
+	put_it("%s", convert_output_format("$G %RDCC%n $0 with $1: $2-", "%s %s %s", type, nick, why));
+	SSL_show_errors();
+	reset_display_target();
+}
+
+static void dcc_tls_expire(int s)
+{
+	dcc_tls_fail(s, "TLS handshake timed out");
+}
+
+/* While this is the socket's timeout handler, its handshake is running. */
+static int dcc_tls_pending(SocketList *sl)
+{
+	return sl->ssl_fd && sl->cleanup == dcc_tls_expire;
+}
+
+/*
+ * Socket timeouts are checked only when some descriptor is ready.  This
+ * timer keeps the deadline on an idle client.  It names the descriptor
+ * only: whatever handshake is running there by then has passed its own
+ * deadline if the socket's time has passed.
+ */
+static int dcc_tls_timer(void *arg, char *unused)
+{
+	int s = my_atol((char *)arg);
+
+	new_free(&arg);
+	if (check_dcc_socket(s) && dcc_tls_pending(get_socket(s)) &&
+	    time(NULL) >= get_socket(s)->time)
+		dcc_tls_expire(s);
+	return 0;
+}
+
+/* Returns NULL, or why the DCC must be closed. */
+static const char *dcc_tls_start(int s, int doconnect)
+{
+	SocketList *sl = get_socket(s);
+	int secs = get_int_var(CONNECT_TIMEOUT_VAR), fl, r;
+
+	if ((fl = fcntl(s, F_GETFL)) < 0 || fcntl(s, F_SETFL, fl | O_NONBLOCK) < 0)
+		return "could not start TLS";
 	if(doconnect)
-		s->ctx = SSL_CTX_new (SSLv23_client_method());
+		sl->ctx = SSL_CTX_new (SSLv23_client_method());
 	else
-		s->ctx = SSL_CTX_new (SSLv23_server_method());
-	SSL_CTX_set_cipher_list(s->ctx, "ADH:@STRENGTH");
-	s->ssl_fd = SSL_new (s->ctx);
-	SSL_set_fd (s->ssl_fd, sock);
-	if(doconnect)
-		return SSL_connect (s->ssl_fd);
-	return SSL_accept(s->ssl_fd);
+		sl->ctx = SSL_CTX_new (SSLv23_server_method());
+	SSL_CTX_set_cipher_list(sl->ctx, "ADH:@STRENGTH");
+	sl->ssl_fd = SSL_new (sl->ctx);
+	SSL_set_fd (sl->ssl_fd, s);
+	if (doconnect)
+		SSL_set_connect_state(sl->ssl_fd);
+	else
+		SSL_set_accept_state(sl->ssl_fd);
+
+	if (secs <= 0)
+		secs = 30;
+	sl->flags &= ~DCC_ACTIVE;
+	add_sockettimeout(s, secs, dcc_tls_expire);
+	add_timer(0, empty_string, secs * 1000.0, 1, dcc_tls_timer, m_strdup(ltoa(s)), NULL, -1, "dcc-tls");
+
+	/* The client speaks first; the rest happens as the peer answers. */
+	if (doconnect)
+	{
+		ERR_clear_error();
+		if ((r = SSL_do_handshake(sl->ssl_fd)) != 1 &&
+		    SSL_get_error(sl->ssl_fd, r) != SSL_ERROR_WANT_READ)
+			return "TLS handshake failed";
+	}
+	return NULL;
+}
+
+/* The socket is readable while its handshake is running. */
+static void dcc_tls_handshake(int s)
+{
+	SocketList *sl = get_socket(s);
+	DCC_int *n = get_socketinfo(s);
+	struct sockaddr_in remaddr;
+	socklen_t rl = sizeof(remaddr);
+	char *nick = sl->server ? LOCAL_COPY(sl->server) : "?";
+	int type = sl->flags & DCC_TYPES, r;
+
+	ERR_clear_error();
+	if ((r = SSL_do_handshake(sl->ssl_fd)) != 1)
+	{
+		/*
+		 * Wait for more input.  Anything else ends it, a wish to write
+		 * as well: handshake messages are far smaller than a socket's
+		 * send buffer, and waiting for that here would spin.
+		 */
+		if (SSL_get_error(sl->ssl_fd, r) != SSL_ERROR_WANT_READ)
+			dcc_tls_fail(s, "TLS handshake failed");
+		return;
+	}
+	add_sockettimeout(s, 0, NULL);
+	sl->flags |= DCC_ACTIVE;
+
+	memset(&remaddr, 0, sizeof(remaddr));
+	getpeername(s, (struct sockaddr *) &remaddr, &rl);
+	set_display_target(NULL, LOG_DCC);
+	if (do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
+			inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port))
+	    && get_socketinfo(s) == n)	/* the hook can close this DCC */
+		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET),
+			"%s %s %s %s %s %d", update_clock(GET_TIME),
+			dcc_types[type]->name,
+			nick, n->userhost?n->userhost:"u@h",
+			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port)));
+	reset_display_target();
 }
 #endif
 
@@ -583,6 +699,9 @@ DCC_List		*new_i;
 		int			new_s;
 		struct	sockaddr_in	remaddr;
 		socklen_t		rl = sizeof(remaddr);
+#ifdef HAVE_LIBSSL
+		const char		*why;
+#endif
 
 
 		if (!new_i && !(new_i = find_dcc_pending(nick, filename, NULL, type, 1, -1)))
@@ -591,14 +710,8 @@ DCC_List		*new_i;
 		new = (DCC_int *)s->info;
 
 		if ((new_s = connect_by_number(inet_ntoa(new->remote), &new->remport, SERVICE_CLIENT, PROTOCOL_TCP, 0)) < 0
-#ifdef HAVE_LIBSSL
-			||  (flags & DCC_SSL ? SSL_dcc_create(s, new_s, 1) : 0) < 0
-#endif
 		   )
 		{
-#ifdef HAVE_LIBSSL
-			SSL_show_errors();
-#endif
 			erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to create connection: $0-", "%s", errno ? strerror(errno) : "Unknown Host"));
 			close_socketread(s->is_read);
 			from_server = ofs;
@@ -613,7 +726,8 @@ DCC_List		*new_i;
 		{
 
 			flags &= ~DCC_OFFER;
-			if (type != DCC_RAW)
+			/* Over TLS, DCC_CONNECT runs when the handshake is done */
+			if (type != DCC_RAW && !(flags & DCC_SSL))
 			{
 				int blah;
 				
@@ -669,6 +783,16 @@ DCC_List		*new_i;
 		set_socketflags(new_s, flags|type);
 		get_time(&new->starttime);
 		get_time(&new->lasttime);
+#ifdef HAVE_LIBSSL
+		if ((flags & DCC_SSL) && (why = dcc_tls_start(new_s, 1)))
+		{
+			dcc_tls_fail(new_s, why);
+			dcc_park(NULL, new_i);	/* a hook's caller may hold it (dcc_glist) */
+			reset_display_target();
+			from_server = ofs;
+			return NULL;
+		}
+#endif
 		dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 	}
 	else
@@ -780,9 +904,12 @@ int	new_s = -1;
 char	*nick = NULL;	
 unsigned long flags;
 DCC_int *n = NULL;
-SocketList *sa, *new_sa;
+SocketList *sa;
 void	(*func)(int) = dcc_chat_socketread;
 int	show;
+#ifdef HAVE_LIBSSL
+const char *why;
+#endif
 
 	sa = get_socket(s);
 	flags = sa->flags;
@@ -814,18 +941,18 @@ int	show;
 	 */
 	set_socketinfo(s, NULL);
 
-	new_sa = get_socket(new_s);
 #ifdef HAVE_LIBSSL
-	if((flags & DCC_SSL) && SSL_dcc_create(new_sa, new_s, 0) < 0)
+	if ((flags & DCC_SSL) && (why = dcc_tls_start(new_s, 0)))
 	{
-		say("SSL_accept failed.");
-		SSL_show_errors();
 		close_socketread(s);	/* fjutjur (FJU-57): it no longer holds n */
+		dcc_tls_fail(new_s, why);
+		reset_display_target();
 		return;
 	}
 #endif
 
-	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
+	/* Over TLS, DCC_CONNECT runs when the handshake is done */
+	show = (flags & DCC_SSL) ? 0 : do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
 		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port));
 	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
 	if (get_socketinfo(new_s) != n)
@@ -871,6 +998,13 @@ void BX_dcc_chat_socketread(int s)
 		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);	
+#ifdef HAVE_LIBSSL
+	if (dcc_tls_pending(sl))
+	{
+		dcc_tls_handshake(s);
+		return;
+	}
+#endif
 	bufptr = tmp;
 	if (dcc_types[type]->dcc_ops->input)
 		bytesread = (*dcc_types[type]->dcc_ops->input)(s, type, bufptr, 1, BIG_BUFFER_SIZE);
@@ -1001,6 +1135,13 @@ SocketList *sl;
 		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);
+#ifdef HAVE_LIBSSL
+	if (dcc_tls_pending(sl))
+	{
+		dcc_tls_handshake(s);
+		return;
+	}
+#endif
 
 	bufptr = tmp;
 	if (dcc_types[type]->dcc_ops->input)

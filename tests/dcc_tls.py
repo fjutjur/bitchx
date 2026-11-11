@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""DCC CHAT over TLS (/dcc chat -ssl) against loopback peers.
+
+Usage: python3 tests/dcc_tls.py /absolute/path/to/BitchX [case ...]
+For --with-ssl builds.  Imports Client from network_regression.  The peers
+are this script: they stall, send garbage, or speak TLS with anonymous
+Diffie-Hellman.  OpenSSL refuses anonymous ciphers above security level 0,
+so the cases that need a handshake to succeed give the client an OpenSSL
+configuration of their own that lowers it; the others use the system's.
+"""
+import os
+from pathlib import Path
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+
+from compat import cpu_seconds
+from network_regression import Client  # consumes binary path from argv
+
+DEADLINE = 3        # CONNECT_TIMEOUT for the handshake, in seconds
+RESPONSIVE = 2.0    # the client must answer a PING and input within this
+WORK = tempfile.TemporaryDirectory(prefix="bitchx-dcc-tls-")
+WORKDIR = Path(WORK.name)
+
+
+def openssl_conf():
+    """An OpenSSL configuration at security level 0, nothing else changed."""
+    conf = WORKDIR / "seclevel0.cnf"
+    if not conf.exists():
+        conf.write_text("openssl_conf = default_conf\n"
+                        "[default_conf]\nssl_conf = ssl_sect\n"
+                        "[ssl_sect]\nsystem_default = system_default_sect\n"
+                        "[system_default_sect]\nCipherString = DEFAULT:@SECLEVEL=0\n")
+    return conf
+
+
+def adh_context(maximum=None):
+    """A TLS server context for anonymous DH, as /dcc chat -ssl uses."""
+    params = WORKDIR / "dh.pem"
+    if not params.exists():
+        subprocess.run(["openssl", "genpkey", "-genparam", "-algorithm", "DH",
+                        "-pkeyopt", "group:ffdhe2048", "-out", str(params)],
+                       check=True, capture_output=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.set_ciphers("ADH:@SECLEVEL=0")
+    context.load_dh_params(str(params))
+    if maximum:
+        context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+        context.maximum_version = maximum
+    return context
+
+
+class TLSPeer:
+    """Memory BIOs let the test hold back part of an encrypted record."""
+    def __init__(self, conn, context):
+        self.conn = conn
+        self.incoming, self.outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+        self.tls = context.wrap_bio(self.incoming, self.outgoing, server_side=True)
+        self.call(self.tls.do_handshake)
+
+    def call(self, operation, *args):
+        while True:
+            try:
+                result = operation(*args)
+                self.flush()
+                return result
+            except ssl.SSLWantReadError:
+                self.flush()
+                data = self.conn.recv(16384)
+                assert data, "client closed during a TLS operation"
+                self.incoming.write(data)
+
+    def flush(self):
+        if self.outgoing.pending:
+            self.conn.sendall(self.outgoing.read())
+
+    def read_until(self, marker):
+        got = b""
+        while marker not in got:
+            got += self.call(self.tls.read, 16384)
+        return got
+
+
+def wait_output(c, needle, timeout=8):
+    end = time.monotonic() + timeout
+    while needle not in c.output:
+        assert c.process.poll() is None, c.output[-2500:]
+        assert time.monotonic() < end, (needle, c.output[-2500:].decode(errors="replace"))
+        time.sleep(0.02)
+
+
+def responsive(c, marker):
+    """A server PING and a typed command are both handled, promptly."""
+    start = time.monotonic()
+    c.barrier(marker)
+    took = time.monotonic() - start
+    assert took < RESPONSIVE, f"client took {took:.1f}s to answer"
+
+
+def closed_by_client(sock, timeout=4):
+    """True if the client closed its end of the connection."""
+    sock.settimeout(timeout)
+    try:
+        while sock.recv(65536):
+            pass
+    except ConnectionResetError:
+        pass
+    except socket.timeout:
+        return False
+    return True
+
+
+def finish(c):
+    c.close()
+    assert c.process.returncode == 0, c.output[-2500:]
+    assert b"ERROR: AddressSanitizer" not in c.output
+    assert b"runtime error:" not in c.output
+
+
+def start_client(env=None):
+    saved = dict(os.environ)
+    os.environ.update(env or {})
+    try:
+        c = Client()
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    c.command(f"/set CONNECT_TIMEOUT {DEADLINE}")
+    c.command("/on ^DCC_CONNECT * {echo $toupper(dcc-connected) $*}")
+    c.barrier("dcc-tls-ready")
+    return c
+
+
+def we_offer(c):
+    """/dcc chat -ssl: the client listens; return a socket connected to it."""
+    c.command("/dcc chat -ssl peer")
+    offer = c.wait_wire(lambda l: b"DCC CHAT " in l)
+    port = int(offer.rstrip(b"\x01").split()[-1])
+    return socket.create_connection(("127.0.0.1", port), timeout=5)
+
+
+def we_accept(c):
+    """A chat offer from the peer, taken with /dcc chat -ssl: the client
+    connects; return the peer's end."""
+    listener = socket.socket()
+    try:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+        c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC CHAT chat 2130706433 {port}\x01\r\n".encode())
+        c.barrier("offer-seen")
+        c.command("/dcc chat -ssl peer")
+        conn, _ = listener.accept()
+        return conn
+    finally:
+        listener.close()
+
+
+def no_active_chat(c, marker):
+    start = len(c.output)
+    c.command("/msg =peer must-not-be-sent")
+    c.barrier(marker)
+    after = bytes(c.output[start:])
+    assert b"No DCC CHAT connection open to peer" in after or b"No active" in after, after
+
+
+def stall(direction):
+    """A peer that completes TCP and then sends nothing."""
+    c = start_client()
+    peer = None
+    try:
+        began = time.monotonic()
+        peer = we_offer(c) if direction == "offer" else we_accept(c)
+        if direction == "accept":
+            # The client hello is sent at once.
+            peer.settimeout(5)
+            assert peer.recv(5)[:1] == b"\x16", "no TLS handshake record"
+        cpu = cpu_seconds(c.process.pid)
+        responsive(c, f"stalled-{direction}")
+        wait_output(c, b"TLS handshake timed out", DEADLINE + 3)
+        took = time.monotonic() - began
+        assert DEADLINE - 1 <= took <= DEADLINE + 3, f"dropped after {took:.1f}s"
+        assert cpu_seconds(c.process.pid) - cpu < 1.0, "client was busy while waiting"
+        assert closed_by_client(peer), "socket left open after the deadline"
+        assert b"DCC-CONNECTED" not in c.output
+        no_active_chat(c, f"stall-{direction}-gone")
+        print(f"PASS stalled TLS peer ({direction}): client responsive, DCC dropped after {took:.1f}s",
+              flush=True)
+    finally:
+        if peer:
+            peer.close()
+        finish(c)
+
+
+def garbage(direction):
+    """A peer that sends something that is not a TLS handshake."""
+    c = start_client()
+    peer = None
+    try:
+        peer = we_offer(c) if direction == "offer" else we_accept(c)
+        peer.sendall(b"NOTICE peer :this is not TLS\r\n" * 4)
+        wait_output(c, b"TLS handshake failed", 5)
+        responsive(c, f"garbage-{direction}")
+        assert closed_by_client(peer), "socket left open after a failed handshake"
+        assert b"DCC-CONNECTED" not in c.output
+        no_active_chat(c, f"garbage-{direction}-gone")
+        print(f"PASS non-TLS peer ({direction}): DCC closed", flush=True)
+    finally:
+        if peer:
+            peer.close()
+        finish(c)
+
+
+def round_trip():
+    """A chat in both directions over TLS, and a record that arrives in pieces."""
+    c = start_client({"OPENSSL_CONF": str(openssl_conf())})
+    conn = None
+    try:
+        conn = we_accept(c)
+        conn.settimeout(5)
+        peer = TLSPeer(conn, adh_context())
+        assert peer.tls.version() == "TLSv1.2", peer.tls.version()
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        peer.call(peer.tls.write, b"hello-from-peer\n")
+        wait_output(c, b"hello-from-peer")
+        c.command("/msg =peer hello-to-peer")
+        assert b"hello-to-peer\n" in peer.read_until(b"\n")
+        # With one byte of a record in hand, SSL_read must yield to input.
+        peer.tls.write(b"piecewise-line\n")
+        record = peer.outgoing.read()
+        conn.sendall(record[:1])
+        time.sleep(0.2)
+        responsive(c, "partial-record")
+        conn.sendall(record[1:])
+        wait_output(c, b"piecewise-line")
+        print(f"PASS DCC CHAT round trip over {peer.tls.version()} {peer.tls.cipher()[0]}",
+              flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
+CASES = {
+    "stall-offer": lambda: stall("offer"),
+    "stall-accept": lambda: stall("accept"),
+    "garbage-offer": lambda: garbage("offer"),
+    "garbage-accept": lambda: garbage("accept"),
+    "round-trip": round_trip,
+}
+
+try:
+    for name in sys.argv[1:] or CASES:
+        CASES[name]()
+finally:
+    WORK.cleanup()
