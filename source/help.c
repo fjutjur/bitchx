@@ -88,6 +88,7 @@ static	int	show_help (Window *window, char *name)
 {
 	Window	*old_target_window = target_window;
 	int	rows = 0;
+	size_t	len;
 	char	line[256];
 
 	target_window = window ? window : current_window;
@@ -111,8 +112,10 @@ static	int	show_help (Window *window, char *name)
 			return 0;
 		}
 
-		if (*(line + strlen(line) - 1) == '\n')
-			*(line + strlen(line) - 1) = (char) 0;
+		/* a line that starts with a NUL has no last character */
+		len = strlen(line);
+		if (len > 0 && line[len - 1] == '\n')
+			line[len - 1] = (char) 0;
 			
 		/*
 		 * This is for compatibility with ircII-4.4
