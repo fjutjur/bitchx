@@ -3229,7 +3229,8 @@ static	int		random_fd = -1;
 		}
 	}
 
-	read(random_fd, (void *)&value, sizeof(value));
+	if (read(random_fd, (void *)&value, sizeof(value)) != sizeof(value))
+		return randm(0);	/* Fall back to randm */
 	return value;
 }
 
