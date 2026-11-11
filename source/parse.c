@@ -448,16 +448,13 @@ static	void p_wallops(char *from, char **ArgList)
 	{
 		/* The old server check, don't use the whois stuff for servers */
 		int	level;
-		char	*high;
 		switch (check_ignore(from, FromUserHost, NULL, IGNORE_WALLOPS, NULL))
 		{
 		case (IGNORED):
 			return;
 		case (HIGHLIGHTED):
-			high = highlight_char;
 			break;
 		default:
-			high = empty_string;
 			break;
 		}
 		set_display_target(from, LOG_WALLOP);
@@ -487,7 +484,6 @@ static void p_privmsg(char *from, char **Args)
 	long ignore_type;
 	char *ptr;
 	char *to;
-	char *high;
 	ChannelList *channel = NULL;
 	NickList *tmpnick = NULL;
 	char	ctcp_text[BIG_BUFFER_SIZE + 1];
@@ -563,13 +559,10 @@ static void p_privmsg(char *from, char **Args)
 		doing_privmsg = 0;
 		return;
 	case HIGHLIGHTED:
-		high = highlight_char;
 		break;
 	case CHANNEL_GREP:
-		high = highlight_char;
 		break;
 	default:
-		high = empty_string;
 		break;
 	}
 
@@ -1226,7 +1219,6 @@ got_request:
 
 static	void p_invite(char *from, char **ArgList)
 {
-	char	*high;
 
 	
 	switch (check_ignore(from, FromUserHost, ArgList[1] ? ArgList[1] : NULL, IGNORE_INVITES, NULL))
@@ -1237,10 +1229,8 @@ static	void p_invite(char *from, char **ArgList)
 					from, get_server_nickname(from_server));
 			return;
 		case HIGHLIGHTED:
-			high = highlight_char;
 			break;
 		default:
-			high = empty_string;
 			break;
 	}
 	if (ArgList[0] && ArgList[1])
