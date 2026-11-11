@@ -3121,22 +3121,17 @@ char *cluster (char *hostname)
 	if (*host && isdigit((unsigned char)*(host + strlen(host) - 1)))
 	{
 		/* Thanks icebreak for this small patch which fixes this function */
-                int i;
                 char *tmp;
-                char count = 0;
 
-                tmp = host;
-                while((tmp - host) < strlen(host))
-                {
-	                if((tmp = strchr(tmp,'.')) == NULL) 
-				break;
-        	        count++;
-                	tmp++;
-                }
-                tmp = host;
-                for (i = 0; i < count; i++)
-                        tmp = strchr(tmp, '.') + 1;
-                *tmp = '\0';
+		/*
+		 * Keep the host up to its last dot.  The dots used to be
+		 * counted in a char: from 128 of them on the count wrapped
+		 * and the mask kept less of the host, or none of it.
+		 */
+		if ((tmp = strrchr(host, '.')) != NULL)
+			tmp[1] = '\0';
+		else
+			*host = '\0';
                 if (strlcat(result, host, sizeof result) >= sizeof result ||
                     strlcat(result, "*", sizeof result) >= sizeof result)
 			cluster_cut = 1;

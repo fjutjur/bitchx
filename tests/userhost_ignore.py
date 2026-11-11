@@ -265,6 +265,31 @@ class IgnoreTests(unittest.TestCase):
         mask = "*!*i@" + fits + "*"
         self.assertEqual(self.ignores(), (1, len(mask), mask))
 
+    def test_numeric_host_with_many_dots(self):
+        # However many dots there are, the mask keeps the host up to the
+        # last one, and a host that long does not fit.  Counted in a char,
+        # 128 to 255 dots kept nothing ("*"), 256 kept nothing and 257 kept
+        # only "192.".
+        refused = 0
+        for dots in (127, 128, 255, 256, 257):
+            host = "192." + "1." * (dots - 1) + "1"
+            self.assertEqual(host.count("."), dots)
+            for command in ("igh", "ig", "ight", "ig +host"):
+                with self.subTest(dots=dots, command=command):
+                    self.reply(command, "i", host)
+                    refused += 1
+                    self.assert_refused(refused)
+        self.assertNotIn(UNUSABLE, self.client.output)
+        # The most dots a mask has room for: 126 of them between two digits.
+        host = "1" + "." * 126 + "1"
+        self.reply("igh", "i", host)
+        mask = "*!*@1" + "." * 126 + "*"
+        self.assertEqual(self.ignores(), (1, len(mask), mask))
+        self.reply("unigh", "i", host)
+        self.assertEqual(self.ignores(), (0, 0, ""))
+        self.reply("igh", "i", "1" + "." * 127 + "1")
+        self.assert_refused(refused + 1)
+
     def test_unig_removes_every_entry_that_matches(self):
         c = self.client
         for mask in ("*!*@*.example.com", "*!alice@*.example.com", "*!*@*.example.org"):
