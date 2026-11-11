@@ -469,7 +469,7 @@ char	*BX_recreate_mode(ChannelList *chan)
 {
 	int	mode_pos = 0,
 		mode;
-	static	char	*s;
+	char	*s;
 	char	buffer[BIG_BUFFER_SIZE + 1];
 
 	chan->i_mode = chan->mode;
