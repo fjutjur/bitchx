@@ -1884,11 +1884,13 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 		from_server = refnum;
 		say("Connecting to port %d of server %s [refnum %d]", sport, sname, refnum);
 		if ((refnum = find_server_slot(stamp)) < 0)
-			return -1;
+			return -2;
 		from_server = refnum;
 		conn = connect_to_server_direct(sname, sport, stamp);
 
-		if (conn || (refnum = find_server_slot(stamp)) < 0)
+		if ((refnum = find_server_slot(stamp)) < 0)
+			return -2;
+		if (conn)
 			return -1;
 		c_server = find_server_slot(c_stamp);
 
@@ -1909,7 +1911,7 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	{
 		say("Connected to port %d of server %s", sport, sname);
 		if ((refnum = find_server_slot(stamp)) < 0)
-			return -1;
+			return -2;
 		from_server = refnum;
 	}
 	reset_display_target();
@@ -2043,7 +2045,8 @@ void	try_connect (int server, int old_server)
 			set_display_target_by_winref(server_list[server].server_change_refnum);
 
 		set_server_old_server(server, old_server);
-		if (connect_to_server_by_refnum(server, old_server))
+		/* -2: a hook removed the entry; the refnum is someone else's now. */
+		if (connect_to_server_by_refnum(server, old_server) == -1)
 			set_server_reconnect(server, 1);
 	}
 	else

@@ -148,7 +148,15 @@ class ServerHookIdentityTests(unittest.TestCase):
         target.bind(("127.0.0.1", 0))
         target.listen(1)
         port = target.getsockname()[1]
+        # The entry after it moves into its slot: nothing may reconnect to it.
+        other = socket.socket()
+        self.addCleanup(other.close)
+        other.bind(("127.0.0.1", 0))
+        other.listen(1)
         c.command(f"/server -add 127.0.0.1:{port}")
+        c.command(f"/server -add 127.0.0.1:{other.getsockname()[1]}")
+        c.command("/set AUTO_RECONNECT ON")
+        c.command("/set CONNECT_DELAY 0")
         # ^on: the hook must not see its own "added" message.
         c.command(f'/^on +WINDOW "*Connecting to port {port} of server*" {{server -delete 2}}')
         c.command("/echo connecting-hook-ready")
@@ -161,6 +169,9 @@ class ServerHookIdentityTests(unittest.TestCase):
         target.settimeout(1)
         with self.assertRaises(socket.timeout):
             target.accept()
+        other.settimeout(3)
+        with self.assertRaises(socket.timeout):
+            other.accept()
         self.assertNotIn(f"Unable to connect to port {port}".encode(), c.output)
         self.peer.send(b"PING :after-connecting\r\n")
         self.peer.wait_wire(lambda line: line.startswith(b"PONG ") and
