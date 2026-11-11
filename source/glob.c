@@ -67,9 +67,6 @@
  */
 
 #include <sys/param.h>
-#ifdef __EMX__
-#include <sys/types.h>
-#endif
 #include <sys/stat.h>
 
 #include <ctype.h>
@@ -163,9 +160,6 @@ int BX_bsd_glob		(	const char *pattern,
 	int c;
 	Char *bufnext, *bufend, patbuf[MAXPATHLEN+1];
 
-#if defined(__EMX__) || defined(WINNT)
-	strlwr((char *)pattern);
-#endif
 	patnext = (u_char *) pattern;
 	if (!(flags & GLOB_APPEND)) {
 		pglob->gl_pathc = 0;
@@ -389,9 +383,6 @@ static const Char *globtilde	(	const Char *pattern,
 	/* Append the rest of the pattern */
 	while ((*b++ = *p++) != EOS)
 		continue;
-#if defined(__EMX__) || defined(WINNT)
-	convert_unix((char *)patbuf);
-#endif
 	return patbuf;
 }
 	
@@ -625,10 +616,6 @@ static int glob3		(	Char *pathbuf,
 		register u_char *sc;
 		register Char *dc;
 
-#if defined(__EMX__) || defined(WINNT)
-		if(dp->d_name && *(dp->d_name))
-			strlwr(dp->d_name);
-#endif
 
 		/* Initial DOT must be matched literally. */
 		if (dp->d_name[0] == DOT && *pattern != DOT)
@@ -810,11 +797,7 @@ static int g_lstat		(	register Char *fn,
 	g_Ctoc(fn, buf);
 	if (pglob->gl_flags & GLOB_ALTDIRFUNC)
 		return((*pglob->gl_lstat)(buf, sb));
-#if defined(__EMX__) || defined(__OPENNT)
-	return(stat(buf, sb));
-#else
 	return(lstat(buf, sb));
-#endif
 }
 
 #ifdef S_ISLNK

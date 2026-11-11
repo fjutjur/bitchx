@@ -57,9 +57,6 @@ CVS_REVISION(irc_c)
 #define MAIN_SOURCE
 #include "modval.h"
 
-#ifdef __EMX__
-#include <signame.h>
-#endif
 
 /*
  * fjutjur: irc_version is what others see (CTCP VERSION, the default quit
@@ -220,18 +217,14 @@ static const char * const switch_help =
 	"  The [server list] is a whitespace-separated list of server descriptions.  Each\n"
 	"    server description is of the form hostname[:port[:password[:nick[:network]]]].\n"
 	"  The [switches] may be any or all of the following:\n"
-#ifndef WINNT
 	"   -H <hostname>\tuses the virtual hostname if possible\n"
-#endif
 	"   -N do not auto-connect to the first server\n"
 	"   -A do not display the startup ansi\n"
 	"   -c <channel>\tjoins <channel> on startup. don\'t forget to escape the # using \\\n"
 	"   -b\t\tload " BITCHXRC_NAME " or " IRCRC_NAME " after connecting to a server\n"
 	"   -p <port>\tdefault server connection port (usually 6667)\n"
-#ifndef WINNT
 	"   -f\t\tyour terminal uses flow controls (^S/^Q), so BitchX shouldn't\n"
 	"   -F\t\tyour terminal doesn't use flow control (default)\n"
-#endif
 	"   -d\t\truns BitchX in \"dumb\" terminal mode\n"
 	"   -q\t\tdoes not load ~/" IRCRC_NAME "\n"
 	"   -r file\tload file as list of servers\n"
@@ -247,18 +240,12 @@ static const char * const switch_help =
 	"   -i\t\tignores the autojoin list entries\n"
 	"   -l <file>\tloads <file> in place of your " IRCRC_NAME "\n"
 	"   -L <file>\tloads <file> in place of your " IRCRC_NAME " and expands $ expandos\n"
-#if !defined(WINNT) && !defined(__EMX__)
 	"   -b\t\tskip startup scripts\n"
 	"   -B\t\tUnavailable; run BitchX inside tmux or screen.\n"
-#endif
 	;
 
 char	*time_format = NULL;	/* XXX Bogus XXX */
-#ifdef __EMX__
-char	*strftime_24hour = "%H:%M";
-#else
 char	*strftime_24hour = "%R";
-#endif
 char	*strftime_12hour = "%I:%M%p";
 char	time_str[61];
 
@@ -474,9 +461,6 @@ volatile int dead_children_processes;
 SIGNAL_HANDLER(child_reap)
 {
 	dead_children_processes++;
-#ifdef __EMX__
-	my_signal(SIGCHLD, SIG_IGN, 0);
-#endif
 }
 
 static SIGNAL_HANDLER(nothing)
@@ -561,13 +545,9 @@ void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 	if (really_quit)
 	{
 		
-#ifdef GUI
-		gui_exit();
-#else
 		fprintf(stdout, "\r");
 		fflush(stdout);
 		exit(0);
-#endif
 	}
 	in_exit = 0;
 }
@@ -578,9 +558,6 @@ volatile int segv_recurse = 0;
 /* this needs to be changed to *NOT* use printf(). */
 static SIGNAL_HANDLER(coredump)
 {
-#if defined(WINNT)
-extern char *sys_siglist[];
-#endif
 	if (segv_recurse)
 		_exit(1);
 	segv_recurse = 1;
@@ -680,19 +657,15 @@ int old_strip_ansi = strip_ansi_in_echo;
 	if (!startup_ansi)
 		return;
 
-#if !defined(WINNT) && !defined(__EMX__)
 	charset_ibmpc();
-#endif
 
 	do_ansi_logo(i);
-#if !defined(WINNT) && !defined(__EMX__)
 #if defined(LATIN1)
 	charset_lat1();
 #elif defined(CHARSET_CUSTOM)
 	charset_cst();
 #endif
 
-#endif
 	strip_ansi_in_echo = old_strip_ansi;
 }
 
@@ -748,9 +721,7 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 {
 	int ac;
 	int add_servers = 0;
-#if !defined(WINNT)
 	struct passwd *entry;
-#endif
 	char *channel = NULL;
 	char *ptr;
 	
@@ -812,7 +783,6 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 				irc_port = my_atol(what);
 				break;
 			}
-#ifndef WINNT
 			case 'f': /* Use flow control */
 			{
 				use_flow_control = 1;
@@ -828,7 +798,6 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 					fprintf(stderr, "Ignoring junk after -F\n");
 				break;
 			}
-#endif
 			case 'd': /* use dumb mode */
 			{
 				dumb_mode = 1;
@@ -1041,11 +1010,7 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 		strlcpy(nickname, ptr, sizeof nickname);
 
 	if (!ircservers_file)
-#if defined(WINNT) || defined(__EMX__)
-		malloc_strcpy(&ircservers_file, "irc-serv");
-#else
 		malloc_strcpy(&ircservers_file, ".ircservers");
-#endif
 	/* v-- right there was a '!' that should not have been there. */
 	if ((ptr = getenv("IRCLIB")))
 	{
@@ -1113,7 +1078,6 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 
 	}
 
-#ifndef WINNT
 	if ((entry = getpwuid(getuid())))
 	{
 		if (!*realname && entry->pw_gecos && *(entry->pw_gecos))
@@ -1149,27 +1113,11 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 		if (entry->pw_dir && *(entry->pw_dir))
 			malloc_strcpy(&my_path, entry->pw_dir);
 	}
-#else
-	{
-		u_long size=NAME_LEN+1;
-		if (!(ptr = getenv("IRCUSER")))
-			strcpy(username, "unknown");
-		else
-			strncpy(username,ptr, size);
-	}
-#endif
 
 	if ((ptr = getenv("HOME")))
 		malloc_strcpy(&my_path, ptr);
 	else if (!my_path || !*my_path)
-#ifdef WINNT
-		malloc_strcpy(&my_path, empty_string);
-#else
 		malloc_strcpy(&my_path, "/");
-#endif
-#if defined(WINNT) || defined(__EMX__)
-	convert_unix(my_path);
-#endif
 	if (!*realname)
 		strlcpy(realname, "* I'm too lame to read BitchX.doc *", sizeof realname);
 
@@ -1318,15 +1266,10 @@ void BX_io (const char *what)
 	FD_ZERO(&wd);
 	FD_ZERO(&rd);
 
-#ifndef GUI
 	set_screens(&rd, &wd);
-#endif
 	set_process_bits(&rd);
 	set_socket_read(&rd, &wd);
 	set_nslookupfd(&rd);
-#ifdef GUI
-	gui_setfd(&rd);
-#endif
 	/* fjutjur (FJU-57): SIGHUP/SIGTERM wake us through this pipe */
 	if (exit_pipe[0] != -1)
 		FD_SET(exit_pipe[0], &rd);
@@ -1396,9 +1339,6 @@ void BX_io (const char *what)
 			dcc_check_idle();
 			print_nslookup(&rd);
 			scan_sockets(&rd, &wd);
-#ifdef GUI
-			scan_gui(&rd);
-#endif
 			break;
 		} 
 	}
@@ -1565,13 +1505,7 @@ int main(int argc, char *argv[], char *envp[])
 	init_global_functions();
 
 	/* Setup OS/2 */
-#if defined(__EMX__)
-	setvbuf(stdout, NULL, _IOLBF, 80);
-#endif
 	/* Setup the GUIs */
-#ifdef GUI
-	gui_startup(argc, argv);
-#endif
         
 #ifdef SOCKS
 	SOCKSinit(argv[0]);
@@ -1586,7 +1520,6 @@ int main(int argc, char *argv[], char *envp[])
 	printf("BitchX - Based on EPIC Software Labs epic ircII (1998).\r\n");
 	printf("Version (%s) -- Date (%s).\r\n", irc_version_full, internal_version);
 	printf("Process [%d]", getpid());
-#if !defined(GUI)
 	if (isatty(0))
 	{
 		const char *tty = ttyname(0);
@@ -1596,7 +1529,6 @@ int main(int argc, char *argv[], char *envp[])
 	else
 		dumb_mode = 1;
 	printf("\n");
-#endif
 
 	
 	channel = parse_args(argv, argc, envp);
@@ -1622,9 +1554,6 @@ int main(int argc, char *argv[], char *envp[])
 	my_signal(SIGCHLD, child_reap, 0);
 	my_signal(SIGALRM, nothing, 0);
 	exit_signal_handler(SIGUSR1, sig_user1);	/* fjutjur (FJU-57): no SA_RESTART */
-#ifdef GTK
-	my_signal(SIGTTOU, SIG_IGN, 0);
-#endif
 #if 0
 	my_signal(SIGUSR1, sigusr2, 0);
 	my_signal(SIGUSR2, sigusr3, 0);
@@ -1634,12 +1563,8 @@ int main(int argc, char *argv[], char *envp[])
 	if (!dumb_mode) 
 	{
 		init_screen();
-#ifndef __EMX__
 		my_signal(SIGCONT, term_cont, 0);
-#if !defined(WINNT) && !defined(GTK)
 		my_signal(SIGWINCH, sig_refresh_screen, 0);
-#endif
-#endif
 
 	}
 	else
@@ -1704,9 +1629,6 @@ int main(int argc, char *argv[], char *envp[])
 	if (bflag)
 		load_scripts();
 
-#ifdef GUI
-	gui_font_init();
-#endif
 
 	reinit_autoresponse(current_window, NULL, 0);
 	if (auto_connect)
@@ -1734,10 +1656,6 @@ int main(int argc, char *argv[], char *envp[])
 		 */
 		dcc_reap();
 	}
-#ifdef GUI
-	gui_exit();
-#else
 	ircpanic("get_line() returned");
-#endif
 	return (-((int)0xdead));
 }

@@ -179,19 +179,7 @@ BUILT_IN_COMMAND(send_kline);
 BUILT_IN_COMMAND(show_revisions);
 BUILT_IN_COMMAND(ctcp_simple);
 
-#ifdef GUI
-BUILT_IN_COMMAND(os2popupmenu);
-BUILT_IN_COMMAND(os2popupmsg);
-BUILT_IN_COMMAND(pmpaste);
-BUILT_IN_COMMAND(pmprop);
-BUILT_IN_COMMAND(os2menu);
-BUILT_IN_COMMAND(os2menuitem);
-BUILT_IN_COMMAND(os2submenu);
-#endif
 
-#ifdef __EMXPM__
-BUILT_IN_COMMAND(pmcodepage);
-#endif
 
 BUILT_IN_COMMAND(detachcmd);
 
@@ -289,9 +277,6 @@ IrcCommand irc_command[] =
 #else
 	{ "CLONES",	"Clones",	check_clones,		SERVERREQ,	NULL },
 #endif
-#ifdef __EMXPM__
-        { "CODEPAGE",	"CODEPAGE",	pmcodepage,		0,	"OS/2 - Changes the current VIO Codepage" },
-#endif
 	{ "CONNECT",	"CONNECT",	send_comm,		SERVERREQ,	"%Y<%nserver1%Y>%n %Y<%nport%Y>%n %R[%nserver2%R]%n\n%Y*%n Requires irc operator status" },
 	{ "CONTINUE",	NULL,		continuecmd,		0,	NULL },
 #ifndef BITCHX_LITE
@@ -327,9 +312,7 @@ IrcCommand irc_command[] =
 	{ "DESCRIBE",	NULL,		describe,		SERVERREQ,	"%Y<%Cnick%G|%Bchannel%Y>%n %Y<%naction%Y>%n\n- Describes to %Y<%Cnick%G|%Bchannel%Y>%n with %Y<%naction%Y>%n" },
 	{ "DETACH",	NULL,		detachcmd,		0,	NULL },
 	{ "DEVOICE",	"v",	dodeop,			SERVERREQ,	"%Y<%C%nnick(s)%Y>%n\n- de-voices %Y<%Cnick%y(%Cs%y)%Y>%n" },
-#if !defined(WINNT) && !defined(__EMX__)
 	{ "DF",		"df",		exec_cmd,		0,	"- Show disk space usage" },
-#endif
 	{ "DIE",	"DIE",		send_comm,		SERVERREQ,	"%Y*%n Requires irc operator status\n- Kills the IRC server you are on" },
 #ifdef TRANSLATE 
 	{ "DIGRAPH",	NULL,		digraph,		0,	NULL },
@@ -349,21 +332,13 @@ IrcCommand irc_command[] =
 	{ "ENCRYPT",	NULL,		encrypt_cmd,		0,	NULL },
 	{ "EVAL",	"EVAL",		evalcmd,		0,	scripting_command },
 	{ "EVALSERVER", NULL,		evalserver,		0,	"<refnum> <command> sends to <refnum> server command" },
-#if !defined(WINNT)
 	{ "EXEC",	NULL,		execcmd,		0,	"%Y<%ncommand%Y>%n\n- Executes %Y<%ncommand%Y>%n with the shell set from %PSHELL%n" },
-#endif
 	{ "EXIT",	"QUIT",		e_quit,			0,	"- Quits IRC" },
 	{ "FE",		"Fe",		fe,			0,	scripting_command },
 	{ "FEC",	"Fec",		fe,			0,	scripting_command },
-#ifdef GUI
-	{ "FILEDIALOG",	NULL,		filedialog,		0,	"GUI - File dialog" },
-#endif
 	{ "FINGER",	"FINGER",	ctcp_simple,	0,	"%Y<%Cnick%Y>%n\n- Sends a CTCP FINGER query to %Y<%Cnick%Y>%n" },
 	{ "FK",		"FK",		masskick,		SERVERREQ,	"%Y<%Cnick%G!%nuser%Y@%nhostname%Y>%n%R[%nreason%R]%n\nFinds clienTs matching %Y<%Cnick%G!%nuser%Y@%nhostname%Y>%n and immediately kicks them from current channel for %R[%nreason%R]%n" },
 	{ "FLUSH",	NULL,		flush,			0,	"- Flush ALL server output" },
-#ifdef GUI
-	{ "FONTDIALOG",	NULL,		fontdialog,		0,	"GUI - Font Dialog" },
-#endif
 	{ "FOR",	NULL,		forcmd,			0,	scripting_command },
 	{ "FOREACH",	NULL,		foreach,		0,	scripting_command },
 	{ "FORWARD",	"Forward", 	do_forward,		0,	"%Y<%Cnick%Y>%n\n- Forwards all messages to %Y<%Cnick%Y>%n" },
@@ -433,9 +408,7 @@ IrcCommand irc_command[] =
 
 	{ "LOCAL",	"2",		localcmd,		0,	scripting_command },
 	{ "LOCOPS",	"LOCOPS",	e_wall,			SERVERREQ,	NULL },
-#if !defined(WINNT)
 	{ "LS",		"ls",		exec_cmd,		0,	"- Displays list of file" },
-#endif
 	{ "LUSERS",	"LUSERS",	send_comm,		SERVERREQ,	"- Shows stats on current server" },
 	{ "M",		"PRIVMSG",	e_privmsg,		0,	"See %YMSG%n" },
 	{ "MAP",	NULL,		do_map,			0,	"- Displays a map of the current servers"},
@@ -445,10 +418,6 @@ IrcCommand irc_command[] =
 	{ "MDVOICE",	"MDVoice",	massdeop,		SERVERREQ,	"- Mass de-voices current channel" },
 	{ "ME",		NULL,		me,			SERVERREQ,	"<action>\n- Sends an action to current channel" },
 	{ "MEMOSERV",	"MEMOSERV",	send_comm,		SERVERREQ,	"- Network services command" },
-#ifdef GUI
-	{ "MENU",	NULL,		os2menu,		0,	"GUI - Creates or removes a menu" },
-	{ "MENUITEM",	NULL,		os2menuitem,		0,	"GUI - Adds a menuitem to a menu" },
-#endif
 	{ "MESG",	NULL,		extern_write,		0,	"<YesB|BNoB||BOnB|BOff>\n- Turns mesg <Yes|No|On|Off>" },
 	{ "MK",		NULL,		masskick,		SERVERREQ,	"- Mass kicks current channel" },
 	{ "MKB",	"MKB",		masskickban,		SERVERREQ,	"- Mass kick bans current channel" },
@@ -498,18 +467,8 @@ IrcCommand irc_command[] =
 	{ "PASTE",	NULL,		pastecmd,		0,	NULL },
 	{ "PAUSE",	NULL,		e_pause,		0,	scripting_command },
 	{ "PING",	NULL, 		pingcmd,		0,	"%Y<%nnick%Y>%n\n- Pings %Y<%nnick%Y>" },
-#ifdef GUI
-        { "PMPASTE",    NULL,           pmpaste,                0,      "GUI - Clipboard Paste Command" },
-#endif
 	{ "POP",	NULL,		pop_cmd,		0,	scripting_command },
-#ifdef GUI
-	{ "POPUPMENU",	NULL,		os2popupmenu,		0,	"GUI - Popup Menu Command" },
-	{ "POPUPMSG",	NULL,		os2popupmsg,		0,	"GUI - Popup Message Command" },
-#endif
 	{ "PRETEND",	NULL,		pretend_cmd,		0,	scripting_command },
-#ifdef GUI
-        { "PROPERTIES", NULL,           pmprop,                 0,      "GUI - Properties Dialog" },
-#endif
 	{ "PS",		"ps",		exec_cmd,		0,	"- Displays process table" },
 	{ "PURGE",	NULL,		purge,			0,	"<variable>\n- Removes all traces of variable(s) specified"},
 	{ "PUSH",	NULL,		push_cmd,		0,	scripting_command },
@@ -614,9 +573,6 @@ IrcCommand irc_command[] =
 	{ "STACK",	NULL,		stackcmd,		0,	scripting_command },
 	{ "STATS",	"STATS",	do_stats,		0,	NULL },
 	{ "STUB",	"Stub",		stubcmd,		0,	"(alias|assign) <name> <file> [<file ...]" },
-#ifdef GUI
-        { "SUBMENU",	NULL,		os2submenu,		0,      "GUI - Adds a submenu to a menu" },
-#endif
 	{ "SUMMON",	"SUMMON",	send_comm,		SERVERREQ,	"%Y<%nuser%Y> %R[%nserver%R [%nchannel%R]]%n\n- calls %Y<%nuser%Y>%n on %R[%nserver%R]%n to %R[%nchannel%R]%n" },
 	{ "SV",		"Sv",		show_version,		0,	"%R[%nnick|#channel%R]%n\nShow Client Version information" },
 	{ "SWALLOP",	"SWALLOPS",	e_wall,			0,	NULL },
@@ -730,26 +686,11 @@ IrcCommand irc_command[] =
 
 BUILT_IN_COMMAND(about)
 {
-#ifdef GUI
-       static char *about_text =
-               "Grtz To: Trench, HappyCrappy, Yak, Zircon, Otiluke, Masonry,\n\
-BuddahX, Hob, Lifendel, JondalaR, JVaughn, suicide, NovaLogic,\n\
-Jordy, BigHead,Ananda, Hybrid, Reefa, BlackJac, GenX, MHacker,\n\
-PSiLiCON, hop, Sheik, psykotyk, oweff, icetrey, Power, sideshow,\n\
-Raistlin, Mustang, [Nuke], Rosmo, Sellfone, Drago and bark0de!\n\n\
-Mailing list is at <bitchx-devel@lists.sourceforge.net>\n";
-       gui_about_box(about_text);
-       return;
-#else
 	int i = strip_ansi_in_echo;
 	strip_ansi_in_echo = 0; 
 
-#if defined(WINNT) || defined(__EMX__)
-	put_it("[0;25;35;40m [0m");
-#else
 	charset_ibmpc();
 	put_it("[0;25;35;40m [0m");
-#endif
 #ifdef ASCII_LOGO
 	put_it("                                                                   ,");
 	put_it("                                           .                     ,$");
@@ -804,15 +745,12 @@ Mailing list is at <bitchx-devel@lists.sourceforge.net>\n";
 	put_it("ß[1;30m²ßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßß[0m");
 	put_it(empty_string);
 #endif
-#if !defined(WINNT) && !defined(__EMX__)
 #if defined(LATIN1)
 	charset_lat1();
 #elif defined(CHARSET_CUSTOM)
 	charset_cst();
 #endif
-#endif
 	strip_ansi_in_echo = i; 
-#endif
 }
 
 BUILT_IN_COMMAND(obits)
@@ -1106,9 +1044,6 @@ BUILT_IN_COMMAND(my_clear)
 			set_hold_mode(NULL, OFF, 1);
 		clear_window_by_refnum(0);
 	}
-#if defined(WINNT) || defined(__EMX__)
-	refresh_screen(0, NULL);
-#endif
 	update_input(UPDATE_JUST_CURSOR);
 }
 

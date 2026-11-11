@@ -626,21 +626,17 @@ void load_scripts(void)
 {
 	extern char *new_script;
 	static int done = 0;
-#if !defined(WINNT) && !defined(__EMX__)
 	char buffer[BIG_BUFFER_SIZE+1];
 	int old_display = window_display;
-#endif
 	if (!done++)
 	{
 		never_connected = 0;
-#if !defined(WINNT) && !defined(__EMX__)
 		window_display = 0;
 		sprintf(buffer, "%s/bxglobal", SCRIPT_PATH);
 		loading_global = 1;
 		load("LOAD", buffer, empty_string, NULL);
 		loading_global = 0;
 		window_display = old_display;
-#endif
 
 
 		if (!quick_startup)

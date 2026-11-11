@@ -1689,11 +1689,7 @@ void write_server_file (char *servers_file)
 		return;
 	}
 
-#if defined(WINNT) || defined(__EMX__)
-	malloc_strcpy(&file_path, "~/irc-serv");
-#else
 	malloc_strcpy(&file_path, "~/.ircservers");
-#endif
 	expanded = expand_twiddle(file_path);
 	write_server_list(expanded);
 	new_free(&file_path);

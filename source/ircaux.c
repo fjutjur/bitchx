@@ -950,37 +950,6 @@ extern	int	BX_scanstr (char *str, char *source)
 	return (0);
 }
 
-#if defined(WINNT) || defined(__EMX__)
-char *convert_dos(char *str)
-{
-register char *p;
-	for (p = str; *p; p++)
-		if (*p == '/')
-			*p = '\\';
-	return str;
-}
-
-char *convert_unix(char *arg)
-{
-register char *x = arg;
-	while (*x)
-	{
-		if (*x == '\\')
-			*x = '/';
-		x++;
-	}
-	return arg;
-}
-
-int is_dos(char *filename)
-{
-	if (strlen(filename) > 3 && ( (*(filename+1) == ':') && (*(filename+2) == '/' || *(filename+2) == '\\')) )
-		return 1;
-	else
-		return 0;
-}
-
-#endif
 
 
 /* expand_twiddle: expands ~ in pathnames. */
@@ -989,18 +958,11 @@ char	*BX_expand_twiddle (char *str)
 	char	buffer[BIG_BUFFER_SIZE/4 + 1];
 	char *str2;
 
-#ifdef WINNT
-	convert_unix(str);
-#endif
 	if (*str == '~')
 	{
 		str++;
 
-#if defined(WINNT) || defined(__EMX__)
-		if (*str == '\\' || *str == '/')
-#else
 		if (*str == '/')
-#endif
 		{
 			strlcpy(buffer, my_path, sizeof buffer);
 			strlcat(buffer, str, sizeof buffer);
@@ -1013,21 +975,12 @@ char	*BX_expand_twiddle (char *str)
 
 			if ((rest = strchr(str, '/')) != NULL)
 				*rest++ = '\0';
-#if defined(WINNT) || defined(__EMX__)
-			if (((entry = getpwnam(str)) != NULL) || (p = getenv("HOME")))
-			{
-				if (p)
-					strlcpy(buffer, p, sizeof buffer);
-				else
-					strlcpy(buffer, entry->pw_dir, sizeof buffer);
-#else
 			if ((entry = getpwnam(str)) != NULL || (p = getenv("HOME")))
 			{
 				if (p)
 					strlcpy(buffer, p, sizeof buffer);
 				else
 					strlcpy(buffer, entry->pw_dir, sizeof buffer);
-#endif
 				if (rest)
 				{
 					strlcat(buffer, "/", sizeof buffer);
@@ -1044,9 +997,6 @@ char	*BX_expand_twiddle (char *str)
 	/* This isn't legal! */
 	str2 = NULL;
 	malloc_strcpy(&str2, buffer);
-#ifdef __EMX__
-	convert_unix(str2);
-#endif
 	return str2;
 }
 
@@ -1219,11 +1169,7 @@ char	*BX_path_search (char *name, char *path)
 			return name;
 
 	/* an absolute path is always checked, never searched */
-#if defined(WINNT) || defined(__EMX__)
-	if (name[0] == '/' || name[0] == '\\')
-#else
 	if (name[0] == '/')
-#endif
 		return (access(name, F_OK) ? NULL : name);
 	
 	if (!path)
@@ -1233,16 +1179,9 @@ char	*BX_path_search (char *name, char *path)
 	free_path = LOCAL_COPY(path);
 	path = free_path;
 
-#ifdef __EMX__
-	convert_unix(path);
-#endif
 	while (path)
 	{
-#if defined(WINNT) || defined(__EMX__)
-		if (((ptr = strchr(path, ';')) != NULL) || ((ptr = strchr(path, ':')) != NULL))
-#else
 		if ((ptr = strchr(path, ':')) != NULL)
-#endif
 			*ptr++ = '\0';
 		*buffer = 0;
 		if (path[0] == '~')
@@ -1365,9 +1304,7 @@ FILE *open_compression (char *executable, char *filename, int hook)
 		case 0:
 		{
 			int i;
-#if !defined(WINNT) && !defined(__EMX__)
 			setsid();
-#endif			
 			/* never go on with privileges that could not be dropped */
 			if (setgid(getgid()) || setuid(getuid()))
 				_exit(127);
@@ -1572,7 +1509,6 @@ FILE *BX_uzfopen (char **filename, char *path, int hook)
 			new_free(filename);
 			return NULL;
 		}
-#ifndef WINNT
 		if (file_info.st_mode & 0111)
 		{
 			char *p;
@@ -1590,7 +1526,6 @@ FILE *BX_uzfopen (char **filename, char *path, int hook)
 			new_free(filename);
 			return NULL;
 		}
-#endif
 	}
 
 	malloc_strcpy (filename, filename_path);
@@ -2043,10 +1978,6 @@ extern int BX_check_val (char *sub)
 	if (!sub || !*sub)
 		return 0;
 
-#ifdef __EMX__
-	if(strlen(sub) > 4 && strnicmp(sub, "infin", 5) == 0)
-		return 0;
-#endif
 
 	/* get the numeric value (if any). */
 	sval = strtod(sub, &endptr);
@@ -2376,7 +2307,6 @@ char *BX_next_in_comma_list (char *str, char **after)
  */
 void FixColorAnsi(unsigned char *str)
 {
-#if !defined(WINNT) && !defined(__EMX__)
     register unsigned char *tmpstr;
     register unsigned char *tmpstr1=NULL;
     int  what=0;
@@ -2446,7 +2376,6 @@ void FixColorAnsi(unsigned char *str)
 	}
 	if (what && tmpstr1 && *tmpstr1) 
 		*tmpstr1+=64;
-#endif
 }
 
 #endif
@@ -2862,7 +2791,6 @@ char salt[3];
 	salt[0] = saltChars[random_number(0) % (sizeof(saltChars) - 1)];
 	salt[1] = saltChars[random_number(0) % (sizeof(saltChars) - 1)];
 	salt[2] = 0;
-#if !defined(WINNT)
 	/*
 	 * crypt() returns NULL when it cannot hash, as where DES is not
 	 * available.  The result is stored as the user's password, so
@@ -2870,21 +2798,17 @@ char salt[3];
 	 */
 	if (!(cpass = crypt(string, salt)))
 		cpass = "*";
-#endif
 	return cpass;
 }
 
 int checkpass(const char *password, const char *old)
 {
 	char *p;
-#if !defined(WINNT)
 	char seed[3];
-#endif
 
 	/* cryptit() stores "*" when it cannot hash: a locked entry */
 	if (!strcmp(old, "*"))
 		return 1;
-#if !defined(WINNT)
 	/* A stored password too short to hold a salt matches nothing */
 	if (!old[0] || !old[1])
 		return 1;
@@ -2895,10 +2819,6 @@ int checkpass(const char *password, const char *old)
 	/* crypt() returns NULL for a salt it does not accept */
 	if (!p)
 		return 1;
-#else
-	/* Stored in plain text here: there is no salt to check */
-	p = password;
-#endif
 	return strcmp(p, old);
 }
 

@@ -37,29 +37,6 @@ static char *display_key(char c);
 static int lookup_function(const char *name, int *lf_index);
 static int parse_key(const char *sequence, char *term);
 
-#ifdef GUI
-char *mouse_actions[] =
-{
-	"RCLICK",
-	"STATUSRCLICK",
-	"NICKLISTRCLICK",
-	"LCLICK",
-	"STATUSLCLICK",
-	"NICKLISTLCLICK",
-	"MCLICK",
-	"STATUSMCLICK",
-	"NICKLISTMCLICK",
-	"RDBLCLICK",
-	"STATUSRDBLCLICK",
-	"NICKLISTRDBLCLICK",
-	"LDBLCLICK",
-	"STATUSLDBLCLICK",
-	"NICKLISTLDBLCLICK",
-	"MDBLCLICK",
-	"STATUSMDBLCLICK",
-	"NICKLISTMDBLCLICK"
-};
-#endif
 
 
 
@@ -219,9 +196,6 @@ static KeyMapNames 	key_names[] =
 	{ "NEXT_WINDOW",		BX_next_window 			},
 	{ "NICK_COMPLETION",		nick_completion },
 	{ "PARSE_COMMAND",		parse_text 			},
-#ifdef GUI
-	{ "PASTE_TO_INPUT",             paste_to_input },
-#endif
 	{ "PREVIOUS_WINDOW",		BX_previous_window 		},
 	{ "QUIT_IRC",			irc_quit 			},
 	{ "QUOTE_CHARACTER",		quote_char 			},
@@ -505,15 +479,7 @@ static void show_binding(int meta, unsigned char c)
 
 	if (keys[meta] && KEY(meta, c))
 	{
-#ifdef GUI
-		if(meta == MAX_META && c < MAX_MOUSE)
-			say("%s is bound to %s %s", mouse_actions[c],
-				key_names[(*keys[meta])[c]->key_index].name,
-				SAFE(KEY(meta, c)->stuff));
-		else if (KEY(meta, c)->key_index < 0)
-#else
 			if (KEY(meta, c)->key_index < 0)
-#endif
 			say("%s%s is bound to META%d_CHARACTER",
 				meta_str, 
 				display_key(c),
@@ -529,21 +495,6 @@ static void show_binding(int meta, unsigned char c)
 		say("%s%s is bound to NOTHING", meta_str, display_key(c));
 }
 
-#ifdef GUI
-void wm_process(int param)
-{
-void	(*func) (char, char *) = NULL;
-char	*ptr = NULL;
-
-	if (keys[MAX_META] && (*keys[MAX_META]) && (*keys[MAX_META])[param])
-	{
-		func = key_names[(*keys[MAX_META])[param]->key_index].func;
-		ptr = (*keys[MAX_META])[param]->stuff;
-	}
-	if (func)
-		func(param, ptr ? ptr : empty_string);
-}
-#endif
 
 /*
  * save_bindings: This writes all the key bindings for ircII to the given
@@ -882,9 +833,6 @@ static int parse_key(const char *sequence, char *term)
 	char terminal_character;
 	int	last;
 	int	somethingN;
-#ifdef GUI
-	int mouse;
-#endif
 
 	/*
 	 * Make a local copy of the string to be bound.  Redux all of
@@ -894,16 +842,6 @@ static int parse_key(const char *sequence, char *term)
 	copy_redux(sequence, copy);
 	end = copy + strlen(copy) - 1;
 
-#ifdef GUI
-	for( mouse = 0; mouse < MAX_MOUSE; mouse++)
-	{
-		if (!my_strnicmp(sequence, mouse_actions[mouse], strlen(mouse_actions[mouse])))
-		{
-			*term=(char)mouse;
-			return MAX_META;
-		}
-	}
-#endif
 
 	if (x_debug & DEBUG_AUTOKEY)
 		yell("Starting with COPY := [%s]", copy);
@@ -1405,30 +1343,6 @@ void 	init_keys (void)
 	snew_key(2, 110, "SWAP_NEXT_WINDOW");
 	snew_key(2, 112, "PREVIOUS_WINDOW");
 
-#ifdef __EMX__
-	/* meta 3 characters */
-	snew_key(2, '[', "META3_CHARACTER");
-	snew_key(2, '1', "META3_CHARACTER");
-
-    snew_key(1, 71, "NEW_BEGINNING_OF_LINE");
-    snew_key(1, 83, "TOGGLE_CLOAK");
-    snew_key(1, 79, "NEW_SCROLL_END");
-    snew_key(1, 73, "NEW_SCROLL_BACKWARD");
-    snew_key(1, 81, "NEW_SCROLL_FORWARD");
-
-	snew_key(2, '?', "WINDOW_HELP");
-	snew_key(2, '+', "WINDOW_GROW_ONE");
-	snew_key(2, '-', "WINDOW_SHRINK_ONE");
-	snew_key(2, 'm', "WINDOW_MOVE");
-	snew_key(2, 'l', "WINDOW_LIST");
-	snew_key(2, 'k', "WINDOW_KILL");
-	snew_key(2, 'b', "WINDOW_BALANCE");
-	snew_key(2, 'h', "WINDOW_HIDE");
-		
-	snew_key(2, '[', "META3_CHARACTER");
-	snew_key(2, '1', "META3_CHARACTER");
-
-#else /* __EMX__ */
 	snew_key(2, '?', "WINDOW_HELP");
 	snew_key(2, '+', "WINDOW_GROW_ONE");
 	snew_key(2, '-', "WINDOW_SHRINK_ONE");
@@ -1446,7 +1360,6 @@ void 	init_keys (void)
 	snew_key(2, '4', "META33_CHARACTER");
 	snew_key(2, '5', "META30_CHARACTER");
 	snew_key(2, '6', "META31_CHARACTER");
-#endif
 
 	/* meta 4 characters -- vi key mappings */
 	snew_key(4,   8, "BACKWARD_CHARACTER");

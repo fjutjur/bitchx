@@ -107,9 +107,6 @@ char *get_signoffreason(const char *nick);
 	int	isme (char *);
 
 	char 		*BX_convert_output_format (const char *, const char *, ...);
-#ifdef GUI
-	char 		*convert_output_format2 (const char *);
-#endif
 void add_last_type(LastMsg *array, int size, const char *from, const char *uh, const char *to, const char *msg);
 	int		check_last_type (LastMsg *, int, char *, char *);
 	int		matchmcommand (char *, int);
@@ -151,9 +148,6 @@ int freadln(FILE *, char *, size_t);
 	int		BX_get_max_fd(void);
 	int		BX_set_socketwrite(int);
 	
-#ifdef GUI
-	void		scan_gui(fd_set *);
-#endif		
 
 #ifdef WANT_NSLOOKUP
 /*

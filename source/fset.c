@@ -819,11 +819,7 @@ int save_formats(void)
 	int count = 0;
 	FsetNumber *tmp;
 
-#if defined(__EMX__) || defined(WINNT)
-	snprintf(thefile, sizeof thefile, "%s/%s.fmt", get_string_var(CTOOLZ_DIR_VAR), version);
-#else
 	snprintf(thefile, sizeof thefile, "%s/%s.formats", get_string_var(CTOOLZ_DIR_VAR), version);
-#endif
 	p = expand_twiddle(thefile);
 	outfile = bx_fopen_private(p, 0);
 	new_free(&p);
@@ -1022,12 +1018,6 @@ int i = 0;
 #endif
 
 
-#ifdef GUI
-IrcVariable *return_fset_var(int nummer)
-{
-   return &fset_array[nummer];
-}
-#endif
 
 /* This is a horrible hack so that the standard List functions can be used
  * for the numeric list.

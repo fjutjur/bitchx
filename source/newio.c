@@ -23,9 +23,6 @@ CVS_REVISION(newio_c)
 #ifdef HAVE_SYS_FILIO_H
 #include <sys/filio.h>
 #endif
-#ifdef WIN32
-#include "winbitchx.h"
-#endif
 
 #define MAIN_SOURCE
 #include "modval.h"
@@ -495,22 +492,7 @@ int new_select (fd_set *rd, fd_set *wd, struct timeval *timeout)
 		*rd = new;
 		return set;
 	}
-#ifdef WIN32
-	memset(&thetimeout, 0, sizeof(struct timeval));
-	thetimeout.tv_usec = 500;
-	i = select(global_max_fd + 1, rd, wd, NULL, &thetimeout);
-	{
-		MSG msg;
-
-		while (PeekMessage(&msg,NULL,0,0,PM_REMOVE)) {
-			TranslateMessage(&msg);
-			DispatchMessage(&msg);
-		}
-	}
-	return i;
-#else
 	return (select(global_max_fd + 1, rd, wd, NULL, newtimeout));
-#endif
 }
 
 /*

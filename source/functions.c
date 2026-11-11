@@ -433,14 +433,6 @@ extern		char *	function_timer		(char *, char *);
 static		char *	function_runlevel		(char *, char *);
 static		char *	function_ovserver		(char *, char *);
         
-#ifdef GUI
-static		char *  function_mciapi         (char *, char *);
-static		char *  function_lastclickline  (char *, char *);
-static		char *  function_lastclickx     (char *, char *);
-static		char *  function_lastclicky     (char *, char *);
-static		char *  function_screensize     (char *, char *);
-static		char *  function_menucontrol    (char *, char *);
-#endif
 
 static		char *	function_ipv6		(char *, char *);
 
@@ -547,9 +539,6 @@ static BuiltInFunctions built_in_functions[] =
 	{ "GETUID",             function_getuid         },
 	{ "GETVAR",		function_getvar		},
 	{ "GLOB",		function_glob		},
-#ifdef GTK
-	{ "GTKBITCHX",		function_epic		},
-#endif
 	{ "HASH_32BIT",		function_hash_32bit	},
 	{ "HELP",		function_help		},
 	{ "IDLE",		function_idle		},
@@ -594,11 +583,6 @@ static BuiltInFunctions built_in_functions[] =
 	{ "KEY",                function_key 		},
 	{ "LAG",		function_serverlag	},
 
-#ifdef GUI
-	{ "LASTCLICKLINE",	function_lastclickline	},
-	{ "LASTCLICKX",	        function_lastclickx     },
-	{ "LASTCLICKY",	        function_lastclicky	},
-#endif
 	{ "LASTLOG",		function_lastlog	},
 	{ "LASTMESSAGE",	function_lastmessage	},
 	{ "LASTNOTICE",		function_lastnotice	},
@@ -617,10 +601,6 @@ static BuiltInFunctions built_in_functions[] =
 	{ "MATCH",		function_match 		},
 	{ "MATCHITEM",          function_matchitem 	},
 	{ "MAXLEN",		function_maxlen		},
-#ifdef GUI
-	{ "MCIAPI",             function_mciapi         },
-	{ "MENUCONTROL",        function_menucontrol    },
-#endif
 	{ "MID",		function_mid 		},
 	{ "MIDW",               function_midw 		},
 #ifndef BITCHX_LITE
@@ -656,9 +636,6 @@ static BuiltInFunctions built_in_functions[] =
 	{ "PASS",		function_pass		},
 	{ "PATTERN",            function_pattern 	},
 	{ "PID",		function_pid 		},
-#ifdef __EMXPM__
-	{ "PMBITCHX",		function_epic		},
-#endif
 	{ "POP",		function_pop 		},
 	{ "PPID",		function_ppid 		},
 	{ "PREFIX",		function_prefix		},
@@ -701,9 +678,6 @@ static BuiltInFunctions built_in_functions[] =
 	{ "RUNLEVEL",		function_runlevel	},
 	{ "RWORD",		function_rword		},
 	{ "SAR",		function_sar 		},
-#ifdef GUI
-	{ "SCREENSIZE",         function_screensize     },
-#endif
 	{ "SENDCDCC",		function_sendcdcc	},
 	{ "SERVERGROUP",	function_servgroup	},
 	{ "SERVERNAME",		function_servername	},
@@ -4049,10 +4023,6 @@ BUILT_IN_FUNCTION(function_fexist, words)
 			strlcpy(FileBuf, fullname, sizeof FileBuf);
 			new_free(&fullname);
 		}
-#if defined(__EMX__) || defined(WINNT)
-		else if (is_dos(filename))
-			strlcpy(FileBuf, filename, sizeof FileBuf);
-#endif
 		else 
 		{
 			if (!getcwd(FileBuf, sizeof FileBuf))
@@ -4060,9 +4030,6 @@ BUILT_IN_FUNCTION(function_fexist, words)
 			strlcat(FileBuf, "/", sizeof FileBuf);
 			strlcat(FileBuf, filename, sizeof FileBuf);
 		}
-#if defined(__EMX__) || defined(WINNT)
-		convert_dos(FileBuf);
-#endif
 		if (access(FileBuf, R_OK) == -1)
 			RETURN_INT(-1);
 
@@ -4099,10 +4066,6 @@ BUILT_IN_FUNCTION(function_fsize, words)
 			strlcpy(FileBuf, fullname, sizeof FileBuf);
 			new_free(&fullname);
 		}
-#if defined(__EMX__) || defined(WINNT)
-		else if (is_dos(filename))
-			strlcpy(FileBuf, filename, sizeof FileBuf);
-#endif
 		else 
 		{
 			if (!getcwd(FileBuf, sizeof FileBuf))
@@ -4111,9 +4074,6 @@ BUILT_IN_FUNCTION(function_fsize, words)
 			strlcat(FileBuf, filename, sizeof FileBuf);
 		}
 
-#if defined(__EMX__) || defined(WINNT)
-		convert_dos(FileBuf);
-#endif
 		if ((stat(FileBuf, &stat_buf)) != -1)
 		{
 			filesize = stat_buf.st_size;
@@ -4142,9 +4102,6 @@ BUILT_IN_FUNCTION(function_fsize, words)
  */
 BUILT_IN_FUNCTION(function_crypt, words)
 {
-#if defined(WINNT)
-	RETURN_STR(empty_string);
-#else
 	char *pass, *salt;
 	extern char *crypt(const char *, const char *);
 
@@ -4152,7 +4109,6 @@ BUILT_IN_FUNCTION(function_crypt, words)
 	GET_STR_ARG(salt, words)
 
 	RETURN_STR(crypt(pass, salt));
-#endif
 }
 
 BUILT_IN_FUNCTION(function_info, words)
@@ -5065,11 +5021,7 @@ BUILT_IN_FUNCTION(function_chmod, words)
 	if (after != words && *after == 0)
 	{
 		if (file_valid(fd))
-#if defined(__EMX__) || defined(__OPENNT)
-			RETURN_INT(0644);
-#else
 			RETURN_INT(fchmod(fd, perm));
-#endif
 		else
 			RETURN_EMPTY;
 	}
@@ -5419,10 +5371,6 @@ BUILT_IN_FUNCTION(function_ftime, words)
 			strlcpy(FileBuf, fullname, sizeof FileBuf);
 			new_free(&fullname);
 		}
-#if defined(__EMX__) || defined(WINNT)
-		else if (is_dos(filename))
-			strlcpy(FileBuf, filename, sizeof FileBuf);
-#endif
 		else 
 		{
 			if (!getcwd(FileBuf, sizeof FileBuf))
@@ -5430,9 +5378,6 @@ BUILT_IN_FUNCTION(function_ftime, words)
 			strlcat(FileBuf, "/", sizeof FileBuf);
 			strlcat(FileBuf, filename, sizeof FileBuf);
 		}
-#if defined(__EMX__) || defined(WINNT)
-		convert_dos(FileBuf);
-#endif
 		if (stat(FileBuf, &s) == -1)
 			RETURN_EMPTY;
 		else
@@ -6451,10 +6396,6 @@ Window *window = NULL;
 char none[] = "<none>";
 char flags[10];
 int j = 0;
-#ifdef GUI
-char fontinfo[100];
-int winx, winy, wincx, wincy;
-#endif
 
 	if ((str = next_arg(word, &word)))
 	{
@@ -6485,13 +6426,7 @@ int winx, winy, wincx, wincy;
 	memset(flags, 0, sizeof(flags));
 	if (window->log)
 		strcat(flags, "L");
-#ifdef GUI
-	fontinfo[0] = 0;
-	gui_query_window_info(window->screen, fontinfo, &winx, &winy, &wincx, &wincy);
-	return m_sprintf("%u %s %d %s %s %s %s %d %d %d %s %d %d %d %d %s \"%s\" \"%s\" %s %s %s",
-#else
 	return m_sprintf("%u %s %d %s %s %s %s %d %d %d %s %s %s %s %s %s \"%s\" \"%s\" %s %s %s",
-#endif
 		window->refnum, 
 		window->name?window->name:none, 
 		window->server, 
@@ -6502,15 +6437,7 @@ int winx, winy, wincx, wincy;
 		window->visible, 
 		window->screen ? window->screen->co : 0, 
 		window->screen ? window->screen->li : 0,
-#ifdef GUI
-		fontinfo,
-		winx,
-		winy,
-		wincx,
-		wincy,
-#else
 		none, none, none, none, none, /* font windowx windowy window-width window-height */
-#endif
 		window->logfile?window->logfile:none, flags, 
 		window->nicks?"n":empty_string, 
 		none, none,
@@ -6551,177 +6478,6 @@ char *s;
 }
 
 
-#ifdef GUI
-BUILT_IN_FUNCTION(function_mciapi, input)
-{
-char *firstarg;
-static char szReturnString[BIG_BUFFER_SIZE] = "";
-	if (input && *input)
-	{
-		GET_STR_ARG(firstarg, input)
-		if (!my_stricmp(firstarg, "raw"))
-			RETURN_INT(gui_send_mci_string(input, szReturnString));
-		else if (!my_stricmp(firstarg, "result"))
-			RETURN_STR(szReturnString);
-		else if (!my_stricmp(firstarg, "playfile"))
-		{
-			char *fullfile;
-			if (input && *input)
-			{
-				fullfile = expand_twiddle(input);
-				gui_play_sound(fullfile);
-				new_free(&fullfile);
-			}
-			RETURN_STR(empty_string);
-		}
-		else if (!my_stricmp(firstarg, "errstring"))
-		{
-			int errnum;
-			char szErrorString[BIG_BUFFER_SIZE];
-			*szErrorString = 0;
-			GET_INT_ARG(errnum, input);
-			gui_get_sound_error(errnum, szErrorString);
-			RETURN_STR(szErrorString);
-		}
-	}
-	RETURN_INT(1);
-}
-
-BUILT_IN_FUNCTION(function_menucontrol, input)
-{
-char *menuname, *what, *param;
-int refnum = -1;
-
-	GET_STR_ARG(menuname, input);
-	GET_INT_ARG(refnum, input);
-	GET_STR_ARG(what, input);
-	GET_STR_ARG(param, input);
-
-	if (menuname && *menuname && what && *what && param && *param)
-	{
-		if (refnum > -1 && gui_setmenuitem(menuname, refnum, what, param))
-			RETURN_STR("1");
-	}
-	RETURN_STR(empty_string);
-}
-
-BUILT_IN_FUNCTION(function_lastclickline, input)
-{
-extern char *lastclicklinedata;
-extern int lastclickcol;
-int info=0,i,e,c,d;
-char	retinfo[BIG_BUFFER_SIZE],
-
-	newclicklinedata[BIG_BUFFER_SIZE + 1];
-
-	*retinfo = 0;
-	if (input && *input)
-		GET_INT_ARG(info, input)
-	else
-		info=0;
-
-	if (!lastclicklinedata)
-		RETURN_EMPTY;
-
-	/* Remove color codes if necessary */
-	strncpy(newclicklinedata, stripansicodes(lastclicklinedata), BIG_BUFFER_SIZE);
-
-	switch(info)
-	{
-		case 0:
-			RETURN_STR(newclicklinedata);
-			break;
-		case 1:
-			/* Color codes */
-			RETURN_STR(lastclicklinedata);
-			break;
-		case 2:
-			/* Color codes (replaced with ^O)....same as case 1 */
-			RETURN_STR(lastclicklinedata);
-			break;
-		case 3:
-			if (newclicklinedata[lastclickcol] != ' ')
-			{
-				i = lastclickcol;
-				while (newclicklinedata[i] != ' ' && i > -1)
-					i--;
-				i++;
-				e = lastclickcol;
-				while (newclicklinedata[e] != ' ' && e < strlen(newclicklinedata))
-					e++;
-				if (newclicklinedata[i]=='[' || newclicklinedata[i]=='(' || newclicklinedata[i]=='<')
-					i++;
-				if (newclicklinedata[e-1]==']' || newclicklinedata[e-1]==')' || newclicklinedata[e-1]=='>')
-					e--;
-				for (c = i; c < e; c++)
-					retinfo[(c-i)] = newclicklinedata[c];
-				c++;
-				retinfo[c-i] = 0;
-				RETURN_STR(retinfo);
-			}
-			break;
-		case 4:
-			if (newclicklinedata[lastclickcol] != ' ')
-			{
-				i = lastclickcol;
-				while (newclicklinedata[i] != ' ' && i > -1)
-					i--;
-				i++;
-				e = lastclickcol;
-				while (newclicklinedata[e] != ' ' && e < strlen(newclicklinedata))
-					e++;
-				if (newclicklinedata[i] == '[' || newclicklinedata[i]=='(' || newclicklinedata[i]=='<')
-					i++;
-				if (newclicklinedata[e-1] == ']' || newclicklinedata[e-1]==')' || newclicklinedata[e-1]=='>')
-					e--;
-			again:
-				if (newclicklinedata[i] == '#' || newclicklinedata[i]=='@' || newclicklinedata[i]=='+' || newclicklinedata[i]=='%' || newclicklinedata[i]=='*')
-				{
-					i++;
-					goto again;
-				}
-				d = i;
-				while (newclicklinedata[d]!='@' && d < e)
-					d++;
-				for (c = i; c < d; c++)
-					retinfo[(c-i)] = newclicklinedata[c];
-				retinfo[(c-i)] = 0;
-				RETURN_STR(retinfo);
-			}
-			break;
-		default:
-			RETURN_EMPTY;
-			break;
-	}
-	RETURN_EMPTY;
-}
-
-BUILT_IN_FUNCTION(function_lastclickx, input)
-{
-extern int lastclickcol;
-	RETURN_INT(lastclickcol);
-}
-
-BUILT_IN_FUNCTION(function_lastclicky, input)
-{
-extern int lastclickrow;
-	RETURN_INT(lastclickrow);
-}
-
-BUILT_IN_FUNCTION(function_screensize, input)
-{
-char retbuffer[50];
-
-	if (!my_stricmp(input, "cx"))
-		snprintf(retbuffer, sizeof retbuffer, "%d", gui_screen_width());
-	else if (!my_stricmp(input, "cy"))
-		snprintf(retbuffer, sizeof retbuffer, "%d", gui_screen_height());
-	else
-		snprintf(retbuffer, sizeof retbuffer, "%d %d", gui_screen_width(), gui_screen_height());
-
-	RETURN_STR(retbuffer);
-}
-#endif
 
 /*
  * Date: Wed, 2 Sep 1998 18:20:34 -0500 (CDT)
@@ -7288,13 +7044,8 @@ BUILT_IN_FUNCTION(function_stat, input)
 		(int)	sb.st_gid,		/* Owner GID */
 		(int)	sb.st_rdev,		/* Device type */
 		(u_long)sb.st_size,		/* Size of file */
-#ifdef __EMX__
-		(u_long)sb.st_attr,            /* OS/2 Attributes */
-		(u_long)sb.st_reserved,        /* OS/2 reserved */
-#else
 		(u_long)sb.st_blksize,		/* Size of each block */
 		(u_long)sb.st_blocks,		/* Blocks used in file */
-#endif
 		(long)	sb.st_atime,		/* Last-access time */
 		(long)	sb.st_mtime,		/* Last-modified time */
 		(long)	sb.st_ctime		/* Last-change time */

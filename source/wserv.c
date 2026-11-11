@@ -50,9 +50,7 @@ int main (int argc, char **argv)
 	int		t;
 	char		stuff[100];
 	        
-#ifndef WINNT
 	my_signal(SIGWINCH, SIG_IGN, 0);
-#endif
 	my_signal(SIGHUP, SIG_IGN, 0);
 	my_signal(SIGQUIT, SIG_IGN, 0);
 	my_signal(SIGINT, sigint_handler, 0);

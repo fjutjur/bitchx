@@ -1313,11 +1313,9 @@ union
  */
 char *BX_parse_inline(char *str, const char *args, int *args_flag)
 {
-#ifndef WINNT
 	if (x_debug & DEBUG_NEW_MATH)
 		return matheval(str, args, args_flag);
 	else
-#endif
 		return next_unit(str, args, args_flag, NU_EXPR);
 }
 

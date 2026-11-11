@@ -27,28 +27,5 @@ typedef void (*KeyBinding) (char, char *);
 	void		disable_stop	(void);
 	char		*convert_to_keystr (char *);
 		
-#ifdef GUI
-enum MOUSE_ACTIONS {
-   RCLICK,
-   STATUSRCLICK,
-   NICKLISTRCLICK,
-   LCLICK,
-   STATUSLCLICK,
-   NICKLISTLCLICK,
-   MCLICK,
-   STATUSMCLICK,
-   NICKLISTMCLICK,
-   RDBLCLICK,
-   STATUSRDBLCLICK,
-   NICKLISTRDBLCLICK,
-   LDBLCLICK,
-   STATUSLDBLCLICK,
-   NICKLISTLDBLCLICK,
-   MDBLCLICK,
-   STATUSMDBLCLICK,
-   NICKLISTMDBLCLICK,
-   MAX_MOUSE
-};
-#endif
 
 #endif /* KEYS_H_ */

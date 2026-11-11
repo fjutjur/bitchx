@@ -164,9 +164,6 @@ int check_auto_reply(char *str)
 
 	return 0;
 found_auto:
-#ifdef GUI
-	gui_activity(COLOR_HIGHLIGHT);
-#endif
 	return 1;
 }
 
@@ -428,9 +425,6 @@ ChannelList *tmp;
 		reset_display_target();
 	}
 	logmsg(LOG_TOPIC, from, 0, "%s %s", ArgList[0], ArgList[1] ? ArgList[1]:empty_string);
-#ifdef GUI
-	xterm_settitle();
-#endif
 	update_all_status(current_window, NULL, 0);
 }
 
@@ -783,9 +777,6 @@ static	void p_quit(char *from, char **ArgList)
 	update_all_status(current_window, NULL, 0);
 	new_free(&chanlist);
 	reset_display_target();
-#ifdef GUI
-	gui_update_nicklist(NULL);
-#endif
 }
 
 static int sping_reply(char *from, char *sping_dest, int server)
@@ -1172,9 +1163,6 @@ static	void p_channel(char *from, char **ArgList)
 		}
 	}
 	reset_display_target();
-#ifdef GUI
-	gui_update_nicklist(channel);
-#endif
 	set_input_prompt(current_window, get_string_var(INPUT_PROMPT_VAR), 0);
 	update_all_status(current_window, NULL, 0);
 	notify_mark(from, FromUserHost, 1, 0);
@@ -1410,9 +1398,6 @@ do_nick_rename:
 		notify_mark(from, FromUserHost, 0, 0);
 		notify_mark(line, FromUserHost, 1, 0);
 	}
-#ifdef GUI
-	gui_update_nicklist(NULL);
-#endif
 }
 
 static int check_mode_change(NickList *nick, char type_mode, char *from, char *this_nick, char *channel)
@@ -1617,9 +1602,6 @@ static	void p_mode(char *from, char **ArgList)
 		}
 		update_all_status(current_window, NULL, 0);
 	}
-#ifdef GUI
-	gui_update_nicklist(target);
-#endif
 	reset_display_target();
 }
 
@@ -1796,9 +1778,6 @@ static	void p_kick(char *from, char **ArgList)
 	}
 	update_all_status(current_window, NULL, 0);
 	reset_display_target();
-#ifdef GUI
-	gui_update_nicklist(channel);
-#endif
 }
 
 static	void p_part(char *from, char **ArgList)
@@ -1841,9 +1820,6 @@ static	void p_part(char *from, char **ArgList)
 	update_all_status(current_window, NULL, 0);
 	update_input(UPDATE_ALL);
 	reset_display_target();
-#ifdef GUI
-	gui_update_nicklist(channel);
-#endif
 }
 
 static void rfc1459_odd (char *from, char *comm, char **ArgList)

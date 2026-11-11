@@ -18,20 +18,8 @@ CVS_REVISION(term_c)
 #include "screen.h"
 #include "ircaux.h"
 
-#ifdef __EMX__
-static BYTE pair[2];
-char default_pair[2];
-VIOMODEINFO vmode;
-int	vio_screen = 0;
-#endif
 
 
-#ifdef WINNT
-HANDLE ghstdout;
-CONSOLE_SCREEN_BUFFER_INFO gscrbuf;
-CONSOLE_CURSOR_INFO gcursbuf;
-DWORD gdwPlatform;
-#endif
 
 #include "vars.h"
 #include "struct.h"
@@ -623,25 +611,16 @@ static const int numcaps = sizeof tcaps / sizeof tcaps[0];
 	int	need_redraw = 0;
 static	int	term_echo_flag = 1;
 
-#if !defined(__EMX__) && !defined(WINNT) && !defined(GUI)
 #ifndef HAVE_TERMINFO
 static	char	termcap[2048];	/* bigger than we need, just in case */
 #endif
 static	char	termcap2[2048];	/* bigger than we need, just in case */
-#endif
 
 /* 
  * Any GUI system modules must be included here to make the GUI support
  *  routines accessible to the rest of BitchX. 
  */
 #ifndef WTERM_C
-#ifdef __EMXPM__
-#include "PMBitchX.c"
-#elif defined(GTK)
-#include "gtkbitchx.c"
-#elif defined(WIN32)
-#include "winbitchx.c"
-#endif
 #endif
 /*
  * term_echo: if 0, echo is turned off (all characters appear as blanks), if
@@ -672,10 +651,8 @@ void	term_putchar (unsigned char c)
 		return;
 	}
 	/* Sheer, raving paranoia */
-#ifndef __EMX__
 	if (!(newb.c_cflag & CS8) && (c & 0x80))
 		c &= ~0x80;
-#endif
 	/* 
 	 * This mangles all the unprintable control characters
 	 * except for the escape character.  This will only support
@@ -756,44 +733,9 @@ extern int foreground;
 extern void term_pause (char unused, char *not_used)
 {
 #ifndef PUBLIC_ACCESS
-#ifdef WINNT
-char *shell;
-DWORD dwmode;
-HANDLE hstdin=GetStdHandle(STD_INPUT_HANDLE);
-STARTUPINFO si = { 0 };
-PROCESS_INFORMATION pi = { 0 };
-
-	si.cb = sizeof(si);
-
-	if (!(shell = get_string_var(SHELL_VAR)))
-	{
-		if (gdwPlatform == VER_PLATFORM_WIN32_WINDOWS)
-			shell = "command.com";
-		else
-			shell = "cmd.exe";
-	}
-	if (!(GetConsoleMode(hstdin,&dwmode)))
-		return;
-
-	if (!SetConsoleMode(hstdin, dwmode | ((ENABLE_LINE_INPUT|ENABLE_ECHO_INPUT|ENABLE_PROCESSED_INPUT) & ~ENABLE_WINDOW_INPUT)))
-		return;
-
-	if(!CreateProcess(NULL, shell, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi) )
-		return;
-	CloseHandle(pi.hThread);
-	WaitForSingleObject(pi.hProcess,INFINITE);
-	CloseHandle(pi.hProcess);
-
-	if (!SetConsoleMode(hstdin, dwmode ) )
-		return;
-	refresh_screen(0,NULL);
-#else
 
 	term_reset();
-#ifndef __EMX__
 	kill(getpid(), SIGSTOP);
-#endif
-#endif
 #endif /* PUBLIC_ACCESS */
 }
 #endif /* NOT IN WTERM_C */
@@ -814,7 +756,6 @@ int term_init (char *term)
 	int desired;
 	char *termcap2_ptr = termcap2;
 
-#if !defined(__EMX__) && !defined(WINNT) && !defined(GUI)
 	memset(current_term, 0, sizeof(struct term_struct));
 
 	if (dumb_mode)
@@ -893,118 +834,6 @@ int term_init (char *term)
 	}
 
 
-#else /* !defined(__EMX__) && !defined(WINNT) && !defined(GUI) */
-
-#if defined(WINNT) && !defined(GUI)
-	CONSOLE_SCREEN_BUFFER_INFO scrbuf;
-	HANDLE hinput =GetStdHandle(STD_INPUT_HANDLE);
-	DWORD dwmode;
-	OSVERSIONINFO osver;
-
-	ghstdout = GetStdHandle(STD_OUTPUT_HANDLE);
-
-	if(!GetConsoleScreenBufferInfo(ghstdout, &gscrbuf) ) 
-	{
-		fprintf(stderr,"Error from getconsolebufinfo %d\n",GetLastError());
-		abort();
-	}
-
-	GetConsoleMode(hinput,&dwmode);
-	SetConsoleMode(hinput,dwmode & (~(ENABLE_LINE_INPUT |ENABLE_ECHO_INPUT
-				| ENABLE_PROCESSED_INPUT)| ENABLE_WINDOW_INPUT/* | ENABLE_WRAP_AT_EOL_OUTPUT*/)
-				);
-
-	osver.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
-	GetVersionEx(&osver);
-	gdwPlatform = osver.dwPlatformId;
-
-	GetConsoleCursorInfo(hinput, &gcursbuf);
-
-	GetConsoleScreenBufferInfo(ghstdout, &scrbuf);
-	current_term->TI_lines = scrbuf.srWindow.Bottom - scrbuf.srWindow.Top + 1;
-	current_term->TI_cols = scrbuf.srWindow.Right - scrbuf.srWindow.Left + 1;
-
-	memset(current_term, 0, sizeof(struct term_struct));
-
-	current_term->li = current_term->TI_lines;
-	current_term->co = current_term->TI_cols - 1;
-#elif defined(GUI)
-
-	memset(current_term, 0, sizeof(struct term_struct));
-	gui_init();
-#else
-	vmode.cb = sizeof(VIOMODEINFO);
-	VioGetMode(&vmode, 0);
-	default_pair[0] = ' ';
-	default_pair[1] = 7;
-
-	memset(current_term, 0, sizeof(struct term_struct));
-
-	current_term->TI_lines = vmode.row;
-	current_term->TI_cols = vmode.col;
-	current_term->li = current_term->TI_lines;
-	current_term->co = current_term->TI_cols;
-#endif
-
-	current_term->TI_cup = strdup("\e[%i%d;%dH");
-	current_term->TI_cub1 = strdup("\e[D");
-	current_term->TI_clear = strdup("\e[H\e[2J");
-	current_term->TI_el = strdup("\e[K");
-	current_term->TI_mrcup = strdup("\e[%i%d;%dH");
-	current_term->TI_cub = strdup("\e[D");
-	current_term->TI_cuf = strdup("\e[C");
-	current_term->TI_cuf1 = strdup("\e[C");
-	current_term->TI_smso = strdup("\e[7m");
-	current_term->TI_rmso = strdup("\e[0m");
-#ifdef GTK
-	current_term->TI_smul = strdup("\e[4m");
-	current_term->TI_rmul = strdup("\e[24m");
-#else
-	current_term->TI_smul = strdup("\e[1;34m");
-	current_term->TI_rmul = strdup("\e[0;37m");
-#endif
-	current_term->TI_bold = strdup("\e[1;37m");
-	current_term->TI_sgr0 = strdup("\e[0;37m");
-	current_term->TI_blink = strdup("\e[5m");
-	current_term->TI_normal[0]=0;
-
-#ifdef GTK
-	current_term->TI_csr = strdup("\e[%i%p1%d;%p2%dr");
-#endif
-	current_term->TI_ri = strdup("\eM");
-	current_term->TI_ind = strdup("\n");
-	current_term->TI_il = strdup("\e[%p1%dL");
-	current_term->TI_il1 = strdup("\e[L");
-	current_term->TI_dl = strdup("\e[%p1%dM");
-	current_term->TI_dl1 = strdup("\e[M");
-	
-	strcat(current_term->TI_normal, current_term->TI_sgr0);
-	strcat(current_term->TI_normal, current_term->TI_rmso);
-
-	current_term->TI_cr = strdup("\r");
-	current_term->TI_nel = strdup("\n");
-	current_term->TI_bel = strdup("\007");
-	current_term->TI_cub = strdup("\010");
-#ifdef __EMXPM__
-	current_term->TI_kend = strdup("\eO");
-	current_term->TI_khome = strdup("\eG");
-	current_term->TI_knp = strdup("\eQ");
-	current_term->TI_kpp = strdup("\eI");
-	current_term->TI_kcuf1 = strdup("\eM");
-	current_term->TI_kcub1 = strdup("\eK");
-	current_term->TI_kcuu1 = strdup("\eH");
-	current_term->TI_kcud1 = strdup("\eP");
-#else
-	current_term->TI_kend = strdup("\e[4~");
-	current_term->TI_khome = strdup("\e[1~");
-	current_term->TI_knp = strdup("\e[6~");
-	current_term->TI_kpp = strdup("\e[5~");
-	current_term->TI_kcuf1 = strdup("\e[C");
-	current_term->TI_kcub1 = strdup("\e[D");
-	current_term->TI_kcuu1 = strdup("\e[A");
-	current_term->TI_kcud1 = strdup("\e[B");
-#endif
-#endif
 
 	/*
 	 * Finally set up the current_term->TI_sgrstrs array.  Clean it out first...
@@ -1097,7 +926,6 @@ int term_init (char *term)
 	if ((current_term->TI_setf && current_term->TI_setb) || (current_term->TI_setaf && current_term->TI_setab))
 		termfeatures |= TERM_CAN_COLOR;
 
-#if !defined(__EMX__) && !defined(WINNT) && !defined(GUI)
 	if ((termfeatures & desired) != desired)
 	{
 		fprintf(stderr, "\nYour terminal (%s) cannot run IRC II in full screen mode.\n", term);
@@ -1118,7 +946,6 @@ int term_init (char *term)
 		fprintf(stderr, "So we'll be running in dumb mode...\n");
 		return -1;
 	}
-#endif
 
 	if (!current_term->TI_cub1)
 	{
@@ -1180,9 +1007,7 @@ int term_init (char *term)
 	}
 #endif /* NOT IN WTERM_C */
 	tty_des = 0;
-#ifndef GTK
 	reinit_term(tty_des);
-#endif
 	return 0;
 }
 
@@ -1248,7 +1073,6 @@ void tty_dup(int tty)
  */
 int term_resize (void)
 {
-#ifndef GUI
 	static	int	old_li = -1,
 			old_co = -1;
 #	if defined (TIOCGWINSZ)
@@ -1295,7 +1119,6 @@ int term_resize (void)
 		return (1);
 	}
 
-#endif /* GUI */
 	return (0);
 }
 
@@ -1303,23 +1126,13 @@ int term_resize (void)
 /* term_CE_clear_to_eol(): the clear to eol function, right? */
 void term_clreol (void)
 {
-#ifdef GUI
-	gui_clreol();
-#else
 	tputs_x(current_term->TI_el);
-#endif
 	return;
 }
 
 /* Set the cursor position */
 void term_gotoxy (int col, int row)
 {
-#if defined(__EMX__) && !defined(GUI)
-	term_flush();
-	VioSetCurPos(row,col,0);
-#elif defined(GUI)
-	gui_gotoxy(col, row);
-#else
 	
 	if (current_term->TI_cup)
 		tputs_x(tparm2(current_term->TI_cup, row, col));
@@ -1328,17 +1141,11 @@ void term_gotoxy (int col, int row)
 		tputs_x(tparm1(current_term->TI_hpa, col));
 		tputs_x(tparm1(current_term->TI_vpa, row));
 	}
-#endif
 }
 
 /* A no-brainer. Clear the screen. */
 void term_clear_screen(void)
 {
-#if defined(__EMX__) && !defined(__EMXX__) && !defined(GUI)
-	VioScrollUp(0, 0, -1, -1, -1, &default_pair, vio_screen);
-#elif defined(GUI)
-	gui_clrscr();
-#else
 	int i;
 	const long li = output_screen ? output_screen->li : current_term->li;
 
@@ -1384,7 +1191,6 @@ void term_clear_screen(void)
 			tputs_x(current_term->TI_il1);
 		term_gotoxy (0, 0);
 	}
-#endif
 }
 
 /*
@@ -1392,9 +1198,6 @@ void term_clear_screen(void)
  */
 void term_left (int num)
 {
-#ifdef GUI
-	gui_left(num);
-#else
 	if (current_term->TI_cub)
 		tputs_x(tparm1(current_term->TI_cub, num));
 	else if (current_term->TI_mrcup)
@@ -1405,7 +1208,6 @@ void term_left (int num)
 	else if (current_term->TI_kbs)
 		while (num--)
 			tputs_x(current_term->TI_kbs);
-#endif
 }
 
 /*
@@ -1413,9 +1215,6 @@ void term_left (int num)
  */
 void term_right (int num)
 {
-#ifdef GUI
-	gui_right(num);
-#else
 	if (current_term->TI_cuf)
 		tputs_x(tparm1(current_term->TI_cuf, num));
 	else if (current_term->TI_mrcup)
@@ -1423,7 +1222,6 @@ void term_right (int num)
 	else if (current_term->TI_cuf1)
 		while (num--)
 			tputs_x(current_term->TI_cuf1);
-#endif
 }
 
 /*
@@ -1483,42 +1281,8 @@ void term_repeat (unsigned char c, int rep)
  */
 void term_scroll (int top, int bot, int n)
 {
-#ifdef GUI
-        gui_scroll(top, bot, n);
-#else
       int i,oneshot=0,rn,sr,er;
       char thing[128], final[128], start[128];
-#ifdef __EMX__
-      pair[0] = ' '; pair[1] = 7;
-      if (n > 0) VioScrollUp(top, 0, bot, output_screen->co, n, (PBYTE)&pair, (HVIO) vio_screen);
-      else if (n < 0) { n = -n; VioScrollDn(top, 0, bot, output_screen->co, n, (PBYTE)&pair, (HVIO) vio_screen); }
-#ifndef __EMXX__
-      return;
-#endif
-#elif defined(WINNT)
-
-	/* It seems that Windows 95/98 has a problem with scrolling
-	   when you set the scroll area to something other than the 
-	   default, using current_term->TI_csr, so this API call will scroll the 
-	   text instead. */
-
-	SMALL_RECT src;
-	COORD dest;
-	CHAR_INFO chr;
-			
-	src.Left = gscrbuf.srWindow.Left;
-	src.Top = top+n;
-	src.Right = gscrbuf.srWindow.Right;
-	src.Bottom = bot;
-										
-	dest.X = 0;
-	dest.Y = top;
-									
-	chr.Char.AsciiChar = ' ';
-	chr.Attributes = 0;
-	ScrollConsoleScreenBuffer(ghstdout, &src, NULL, dest, &chr);
-        return;																        
-#endif
 
 	/* Some basic sanity checks */
 	if (n == 0 || top == bot || bot < top)
@@ -1669,7 +1433,6 @@ void term_scroll (int top, int bot, int n)
 	term_gotoxy (0, er);
 	if (final[0])
 		tputs_x(final);
-#endif
 }
 
 /*
@@ -1749,25 +1512,17 @@ char *term_getsgr (int opt, int fore, int back)
 
 extern	int term_eight_bit (void)
 {
-#ifdef GUI
-	return 1;
-#else
 	if (dumb_mode)
 		return 1;
 	return (((newb.c_cflag) & CSIZE) == CS8) ? 1 : 0;
-#endif
 }
 
 extern	void term_beep (void)
 {
 	if (get_int_var(BEEP_VAR))
 	{
-#ifdef __EMX__
-		DosBeep(1000, 200);
-#else
 		tputs_x(current_term->TI_bel);
 		term_flush();
-#endif
 	}
 }
 

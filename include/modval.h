@@ -683,16 +683,6 @@ extern Function_ptr *global;
 #define get_time(a) BX_get_time(a)
 #endif /* MAIN_SOURCE */
 
-#ifdef GUI
-#ifndef MAIN_SOURCE
-#define lastclicklinedata ((char *) *global[LASTCLICKLINEDATA])
-#define contextx ((int) *((int *)global[CONTEXTX]))
-#define contexty ((int) *((int *)global[CONTEXTY]))
-#define guiipc ((int) *((int *)global[GUIIPC]))
-#endif
-#define gui_mutex_lock() ((void (*)(void)) global[GUI_MUTEX_LOCK])()
-#define gui_mutex_unlock() ((void (*)(void))global[GUI_MUTEX_UNLOCK])()
-#endif
 
 #endif /* WTERM_C */
 #endif

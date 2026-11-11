@@ -381,11 +381,7 @@ static void do_dns_lookup(DNS_QUEUE *dns)
 	else {
 		temp = gethostbyname(dns->in);
 		if (temp)
-#if defined(_Windows)
-			memcpy(&temp1, temp->h_addr, temp->h_length);
-#else
 			memcpy((caddr_t)&temp1, temp->h_addr, temp->h_length);
-#endif
 		else
 			return;
 	}
