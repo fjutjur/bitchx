@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""/IG and its siblings turn the server's USERHOST reply into ignore masks.
+
+Usage: python3 tests/userhost_ignore.py /absolute/path/to/BitchX
+The reply's user and host are as long as the server likes.  The client has
+to survive them, and the ignore list has to hold the right mask or nothing.
+"""
+import re
+import time
+import unittest
+
+from network_regression import Client  # consumes the binary path
+
+# ":s 302 x :v=+" USER "@a" in the longest line the client reads (2045 bytes).
+LONGEST_USER = 2030
+# "*" USER "@*a ALL -CRAP -PUBLIC" in the 2048 bytes the command has room for.
+LAST_USER_THAT_FITS = 2026
+# cluster() returns at most 128 bytes: "*" and this much host.
+LAST_HOST_THAT_FITS = 127
+REFUSED = b"too long for an ignore mask"
+
+
+class IgnoreTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.addCleanup(self.client.close)
+        self.step = 0
+        # The client asks for its own user@host when it connects; replies
+        # are matched to requests in order, so answer that one first.
+        self.assertIn(b"USERHOST bxreview", self.client.received)
+        self.client.send(b":s 302 bxreview :bxreview=+x@y\r\n")
+        self.barrier("own-userhost")
+
+    def tearDown(self):
+        c = self.client
+        if c.process.poll() is None:
+            c.command("/quit regression complete")
+        c.process.wait(timeout=5)
+        c.reader.join(timeout=2)
+        self.assertEqual(c.process.returncode, 0, c.output[-3000:])
+        self.assertNotIn(b"runtime error:", c.output)
+        self.assertNotIn(b"ERROR: AddressSanitizer", c.output)
+        self.assertNotIn(b"buffer overflow detected", c.output)
+
+    def barrier(self, what):
+        self.step += 1
+        self.client.barrier(f"{what}-{self.step}")
+
+    def reply(self, command, user, host, nick="v"):
+        """Run an ignore command and answer its USERHOST with user@host."""
+        c = self.client
+        c.command(f"/{command} {nick}")
+        c.wait_wire(lambda line: line.upper() == b"USERHOST " + nick.upper().encode())
+        line = f":s 302 x :{nick}=+{user}@{host}\r\n".encode()
+        self.assertLessEqual(len(line) - 2, 2045, "the client would drop this line")
+        c.send(line)
+        self.barrier("replied")
+
+    def ignores(self):
+        """(entries, length, text without its u's) of the whole ignore list."""
+        c = self.client
+        self.step += 1
+        tag = f"igstate-{self.step}"
+        c.command(f"/eval echo $toupper({tag}) $numwords($igmask(*)) "
+                  "$strlen($igmask(*)) <$strip(u $igmask(*))>")
+        self.barrier("listed")
+        found = re.search(tag.upper().encode() + rb" (\d+) (\d+) <([^>]*)>", bytes(c.output))
+        self.assertTrue(found, c.output[-1500:])
+        return int(found[1]), int(found[2]), found[3].decode()
+
+    def clear(self):
+        self.client.command("/eval ignore $igmask(*) none")
+        self.assertEqual(self.ignores(), (0, 0, ""))
+
+    def assert_refused(self, times=1):
+        self.assertEqual(self.client.output.count(REFUSED), times, self.client.output[-1500:])
+        self.assertEqual(self.ignores(), (0, 0, ""))
+
+    def user_mask(self, length):
+        return (1, len("*!*") + length + len("@*a"), "*!*@*a")
+
+    def host_mask(self, length):
+        return (1, len("*!*@*") + length, "*!*@*")
+
+    def test_ig_user_at_and_past_the_limit(self):
+        for command in ("ig", "igt", "ig +user"):
+            with self.subTest(command=command):
+                self.reply(command, "u" * LAST_USER_THAT_FITS, "a")
+                self.assertEqual(self.ignores(), self.user_mask(LAST_USER_THAT_FITS))
+                self.clear()
+        self.assertNotIn(REFUSED, self.client.output)
+
+    def test_ig_refuses_user_that_does_not_fit(self):
+        refused = 0
+        for command in ("ig", "igt", "ig +user"):
+            for length in (LAST_USER_THAT_FITS + 1, LONGEST_USER):
+                with self.subTest(command=command, length=length):
+                    self.reply(command, "u" * length, "a")
+                    refused += 1
+                    self.assert_refused(refused)
+
+    def test_igh_host_at_and_past_the_limit(self):
+        refused = 0
+        for command in ("igh", "ight", "ig +host"):
+            with self.subTest(command=command):
+                self.reply(command, "i", "u" * LAST_HOST_THAT_FITS)
+                self.assertEqual(self.ignores(), self.host_mask(LAST_HOST_THAT_FITS))
+                self.clear()
+                for length in (LAST_HOST_THAT_FITS + 1, 2000):
+                    self.reply(command, "i", "u" * length)
+                    refused += 1
+                    self.assert_refused(refused)
+
+    def test_ig_user_refuses_host_cluster_would_cut(self):
+        self.reply("ig", "i", "u" * (LAST_HOST_THAT_FITS + 1))
+        self.assert_refused()
+
+    def test_unig_with_long_replies(self):
+        c = self.client
+        self.reply("igh", "i", "a")
+        listed = self.ignores()
+        self.assertEqual(listed, (1, len("*!*@*a"), "*!*@*a"))
+        # An unignore by host that cluster() would cut matches nothing.
+        self.reply("unigh", "i", "u" * (LAST_HOST_THAT_FITS + 1))
+        self.assertEqual(c.output.count(REFUSED), 1, c.output[-1500:])
+        self.assertEqual(self.ignores(), listed)
+        # nick!user@host is only compared with the list, and it fits.
+        self.reply("unig", "u" * LONGEST_USER, "a")
+        self.assertEqual(self.ignores(), (0, 0, ""))
+        self.assertEqual(c.output.count(REFUSED), 1, c.output[-1500:])
+
+    def test_ig_from_channel_userhost(self):
+        # No USERHOST is sent for somebody the client shares a channel with.
+        c = self.client
+        c.send(b":bxreview!x@y JOIN #c\r\n")
+        for nick, length in (("fits", LAST_USER_THAT_FITS), ("long", LAST_USER_THAT_FITS + 1)):
+            c.send(f":{nick}!{'u' * length}@a JOIN #c\r\n".encode())
+        self.barrier("joined")
+        asked = len(c.received)
+        c.command("/ig long")
+        self.barrier("ignored")
+        self.assert_refused()
+        c.command("/ig fits")
+        self.barrier("ignored")
+        self.assertEqual(self.ignores(), self.user_mask(LAST_USER_THAT_FITS))
+        self.assertFalse([line for line in c.received[asked:]
+                          if line.upper().startswith(b"USERHOST")])
+
+    def test_timed_ignore_expires(self):
+        c = self.client
+        c.command("/set IGNORE_TIME 1")
+        self.reply("igt", "u" * LAST_USER_THAT_FITS, "a")
+        self.assertEqual(self.ignores(), self.user_mask(LAST_USER_THAT_FITS))
+        end = time.monotonic() + 8
+        while self.ignores()[0] and time.monotonic() < end:
+            time.sleep(0.2)
+        self.assertEqual(self.ignores(), (0, 0, ""))
+
+    def test_timed_ignore_keeps_its_tail(self):
+        # The timer's command is the time, the mask and NONE.  With a long
+        # time and the longest mask it has to stay whole: without NONE the
+        # timer removes nothing.
+        c = self.client
+        c.command("/set IGNORE_TIME 100000000")
+        self.reply("igt", "u" * LAST_USER_THAT_FITS, "a")
+        self.assertEqual(self.ignores(), self.user_mask(LAST_USER_THAT_FITS))
+        for ref in range(1, 6):
+            c.command(f"/eval echo $toupper(timer-tail) $strlen($timer({ref}))"
+                      f" <$right(5 $timer({ref}))>")
+        self.barrier("timers-shown")
+        found = [tail for size, tail in
+                 re.findall(rb"TIMER-TAIL (\d+) <([^>]*)>", bytes(c.output))
+                 if int(size) > LAST_USER_THAT_FITS]
+        self.assertEqual(found, [b" NONE"], c.output[-1500:])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

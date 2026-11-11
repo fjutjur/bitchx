@@ -29,6 +29,7 @@ done
 run python3 tests/network_regression.py "$client"
 run python3 tests/server_hook_identity.py "$client"
 run python3 tests/exec_write_hook.py "$client"
+run python3 tests/userhost_ignore.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
