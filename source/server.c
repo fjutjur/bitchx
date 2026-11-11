@@ -535,20 +535,30 @@ static void server_local_address(int server, int des)
 #ifdef NON_BLOCKING_CONNECTS
 /*
  * While other addresses of a pending connect are waiting, the current one
- * gets an equal share of what is left of CONNECT_TIMEOUT, at least a
- * second, so that an address that never answers cannot use all of it.
+ * gets an equal share of what is left of CONNECT_TIMEOUT, so that an
+ * address that never answers cannot use all of it.  The share is not
+ * rounded to whole seconds: with more addresses than seconds, each must
+ * still get its turn.
  */
 static void server_address_deadline(int i)
 {
 	int timeout = get_int_var(CONNECT_TIMEOUT_VAR);
 	double share;
+	long usec;
 
 	get_time(&server_alt[i].time);
 	if (timeout <= 0 || !server_alt[i].alt)
 		return;
 	share = (timeout - time_since(&server_list[i].connect_time)) /
 		(connect_alt_left(server_alt[i].alt) + 1);
-	server_alt[i].time.tv_sec += share < 1 ? 1 : (long)share;
+	if (share <= 0)
+		return;
+	/* A day at most, which a 32-bit time_t can add to the clock. */
+	if (share > 86400)
+		share = 86400;
+	usec = server_alt[i].time.tv_usec + (long)((share - (long)share) * 1000000);
+	server_alt[i].time.tv_sec += (long)share + usec / 1000000;
+	server_alt[i].time.tv_usec = usec % 1000000;
 }
 
 /*

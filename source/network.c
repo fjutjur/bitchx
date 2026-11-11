@@ -19,6 +19,7 @@ CVS_REVISION(network_c)
 
 #define MAIN_SOURCE
 #include "modval.h"
+#include <poll.h>
 
 #ifdef HAVE_SYS_UN_H
 #include <sys/un.h>
@@ -142,36 +143,16 @@ char *socks5_error(char cd)
 	}
 }
 
+#endif
+#if !defined(WTERM_C) || defined(IPV6)
+
 /* A single deadline covers the whole proxy exchange, including short I/O.
- * The socket is nonblocking while select waits, so a slow peer cannot trap
- * a later read or write past the deadline. */
+ * The socket is nonblocking while poll waits, so a slow peer cannot trap
+ * a later read or write past the deadline.  Blocking connects use it too. */
 typedef struct {
 	int fd, flags;
 	struct timespec end;
 } SocksIO;
-
-/* CONNECT_TIMEOUT goes up to INT_MAX, more than a 32-bit time_t can add
- * to the clock.  No proxy exchange needs more than a day. */
-#define SOCKS_MAX_SECONDS 86400
-
-/* The deadline for everything done through the proxy for one connection:
- * the connects to it and the SOCKS5 and SOCKS4 exchanges together. */
-static int socks_deadline(struct timespec *end)
-{
-	int seconds = get_int_var(CONNECT_TIMEOUT_VAR);
-	/* The largest time_t; it is a signed type wherever this builds. */
-	const time_t time_max = (time_t)((((time_t)1 << (sizeof(time_t) * CHAR_BIT - 2)) - 1) * 2 + 1);
-	if (seconds <= 0)
-		seconds = 30;
-	else if (seconds > SOCKS_MAX_SECONDS)
-		seconds = SOCKS_MAX_SECONDS;
-	if (clock_gettime(CLOCK_MONOTONIC, end) < 0)
-		return -1;
-	if (end->tv_sec > time_max - seconds)
-		return errno = ERANGE, -1;
-	end->tv_sec += seconds;
-	return 0;
-}
 
 /* The time left before the deadline in *wait; 0 once it has passed. */
 static int socks_time_left(const struct timespec *end, struct timeval *wait)
@@ -191,7 +172,7 @@ static int socks_time_left(const struct timespec *end, struct timeval *wait)
 
 static int socks_begin(SocksIO *sx, int fd, const struct timespec *end)
 {
-	if (fd < 0 || fd >= FD_SETSIZE)
+	if (fd < 0)
 		return -1;
 	sx->fd = fd;
 	sx->end = *end;
@@ -238,14 +219,14 @@ static int socks_wait(SocksIO *sx, int writing)
 	for (;;)
 	{
 		struct timeval wait;
-		fd_set ready;
+		struct pollfd ready;
 		int n;
 		if (!socks_time_left(&sx->end, &wait))
 			return errno = ETIMEDOUT, -1;
-		FD_ZERO(&ready);
-		FD_SET(sx->fd, &ready);
-		n = select(sx->fd + 1, writing ? NULL : &ready,
-			writing ? &ready : NULL, NULL, &wait);
+		/* poll(), not select(): the descriptor may be above FD_SETSIZE. */
+		ready.fd = sx->fd;
+		ready.events = writing ? POLLOUT : POLLIN;
+		n = poll(&ready, 1, wait.tv_sec * 1000 + (wait.tv_usec + 999) / 1000);
 		if (n > 0)
 			return 0;
 		if (!n)
@@ -253,6 +234,61 @@ static int socks_wait(SocksIO *sx, int writing)
 		if (errno != EINTR)
 			return -1;
 	}
+}
+
+/*
+ * Connect without blocking past the deadline.  An alarm cannot bound a
+ * blocking connect: it has whole seconds only, alarm(0) cancels it, and a
+ * signal that arrives before connect() leaves it unbounded.
+ */
+static int socks_connect_proxy(int fd, struct sockaddr *to, socklen_t to_len, const struct timespec *end)
+{
+	SocksIO sx;
+	struct timeval left;
+	int ok = 0, error = 0;
+	socklen_t len = sizeof error;
+	if (!socks_time_left(end, &left))
+		return errno = ETIMEDOUT, 0;
+	if (socks_begin(&sx, fd, end) < 0)
+		return 0;
+	if (!connect(fd, to, to_len))
+		ok = 1;
+	else if ((errno == EINPROGRESS || errno == EINTR) && !socks_wait(&sx, 1))
+	{
+		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0)
+			;
+		else if (error)
+			errno = error;
+		else
+			ok = 1;
+	}
+	return socks_end(&sx, ok);
+}
+
+#endif
+#ifndef WTERM_C
+
+/* CONNECT_TIMEOUT goes up to INT_MAX, more than a 32-bit time_t can add
+ * to the clock.  No proxy exchange needs more than a day. */
+#define SOCKS_MAX_SECONDS 86400
+
+/* The deadline for everything done through the proxy for one connection:
+ * the connects to it and the SOCKS5 and SOCKS4 exchanges together. */
+static int socks_deadline(struct timespec *end)
+{
+	int seconds = get_int_var(CONNECT_TIMEOUT_VAR);
+	/* The largest time_t; it is a signed type wherever this builds. */
+	const time_t time_max = (time_t)((((time_t)1 << (sizeof(time_t) * CHAR_BIT - 2)) - 1) * 2 + 1);
+	if (seconds <= 0)
+		seconds = 30;
+	else if (seconds > SOCKS_MAX_SECONDS)
+		seconds = SOCKS_MAX_SECONDS;
+	if (clock_gettime(CLOCK_MONOTONIC, end) < 0)
+		return -1;
+	if (end->tv_sec > time_max - seconds)
+		return errno = ERANGE, -1;
+	end->tv_sec += seconds;
+	return 0;
 }
 
 static int socks_transfer(SocksIO *sx, void *data, size_t len, int writing)
@@ -441,35 +477,6 @@ int socks5_connect(int s, int portnum, struct sockaddr_foobar *server)
 	return socks5_exchange(s, server, &end);
 }
 
-/*
- * Connect to the proxy without blocking.  An alarm cannot bound a blocking
- * connect to a deadline: it has whole seconds only, alarm(0) cancels it,
- * and a signal that arrives before connect() leaves it unbounded.
- */
-static int socks_connect_proxy(int fd, struct sockaddr_in *proxy, const struct timespec *end)
-{
-	SocksIO sx;
-	struct timeval left;
-	int ok = 0, error = 0;
-	socklen_t len = sizeof error;
-	if (!socks_time_left(end, &left))
-		return errno = ETIMEDOUT, 0;
-	if (socks_begin(&sx, fd, end) < 0)
-		return 0;
-	if (!connect(fd, (struct sockaddr *)proxy, sizeof *proxy))
-		ok = 1;
-	else if ((errno == EINPROGRESS || errno == EINTR) && !socks_wait(&sx, 1))
-	{
-		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0)
-			;
-		else if (error)
-			errno = error;
-		else
-			ok = 1;
-	}
-	return socks_end(&sx, ok);
-}
-
 int handle_socks(int fd, struct sockaddr_foobar addr, char *host, int portnum)
 {
 	struct sockaddr_in proxy;
@@ -494,7 +501,7 @@ int handle_socks(int fd, struct sockaddr_foobar addr, char *host, int portnum)
 		close(fd);
 		return -1;
 	}
-	if (!socks_connect_proxy(fd, &proxy, &end))
+	if (!socks_connect_proxy(fd, (struct sockaddr *)&proxy, sizeof proxy, &end))
 	{
 		bitchsay("Unable to connect to SOCKS5 proxy: %s", strerror(errno));
 		close(fd);
@@ -540,7 +547,7 @@ int handle_socks(int fd, struct sockaddr_foobar addr, char *host, int portnum)
 				return -1;
 			}
 		}
-		if (!socks_connect_proxy(fd, &proxy, &end))
+		if (!socks_connect_proxy(fd, (struct sockaddr *)&proxy, sizeof proxy, &end))
 		{
 			bitchsay("Unable to connect to SOCKS4 proxy: %s", strerror(errno));
 			close(fd);
@@ -572,10 +579,11 @@ struct connect_alt {
 
 /*
  * Open a socket for one resolved address and connect it, or start to.
- * "seconds" bounds a blocking connect.  Returns the descriptor or an error
- * of connect_by_number(), with errno from the call that failed.
+ * A blocking connect with "end" waits until then at the latest.  Returns
+ * the descriptor or an error of connect_by_number(), with errno from the
+ * call that failed.
  */
-static int connect_address(struct addrinfo *res, unsigned short port, int nonblocking, int seconds)
+static int connect_address(struct addrinfo *res, unsigned short port, int nonblocking, const struct timespec *end)
 {
 	struct sockaddr_foobar server;
 	struct addrinfo hints = { 0 };
@@ -618,14 +626,12 @@ static int connect_address(struct addrinfo *res, unsigned short port, int nonblo
 	if (nonblocking && set_non_blocking(fd) < 0)
 		return close(fd), -4;
 #endif
-	alarm(seconds);
-	if (connect(fd, (struct sockaddr *)&server, res->ai_addrlen) < 0 && errno != EINPROGRESS)
+	if (!nonblocking && end ? !socks_connect_proxy(fd, (struct sockaddr *)&server, res->ai_addrlen, end) :
+	    connect(fd, (struct sockaddr *)&server, res->ai_addrlen) < 0 && errno != EINPROGRESS)
 	{
 		saved_errno = errno;
-		alarm(0);
 		return close(fd), errno = saved_errno, -4;
 	}
-	alarm(0);
 	return fd;
 }
 #endif
@@ -660,7 +666,7 @@ int connect_next_address(int fd, struct connect_alt **alt)
 		struct addrinfo *res = (*alt)->next;
 
 		(*alt)->next = res->ai_next;
-		if ((new_fd = connect_address(res, (*alt)->port, 1, 0)) < 0)
+		if ((new_fd = connect_address(res, (*alt)->port, 1, NULL)) < 0)
 			continue;
 		if (!(*alt)->next)
 			connect_alt_free(alt);
@@ -859,7 +865,7 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 		struct addrinfo *res_list, *res;
 		int timeout = get_int_var(CONNECT_TIMEOUT_VAR);
 		int left = 0, saved_errno = 0;
-		time_t end = time(NULL) + timeout;
+		struct timespec end;
 #else
 		struct hostent *hp;
 		struct sockaddr_in localaddr;
@@ -906,25 +912,48 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 #endif
 			for (res = res_list; res; res = res->ai_next)
 				left++;
+			/* No connect needs more than a day; a 32-bit time_t could
+			 * not hold the clock plus CONNECT_TIMEOUT's largest values. */
+			if (timeout > 86400)
+				timeout = 86400;
+			if (timeout > 0 && !nonblocking)
+			{
+				if (clock_gettime(CLOCK_MONOTONIC, &end) < 0)
+					timeout = 0;
+				else
+					end.tv_sec += timeout;
+			}
 
 			for (res = res_list; res; res = res->ai_next, left--)
 			{
-				int seconds = 0;
+				struct timespec share, *until = NULL;
 
 				if (timeout > 0 && !nonblocking)
 				{
-					time_t now = time(NULL);
+					struct timespec now;
+					double rest;
 
-					if (now >= end)
+					if (clock_gettime(CLOCK_MONOTONIC, &now) < 0 ||
+					    (rest = (end.tv_sec - now.tv_sec) +
+						    (end.tv_nsec - now.tv_nsec) / 1e9) <= 0)
 					{
 						fd = -4;
 						saved_errno = ETIMEDOUT;
 						break;
 					}
-					if ((seconds = (end - now) / left) < 1)
-						seconds = 1;
+					/* An equal share of what is left, to the nanosecond. */
+					rest /= left;
+					share = now;
+					share.tv_sec += (time_t)rest;
+					share.tv_nsec += (long)((rest - (time_t)rest) * 1e9);
+					if (share.tv_nsec >= 1000000000)
+					{
+						share.tv_nsec -= 1000000000;
+						share.tv_sec++;
+					}
+					until = &share;
 				}
-				fd = connect_address(res, *portnum, nonblocking, seconds);
+				fd = connect_address(res, *portnum, nonblocking, until);
 				saved_errno = errno;
 				if (fd >= 0)
 					break;
