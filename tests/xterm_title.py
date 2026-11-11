@@ -20,6 +20,8 @@ import tempfile
 import termios
 import time
 
+from compat import report
+
 binary = str(Path(sys.argv[1]).resolve())
 OPENER = b'\x1b]'
 # BEL would close the title; what follows it would then be read by the
@@ -247,14 +249,16 @@ for locale in ('C.UTF-8', 'C'):
                 session.type('/fset XTERM_TITLE %R$0%n [$1] %B$2%n')
             session.type('/set TRANSLATION ' + table)
             session.sync('table')
-            if b'character table' in session.output:
-                # The tables are read from the compiled-in install path.
-                print(locale + ': SKIP translation table ' + table + ' is not installed')
-                continue
-            expect(session.join(channel, 'translated'), ending)
+            # The tables are read from the compiled-in install path.
+            installed = b'character table' not in session.output
+            if installed:
+                expect(session.join(channel, 'translated'), ending)
         finally:
             session.close()
         assert session.returncode == 0, session.returncode
+        if not installed:
+            report('SKIP', f'{locale}: translation table {table} is not installed'
+                   + (' (title format with colours)' if colours else ''))
     print(locale + ': terminal title carries no control bytes PASS')
 
 # Without a terminal (-d) no title sequence is written at all.
