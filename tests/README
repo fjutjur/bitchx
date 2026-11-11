@@ -19,9 +19,10 @@ What you need
  - The openssl command, to make throwaway certificates.  It must accept
    req -addext (OpenSSL 1.1.1 or later, or a current LibreSSL).
  - A UTF-8 locale named C.UTF-8 or en_US.UTF-8.
- - Optional: ASan and UBSan in the compiler.  The C fixtures are built
-   with them where they work, with UBSan alone where ASan is missing, and
-   without sanitizers otherwise; the run says which.
+ - Optional: ASan and UBSan in the compiler.  The run probes for them
+   with an empty program.  The C fixtures are built with both where that
+   works, with UBSan alone where ASan does not, and without sanitizers
+   otherwise.  Anything less than both is reported at the end of the run.
  - Optional: timeout (or gtimeout).  Python is used when neither exists.
 
 
@@ -34,13 +35,27 @@ or, the same thing without make:
 
     sh tests/run.sh [path/to/BitchX]
 
-The default client is source/BitchX in the tree that holds the tests.  A
-run takes about two minutes and ends with "All configured regression tests
-passed."; the first failing test stops the run with a non-zero status.
+A run takes about two minutes and ends with "All configured regression
+tests passed."; the first failing test stops the run with a non-zero
+status.
 
-A test script that cannot work on the platform prints a line starting
-with SKIP and is counted at the end; it is not a failure.  Some Python
-tests print SKIP for single cases in the same way.
+A build in a separate directory (mkdir b && cd b && ../configure && make)
+is supported: make check in that directory tests that build with its own
+include/defs.h.  Without make, give run.sh the client in the build tree,
+or set BX_BUILD_DIR to the build tree.  The source tree must not be
+configured as well; run.sh refuses that combination.  Without an
+argument or BX_BUILD_DIR, the client is source/BitchX in the tree that
+holds the tests.
+
+A test that cannot work on the platform prints a line starting with SKIP
+and is not a failure; a check that ran in reduced form prints NOTE.  A
+skip is decided by a probe that does not involve the test's own code (an
+empty program, a trivial LD_PRELOAD library).  Where the probe passes,
+the test must build and pass.  The run ends by listing and counting every
+SKIP and NOTE, and its last line then reads "All regression tests that
+could run here passed (N skipped or reduced)."  With BX_TEST_STRICT=1 any
+such item makes the run fail; use that where everything is expected to
+run, as on Linux with gcc.
 
 The suite runs under nice -n 19.  Where systemd-run --user works it also
 runs in a scope limited to two CPUs and 2G of memory.  BX_TEST_CAP
@@ -109,7 +124,8 @@ What is not covered
  - regress_remw.irc is an upstream script for the $remw() function, to be
    loaded into a running client; run.sh does not run it.
  - The installed client.  The tests run a binary from a build tree.
- - The fixtures are sanitizer builds; the client under test is whatever
+ - Sanitizers on the client.  The C fixtures are sanitizer builds when
+   the probes described above succeed; the client under test is whatever
    you built, normally without sanitizers.
 
 
@@ -123,9 +139,9 @@ the systems they are meant for:
  - Fixtures that link a single object of the client need a linker with
    --gc-sections.  Without it (macOS) display-boundaries, identd-request,
    test_sasl, nonblocking and test_tls_policy are skipped.
- - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  On macOS
-   dcc_receive_integrity and three cases of test_tls_connections are
-   skipped.
+ - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
+   trivial preloaded library has no effect (macOS), dcc_receive_integrity
+   and three cases of test_tls_connections are skipped.
  - CPU time of the client is read from /proc on Linux and from ps
    elsewhere.  detach_removed compares listening sockets only where Linux
    /proc exists.
