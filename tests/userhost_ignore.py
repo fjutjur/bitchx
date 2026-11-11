@@ -228,6 +228,41 @@ class IgnoreTests(unittest.TestCase):
         self.assertNotIn(UNUSABLE, self.client.output)
         self.assertNotIn(REFUSED, self.client.output)
 
+    def test_ipv6_prefix_ignores_its_64_only(self):
+        # /IGH on an IPv6 user ignores the /64 the address is in, as the
+        # server writes it: the neighbours in it and nobody outside it.
+        c = self.client
+        self.reply("igh", "i", "2001:db8:0:1::5")
+        mask = "*!*@2001:db8:0:1:*"
+        self.assertEqual(self.ignores(), (1, len(mask), mask))
+        for nick, host in (("self", "2001:db8:0:1::5"), ("sibling", "2001:db8:0:1:9::1"),
+                           ("upper", "2001:DB8:0:1::A"), ("next", "2001:db8:0:2::5"),
+                           ("ten", "2001:db8:0:10::5"), ("short", "2001:db8::5")):
+            c.send(f":{nick}!x@{host} PRIVMSG bxreview :said-by-{nick}\r\n".encode())
+        self.barrier("messages")
+        for nick in ("next", "ten", "short"):
+            self.assertIn(f"said-by-{nick}".encode(), c.output)
+        for nick in ("self", "sibling", "upper"):
+            self.assertNotIn(f"said-by-{nick}".encode(), c.output)
+        self.reply("unigh", "i", "2001:db8:0:1::77")
+        self.assertEqual(self.ignores(), (0, 0, ""))
+        self.reply("ig", "i", "2001:db8:0:1::5")
+        mask = "*!*i@2001:db8:0:1:*"
+        self.assertEqual(self.ignores(), (1, len(mask), mask))
+        self.assertNotIn(UNUSABLE, c.output)
+
+    def test_ipv6_lookalike_is_still_refused(self):
+        # The "*" in a prefix mask is ours.  One that the server sends is
+        # not, with however much of an address in front of it.
+        unusable = 0
+        for command in ("igh", "ig"):
+            for host in ("2001:db8:0:1:*", "2001:db8:0:1::5,x", "2001:db8:0:1::?",
+                         "2001:db8:0:1::5!x", "*:db8:0:1::5"):
+                with self.subTest(command=command, host=host):
+                    self.reply(command, "i", host)
+                    unusable += 1
+                    self.assert_unusable(unusable)
+
     def test_long_host_with_a_short_cluster(self):
         host = "x" * 60 + "." + "y" * 60 + ".example.com"
         self.assertGreater(len(host), LAST_HOST_THAT_FITS)
