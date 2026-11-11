@@ -150,14 +150,26 @@ typedef struct {
 	struct timespec end;
 } SocksIO;
 
+/* CONNECT_TIMEOUT goes up to INT_MAX, more than a 32-bit time_t can add
+ * to the clock.  No proxy exchange needs more than a day. */
+#define SOCKS_MAX_SECONDS 86400
+
 /* The deadline for everything done through the proxy for one connection:
  * the connects to it and the SOCKS5 and SOCKS4 exchanges together. */
 static int socks_deadline(struct timespec *end)
 {
 	int seconds = get_int_var(CONNECT_TIMEOUT_VAR);
+	/* The largest time_t; it is a signed type wherever this builds. */
+	const time_t time_max = (time_t)((((time_t)1 << (sizeof(time_t) * CHAR_BIT - 2)) - 1) * 2 + 1);
+	if (seconds <= 0)
+		seconds = 30;
+	else if (seconds > SOCKS_MAX_SECONDS)
+		seconds = SOCKS_MAX_SECONDS;
 	if (clock_gettime(CLOCK_MONOTONIC, end) < 0)
 		return -1;
-	end->tv_sec += seconds > 0 ? seconds : 30;
+	if (end->tv_sec > time_max - seconds)
+		return errno = ERANGE, -1;
+	end->tv_sec += seconds;
 	return 0;
 }
 

@@ -10,10 +10,12 @@ int use_socks;
 static Function_ptr functions[GET_INT_VAR + 1];
 Function_ptr *global = functions;
 
+static int connect_timeout = 2;
+
 static int timeout_var(enum VAR_TYPES var)
 {
 	(void)var;
-	return 2;
+	return connect_timeout;
 }
 
 /* Everything the client would have shown the user. */
@@ -365,6 +367,17 @@ static void run_large_write(void)
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+/* CONNECT_TIMEOUT at its largest still gives a deadline the clock holds. */
+static void run_long_timeout(void)
+{
+	struct timespec start, end;
+	connect_timeout = INT_MAX;
+	assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
+	assert(socks_deadline(&end) == 0);
+	assert(end.tv_sec > start.tv_sec && end.tv_sec - start.tv_sec <= 86400 + 1);
+	connect_timeout = 2;
+}
+
 int main(void)
 {
 	int which;
@@ -379,6 +392,7 @@ int main(void)
 	run_deadline();
 	run_unresolved();
 	run_large_write();
+	run_long_timeout();
 	puts("SOCKS4/5 exact frames, short writes, timeout, fallback and malformed replies: PASS");
 	return 0;
 }
