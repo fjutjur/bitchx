@@ -4648,8 +4648,7 @@ SocketList *s;
 	if ((s = find_dcc(host, "ftpopen", NULL, DCC_FTPOPEN, 0, -1, -1)))
 	{
 		put_it("%s", convert_output_format("$G %GFTP%n A previous DCC FTP to $0 exists", "%s", host));
-		new_free(&host);
-		return;
+		goto failed;
 	}
 		
 #ifdef IPV6
@@ -4668,8 +4667,7 @@ SocketList *s;
 		if (getaddrinfo(host, NULL, &hints, &res) || !res)
 		{
 			put_it("%s", convert_output_format("$G %gFTP%n $0 has no IPv4 address, and FTP here needs one", "%s", host));
-			new_free(&host);
-			return;
+			goto failed;
 		}
 		inet_ntop(AF_INET, &((struct sockaddr_in *)res->ai_addr)->sin_addr, ipv4, sizeof ipv4);
 		freeaddrinfo(res);
@@ -4681,8 +4679,7 @@ SocketList *s;
 #endif
 	{
 		put_it("%s", convert_output_format("$G %gFTP%n command failed connect", NULL, NULL));
-		new_free(&host);
-		return;
+		goto failed;
 	}
 	else
 	{
@@ -4708,6 +4705,12 @@ SocketList *s;
 	strcat(t_host, host);
 	addtabkey(t_host, "msg", 0);
 	return;
+
+	/* Nothing was handed on: free what was made for it. */
+failed:
+	new_free(&host);
+	new_free(&pass);
+	new_free(&dir);
 }
 
 

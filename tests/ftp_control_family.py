@@ -4,6 +4,7 @@
 Usage: python3 tests/ftp_control_family.py source/BitchX
 The FTP servers are loopback listeners.
 """
+from pathlib import Path
 import socket
 import threading
 import time
@@ -69,6 +70,38 @@ try:
 finally:
     close(c)
 print("PASS /DCC FTP to a host name connects to its IPv4 address", flush=True)
+
+def rss_kb(pid):
+    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        if line.startswith("VmRSS:"):
+            return int(line.split()[1])
+    raise AssertionError("no VmRSS")
+
+
+def refusals(c, host, count, marker):
+    """Refused /DCC FTP attempts with a long password; the size after them."""
+    password = "p" * 1000
+    for i in range(count):
+        c.command(f"/dcc ftp {host} tester {password}")
+    c.barrier(marker)
+    return rss_kb(c.process.pid)
+
+
+# A refused /DCC FTP keeps nothing it allocated for the attempt: repeated
+# with a long password, it does not make the client grow.
+if not Path("/proc/self/status").exists():
+    report("SKIP", "1 case: no /proc to read the client's size from")
+else:
+    c = Client()
+    try:
+        # In an IPv6 build ::1 has no IPv4 address; in an IPv4 build it
+        # does not resolve.  Either way the attempt is refused.
+        before = refusals(c, "::1", 300, "ftp-warm")
+        after = refusals(c, "::1", 3000, "ftp-repeated")
+        assert after - before < 1500, (before, after)
+    finally:
+        close(c)
+    print("PASS a refused /DCC FTP frees its password", flush=True)
 
 # A host with only an IPv6 address is not connected to.
 try:
