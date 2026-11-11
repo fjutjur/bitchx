@@ -587,8 +587,9 @@ BUILT_IN_COMMAND(execcmd)
 #if !defined(WINNT) && !defined(__EMX__)
 			setsid();
 #endif			
-			setgid(getgid());
-			setuid(getuid());
+			/* never go on with privileges that could not be dropped */
+			if (setgid(getgid()) || setuid(getuid()))
+				_exit(127);
 			my_signal(SIGINT, SIG_IGN, 0);
 			my_signal(SIGQUIT, SIG_DFL, 0);
 			my_signal(SIGSEGV, SIG_DFL, 0);

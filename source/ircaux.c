@@ -1368,8 +1368,9 @@ FILE *open_compression (char *executable, char *filename, int hook)
 #if !defined(WINNT) && !defined(__EMX__)
 			setsid();
 #endif			
-			setgid(getgid());
-			setuid(getuid());
+			/* never go on with privileges that could not be dropped */
+			if (setgid(getgid()) || setuid(getuid()))
+				_exit(127);
 			dup2 (pipes[1], 1);
 			close (pipes[0]);
 			for (i = 2; i < 256; i++)
