@@ -309,7 +309,8 @@ bxconf: $(srcdir)/Makefile $(srcdir)/bx-conf/Makefile.in
 	$(topdir)/bxconfigure || :
 
 check: source_all
-	CC='$(CC)' $(SHELL) $(top_srcdir)/tests/run.sh $(topdir)/source/$(_VERSION_)$(EXEEXT)
+	CC='$(CC)' BX_BUILD_DIR='$(topdir)' $(SHELL) '$(top_srcdir)/tests/run.sh' \
+		'$(topdir)/source/$(_VERSION_)$(EXEEXT)'
 
 clean:
 	-@(if test -f source/Makefile; then cd source; $(MAKE) clean; fi)
