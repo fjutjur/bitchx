@@ -434,26 +434,42 @@ static	void	help_me (char *topics, char *args)
 		{
 #ifndef HAVE_FCHDIR
 			char 	opath[MAXPATHLEN + 1];
-			getcwd(opath, MAXPATHLEN);
+			int	cwd = getcwd(opath, MAXPATHLEN) ? 0 : -1;
 #else
 			int 	cwd = open(".", O_RDONLY);
 #endif
 
-			chdir(path);
-			pattern = alloca(strlen(path) + 2 + 
-					 strlen(this_arg) + 3);
-			strcpy(pattern, this_arg);
-			strcat(pattern, "*");
+			/*
+			 * Enter the help directory only when there is a way
+			 * back, and glob only once we are in it: a glob in any
+			 * other directory would offer its files as help topics.
+			 */
+			if (cwd == -1 || chdir(path))
+			{
+				memset(&g, 0, sizeof g);
+				entries = -1;
+			}
+			else
+			{
+				pattern = alloca(strlen(path) + 2 +
+						 strlen(this_arg) + 3);
+				strcpy(pattern, this_arg);
+				strcat(pattern, "*");
 #ifdef GLOB_INSENSITIVE
-			bsd_glob(pattern, GLOB_INSENSITIVE /* GLOB_MARK */, NULL, &g);
+				bsd_glob(pattern, GLOB_INSENSITIVE /* GLOB_MARK */, NULL, &g);
 #else
-			bsd_glob(pattern, 0 /* GLOB_MARK */, NULL, &g);
+				bsd_glob(pattern, 0 /* GLOB_MARK */, NULL, &g);
 #endif
 #ifndef HAVE_FCHDIR
-			chdir(opath);
+				if (chdir(opath))
 #else
-			fchdir(cwd);
-			close(cwd);
+				if (fchdir(cwd))
+#endif
+					yell("*** Cannot return to the previous directory: %s", strerror(errno));
+			}
+#ifdef HAVE_FCHDIR
+			if (cwd != -1)
+				close(cwd);
 #endif
 		}
 
