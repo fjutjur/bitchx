@@ -154,6 +154,11 @@ run python3 tests/pass_change.py "$client"
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"
+if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
+    run python3 tests/dcc_offer_address.py "$client" --ipv6
+else
+    run python3 tests/dcc_offer_address.py "$client"
+fi
 run python3 tests/native_display.py "$client"
 run python3 tests/xterm_title.py "$client"
 run python3 tests/detach_removed.py "$client"

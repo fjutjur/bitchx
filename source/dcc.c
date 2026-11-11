@@ -300,6 +300,36 @@ void send_ctcp_booster(char *nick, char *type, char *file, unsigned long address
 			 "%s %s %lu %u", type, file, address, portnum);
 }
 
+/*
+ * The address to put in a DCC request: NAT_ADDRESS if there is one, else
+ * the gateway or local address of the server connection.  A DCC request
+ * carries an IPv4 address and the peer connects to an IPv4 socket here,
+ * so a server connection over IPv6 has no address to offer; what is at
+ * the place of the IPv4 address in its sockaddr is something else.
+ * Returns 0 after saying so.
+ */
+static int dcc_offer_address(char *nick, unsigned long *address)
+{
+	struct sockaddr_foobar sf;
+
+	if (use_nat_address)
+	{
+		*address = ntohl(nat_address.s_addr);
+		return 1;
+	}
+	if (get_int_var(DCC_USE_GATEWAY_ADDR_VAR))
+		sf = get_server_uh_addr(from_server);
+	else
+		sf = get_server_local_addr(from_server);
+	if (sf.sf_family != AF_INET)
+	{
+		put_it("%s", convert_output_format("$G %RDCC%n No IPv4 address to offer $0: this server connection is not IPv4. /SET NAT_ADDRESS can supply one", "%s", nick));
+		return 0;
+	}
+	*address = ntohl(sf.sf_addr.s_addr);
+	return 1;
+}
+
 void send_reject_ctcp(char *nick, char *type, char *name)
 {
 	/*
@@ -735,7 +765,7 @@ int dcc_write(int fd, const char *buf, int len)
 DCC_int *BX_dcc_create(char *nick, char *filename, char *passwd, unsigned long filesize, int port, int type, unsigned long flags, void (*func)(int))
 {
 
-struct  sockaddr_foobar myip, blah;
+unsigned long address = 0;
 int	ofs	= from_server;
 int	s;
 DCC_int *new 	= NULL;
@@ -746,17 +776,6 @@ DCC_List		*new_i;
 		from_server = get_window_server(0);
 	if (from_server == -1)
 		return NULL;
-	if (get_int_var(DCC_USE_GATEWAY_ADDR_VAR))
-		blah = get_server_uh_addr(from_server);
-	else
-		blah = get_server_local_addr(from_server);
-	memcpy(&myip, &blah, sizeof(struct sockaddr_foobar));
-
-	if (use_nat_address)
-	{
-		myip.sf_family = AF_INET;
-		myip.sf_addr.s_addr = nat_address.s_addr;
-	}
 
 	set_display_target(NULL, LOG_DCC);
 	if ( ((new_i = find_dcc_pending(nick, filename, NULL, type, 1, -1)) && new_i->sock.flags & DCC_OFFER) || (flags & DCC_OFFER))
@@ -889,6 +908,13 @@ DCC_List		*new_i;
 		char *Type;
 		unsigned short 	portnum = port;
 
+		if ((flags & DCC_TWOCLIENTS) && !dcc_offer_address(nick, &address))
+		{
+			reset_display_target();
+			from_server = ofs;
+			return NULL;
+		}
+
 		/* If a port isn't specified and random local ports is on
 		 * generate a random port to use.
 		 */
@@ -959,7 +985,7 @@ DCC_List		*new_i;
 				new->filename = m_strdup("_bxglobal");
 		}
 		new->filesize = filesize;
-			send_ctcp_booster(nick, Type, file, ntohl(myip.sf_addr.s_addr), portnum, filesize);
+			send_ctcp_booster(nick, Type, file, address, portnum, filesize);
 		if (!doing_multi && !dcc_quiet)
 		{
 			if (filesize)
@@ -2035,11 +2061,16 @@ void dcc_chat(char *command, char *args)
 			new = (DCC_int *)s->info;
 			if (s->flags & DCC_WAIT)
 			{
-				send_ctcp_booster(nick, 
-					dcc_types[DCC_CHAT]->name, "chat", 
-					htonl(get_int_var(DCC_USE_GATEWAY_ADDR_VAR) ? get_server_uh_addr(from_server).sf_addr.s_addr : get_server_local_addr(from_server).sf_addr.s_addr), 
-					htons(s->port), new->filesize);
-				add_sockettimeout(s->is_read, 120, NULL);
+				unsigned long address;
+
+				if (dcc_offer_address(nick, &address))
+				{
+					send_ctcp_booster(nick,
+						dcc_types[DCC_CHAT]->name, "chat",
+						address,
+						htons(s->port), new->filesize);
+					add_sockettimeout(s->is_read, 120, NULL);
+				}
 			}
 			continue;
 		}
@@ -2445,8 +2476,13 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 				new = (DCC_int *)s->info;
 				if (s->flags & DCC_WAIT)
 				{
-					send_ctcp_booster(nick, dcc_types[type]->name, filebuf, htonl(get_server_local_addr(from_server).sf_addr.s_addr), htons(s->port), new->filesize);
-					add_sockettimeout(s->is_read, 120, NULL);
+					unsigned long address;
+
+					if (dcc_offer_address(nick, &address))
+					{
+						send_ctcp_booster(nick, dcc_types[type]->name, filebuf, address, htons(s->port), new->filesize);
+						add_sockettimeout(s->is_read, 120, NULL);
+					}
 				}
 				continue;
 			}
@@ -2488,8 +2524,13 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 		new = (DCC_int *)s->info;
 		if (s->flags & DCC_WAIT)
 		{
-			send_ctcp_booster(nick, dcc_types[type]->name, FileBuf, htonl(get_server_local_addr(from_server).sf_addr.s_addr), htons(s->port), new->filesize);
-			add_sockettimeout(s->is_read, 120, NULL);
+			unsigned long address;
+
+			if (dcc_offer_address(nick, &address))
+			{
+				send_ctcp_booster(nick, dcc_types[type]->name, FileBuf, address, htons(s->port), new->filesize);
+				add_sockettimeout(s->is_read, 120, NULL);
+			}
 		}
 		return;
 	}
