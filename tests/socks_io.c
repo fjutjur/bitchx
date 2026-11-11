@@ -16,9 +16,16 @@ static int timeout_var(enum VAR_TYPES var)
 	return 2;
 }
 
-static void quiet(const char *format, ...)
+/* Everything the client would have shown the user. */
+static char said[8192];
+
+static void capture(const char *format, ...)
 {
-	(void)format;
+	size_t used = strlen(said);
+	va_list ap;
+	va_start(ap, format);
+	vsnprintf(said + used, sizeof said - used, format, ap);
+	va_end(ap);
 }
 
 static void exact(int fd, void *buffer, size_t len)
@@ -46,8 +53,11 @@ enum case_id {
 	S4_OK, S4_SHORT, S4_VERSION, S4_STATUS,
 	S5_OK, S5_EMPTY, S5_METHOD, S5_STATUS, S5_REPLY_VERSION,
 	S5_DOMAIN_255, S5_DOMAIN_SHORT, S5_DOMAIN_ZERO, S5_IPV6,
-	S5_ATYP, S5_RESERVED, S5_STALL
+	S5_ATYP, S5_RESERVED, S5_STALL, S5_DOMAIN_HOSTILE
 };
+
+/* A "host name" made of line breaks and terminal controls. */
+static const unsigned char hostile[] = "\r\n\033[2J\033]0;owned\007\001evil\177";
 
 static void serve(int fd, enum case_id which)
 {
@@ -82,11 +92,18 @@ static void serve(int fd, enum case_id which)
 	reply[1] = which == S5_STATUS ? 2 : 0;
 	reply[2] = which == S5_RESERVED ? 1 : 0;
 	reply[3] = which == S5_ATYP ? 9 : which == S5_IPV6 ? 4 :
-		(which == S5_DOMAIN_255 || which == S5_DOMAIN_SHORT || which == S5_DOMAIN_ZERO ? 3 : 1);
+		(which == S5_DOMAIN_255 || which == S5_DOMAIN_SHORT || which == S5_DOMAIN_ZERO ||
+		 which == S5_DOMAIN_HOSTILE ? 3 : 1);
 	pieces(fd, reply, 4);
 	if (which == S5_STATUS || which == S5_REPLY_VERSION || which == S5_ATYP || which == S5_RESERVED)
 		return;
-	if (which == S5_DOMAIN_255 || which == S5_DOMAIN_SHORT || which == S5_DOMAIN_ZERO)
+	if (which == S5_DOMAIN_HOSTILE)
+	{
+		unsigned char len = sizeof hostile - 1;
+		pieces(fd, &len, 1);
+		pieces(fd, hostile, len);
+	}
+	else if (which == S5_DOMAIN_255 || which == S5_DOMAIN_SHORT || which == S5_DOMAIN_ZERO)
 	{
 		unsigned char domain[255];
 		unsigned char len = which == S5_DOMAIN_ZERO ? 0 : 255;
@@ -190,9 +207,16 @@ static void run_case(enum case_id which, int success)
 	target.sin_family = AF_INET;
 	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	target.sin_port = htons(6667);
+	said[0] = 0;
 	assert((which <= S4_STATUS ? socks4_connect(client, 0, &target) :
 		socks5_connect(client, 0, &target)) == success);
 	assert(fcntl(client, F_GETFL) == flags);
+	/* Nothing a proxy sends may reach the screen as control bytes. */
+	for (size_t i = 0; said[i]; i++)
+		assert((unsigned char)said[i] >= ' ' && said[i] != 127);
+	assert(!strstr(said, "evil") && !strstr(said, "aaaa"));
+	if (which == S5_DOMAIN_HOSTILE)
+		assert(strstr(said, "bounce successful"));
 	if (which == S5_OK)
 	{
 		exact(client, &extra, 1);
@@ -246,11 +270,12 @@ static void run_large_write(void)
 int main(void)
 {
 	int which;
-	functions[BITCHSAY] = (Function_ptr)quiet;
+	functions[BITCHSAY] = (Function_ptr)capture;
 	functions[GET_INT_VAR] = (Function_ptr)timeout_var;
-	for (which = S4_OK; which <= S5_STALL; which++)
+	for (which = S4_OK; which <= S5_DOMAIN_HOSTILE; which++)
 		run_case((enum case_id)which,
-			which == S4_OK || which == S5_OK || which == S5_DOMAIN_255 || which == S5_IPV6);
+			which == S4_OK || which == S5_OK || which == S5_DOMAIN_255 || which == S5_IPV6 ||
+			which == S5_DOMAIN_HOSTILE);
 	run_fallback();
 	run_large_write();
 	puts("SOCKS4/5 exact frames, short writes, timeout, fallback and malformed replies: PASS");

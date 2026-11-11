@@ -291,7 +291,7 @@ int socks5_connect(int s, int portnum, struct sockaddr_in *server)
 	unsigned char method[3] = {SOCKS5_VERSION, 1, AUTH_NONE};
 	unsigned char choice[2], req[10] = {SOCKS5_VERSION, SOCKS_CONNECT, 0, SOCKS5_IPV4ADDR};
 	unsigned char reply[4], addr[16], namelen;
-	char domain[256];
+	char domain[255];
 	unsigned short port;
 	int ok = 0;
 	(void)portnum;
@@ -340,7 +340,6 @@ int socks5_connect(int s, int portnum, struct sockaddr_in *server)
 			if (socks_transfer(&sx, &namelen, 1, 0) < 0) goto bad_body;
 			if (!namelen) { errno = EINVAL; goto bad_body; }
 			if (socks_transfer(&sx, domain, namelen, 0) < 0) goto bad_body;
-			domain[namelen] = 0;
 			break;
 		case SOCKS5_IPV6ADDR:
 			if (socks_transfer(&sx, addr, 16, 0) < 0) goto bad_body;
@@ -358,7 +357,9 @@ int socks5_connect(int s, int portnum, struct sockaddr_in *server)
 		bitchsay("SOCKS5 bounce successful, your address will be: %s:%u", inet_ntoa(ip), port);
 	}
 	else if (reply[3] == SOCKS5_HOSTNAME)
-		bitchsay("SOCKS5 bounce successful, your address will be: %s:%u", domain, port);
+		/* The name is whatever bytes the proxy chose to send, terminal
+		 * controls included: it is read off the wire and not shown. */
+		bitchsay("SOCKS5 bounce successful, proxy gave a host name, port %u", port);
 	else
 		bitchsay("SOCKS5 bounce successful. [ipv6]");
 	ok = 1;
