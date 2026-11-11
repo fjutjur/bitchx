@@ -3988,11 +3988,30 @@ int err;
 			close_dcc_file(snum);
 			break;
 		default:
-			/* fjutjur (FJU-57): write what was read, not what was asked for */
-			write(n->file, buf, err);
+		{
+			int written = 0, w;
+
+			/*
+			 * Store all of what was read or drop the transfer: a full
+			 * disk must not leave a short file that looks complete.
+			 */
+			while (written < err)
+			{
+				w = write(n->file, buf + written, err - written);
+				if (w == -1 && errno == EINTR)
+					continue;
+				if (w <= 0)
+				{
+					erase_dcc_info(snum, 0, "%s", convert_output_format("$G %gFTP%n write to local file failed", NULL, NULL));
+					close_socketread(snum);
+					return;
+				}
+				written += w;
+			}
 			n->bytes_read += err;
 			n->packets++;
 			get_time(&n->lasttime);
+		}
 	}
 }
 

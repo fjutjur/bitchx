@@ -11,3 +11,5 @@ asan=$(ldd "$client" | sed -n 's/.*libasan[^ ]* => \([^ ]*\).*/\1/p')
 BX_TEST_PRELOAD="${asan:+$asan:}$work/write-fault.so"
 export BX_TEST_PRELOAD
 PYTHONPATH="$src/tests" python3 "$src/tests/dcc_receive_integrity.py" "$client"
+# The FTP retrieve path stores to a local file through the same interceptor.
+PYTHONPATH="$src/tests" python3 "$src/tests/ftp_get_integrity.py" "$client"
