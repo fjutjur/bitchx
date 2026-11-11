@@ -153,6 +153,7 @@ static void blocking(void)
 	close(v6);
 }
 
+#ifdef NON_BLOCKING_CONNECTS
 static void nonblocking(void)
 {
 	struct connect_alt *alt = NULL;
@@ -205,6 +206,25 @@ static void nonblocking(void)
 		close(fd);
 	connect_alt_free(&alt);
 }
+#else
+/* Without nonblocking connects every address is tried before the call
+ * returns, and there is never anything to hand back. */
+static void nonblocking(void)
+{
+	struct connect_alt *alt = NULL;
+	unsigned short port;
+	int v4, v6, fd;
+
+	timeout = 10;
+	peers(&port, &v4, &v6, 0);
+	fd = connect_by_number_alt(name, &port, SERVICE_CLIENT, PROTOCOL_TCP, 1, &alt);
+	assert(fd >= 0 && alt == NULL && family_of_peer(fd) == AF_INET);
+	assert(!(fcntl(fd, F_GETFL) & O_NONBLOCK));
+	assert(connect_next_address(fd, &alt) == -1);
+	close(fd);
+	close(v4);
+}
+#endif
 
 int main(void)
 {
@@ -217,6 +237,10 @@ int main(void)
 	functions[SET_NON_BLOCKING] = (Function_ptr)BX_set_non_blocking;
 	blocking();
 	nonblocking();
+#ifdef NON_BLOCKING_CONNECTS
 	puts("connect address fallback, blocking and nonblocking: PASS");
+#else
+	puts("connect address fallback, blocking (this build has no nonblocking connects): PASS");
+#endif
 	return 0;
 }

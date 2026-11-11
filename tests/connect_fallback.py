@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """A server name with several addresses: the client goes on to the next one.
 
-Usage: python3 tests/connect_fallback.py source/BitchX [--without-ssl]
-Needs a build with --enable-ipv6.  tests/fake_addresses.c is preloaded so
-that "fallback.test" resolves to ::1 and then 127.0.0.1; all peers listen
-on loopback.
+Usage: python3 tests/connect_fallback.py source/BitchX [--without-ssl] [--blocking]
+Needs a build with --enable-ipv6; --blocking is for one without nonblocking
+connects.  tests/fake_addresses.c is preloaded so that "fallback.test"
+resolves to ::1 and then 127.0.0.1; all peers listen on loopback.
 """
 import argparse
 import errno
@@ -26,6 +26,7 @@ from compat import compiler, preload_libs, report
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
 parser.add_argument("--without-ssl", action="store_true")
+parser.add_argument("--blocking", action="store_true")
 args = parser.parse_args()
 
 
@@ -222,8 +223,9 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
     c.send("/set connect_timeout 6")
     start = time.monotonic()
     c.send(f"/server fallback.test:{peer.port}")
-    c.wait(f"Connecting to port {peer.port}")
-    c.echo("pending-responsive")
+    if not args.blocking:
+        c.wait(f"Connecting to port {peer.port}")
+        c.echo("pending-responsive")
     assert not peer.accepted.wait(1.5), "127.0.0.1 was tried before ::1 had its share"
     assert peer.registered.wait(4), c.text()
     assert 2.5 < time.monotonic() - start < 5.5, time.monotonic() - start
