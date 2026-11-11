@@ -116,6 +116,26 @@ class Client:
         self.wait_wire(lambda line: line == b"PING :" + marker.encode())
         self.send(b"PING :" + marker.encode() + b"\r\n")
         self.wait_wire(lambda line: line.startswith(b"PONG ") and marker.encode() in line)
+        self.wait_output(marker)
+
+    def wait_output(self, marker, timeout=8):
+        # Client output is collected by a separate thread, so progress on
+        # the wire says nothing about what has reached self.output. Have the
+        # client print a token after everything it has printed so far and
+        # wait for it. The token is upper-cased by the client so that the
+        # command itself can never be mistaken for it.
+        token = f"stdout-{marker}"
+        self.command(f"/eval echo $toupper({token})")
+        expected = token.upper().encode()
+        end = time.monotonic() + timeout
+        while expected not in self.output:
+            if self.process.poll() is not None:
+                raise AssertionError(f"client exited {self.process.returncode}: "
+                                     + self.output[-5000:].decode(errors="replace"))
+            if time.monotonic() >= end:
+                raise AssertionError("missing client output marker; output: "
+                                     + self.output[-5000:].decode(errors="replace"))
+            time.sleep(0.02)
 
     def close(self):
         if self.process.poll() is None:
