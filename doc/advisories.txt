@@ -11,8 +11,9 @@ not say that no similar bug exists.
 Method
 ------
 
- - Code state: master at 53371e0 (FJUTJUR-2.1.0 plus later merges).  The
-   upstream base is eaf6456 (2019-12-28).
+ - Code state: master at a0a60c7 (FJUTJUR-2.1.0 plus later merges).  The
+   upstream base is eaf6456 (2019-12-28).  The replays below ran on
+   53371e0; the merges after it were not replayed.
  - Sources searched: the NVD database through its API, by the keywords
    BitchX, ircII, EPIC4, EPIC5, "epic irc", ircii-pana and scrollz; the
    Debian security tracker and bug tracker; Debian, FreeBSD and Gentoo
@@ -39,8 +40,8 @@ Method
    non-literal format without arguments.  All nine pass local text: the
    empty string, compiled-in revision strings, the digraph table and a
    descriptor list.  None passes text from the network.  This check ran
-   on d707f41; the commits from there to 53371e0 add one output call,
-   with a literal format.
+   on d707f41; the commits from there to a0a60c7 add output calls, all
+   with literal formats.
 
 Status words:
 
