@@ -16,10 +16,11 @@ unsigned long BX_random_number(unsigned long);
 /* ircaux.c reaches the rest of the client through this table. */
 static Function_ptr test_functions[NUMBER_OF_GLOBAL_FUNCTIONS];
 Function_ptr *global = test_functions;
-static int crypt_fails;
+static int crypt_fails, crypt_calls;
 
 char *test_crypt(const char *key, const char *salt)
 {
+	crypt_calls++;
 	return crypt_fails ? NULL : crypt(key, salt);
 }
 
@@ -73,11 +74,27 @@ int main(void)
 	assert(hash);
 	hash = strdup(hash);
 	assert(mismatch("secret", hash));
+	/* That value is refused before crypt() is asked at all. */
+	crypt_calls = 0;
+	assert(mismatch("secret", hash));
+	assert(crypt_calls == 0);
 	crypt_fails = 0;
 	assert(mismatch("secret", hash));
 	assert(mismatch(hash, hash));
 	assert(mismatch("", hash));
 	free(hash);
+
+	/*
+	 * A stored field with a usable salt, and crypt() returning NULL for
+	 * it: the comparison is reached and must report a mismatch.
+	 */
+	crypt_fails = 1;
+	crypt_calls = 0;
+	assert(mismatch("secret", "abNANd1rDfiNc"));
+	assert(crypt_calls == 1);
+	assert(mismatch("secret", "ab"));
+	assert(crypt_calls == 2);
+	crypt_fails = 0;
 
 	puts("checkpass and cryptit crypt() failure: PASS");
 	return 0;
