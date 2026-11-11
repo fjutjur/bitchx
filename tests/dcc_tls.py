@@ -167,11 +167,13 @@ def we_offer(c):
     return socket.create_connection(("127.0.0.1", port), timeout=5)
 
 
-def we_accept(c):
+def we_accept(c, rcvbuf=None):
     """A chat offer from the peer, taken with /dcc chat -ssl: the client
     connects; return the peer's end."""
     listener = socket.socket()
     try:
+        if rcvbuf:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         listener.settimeout(5)
@@ -293,6 +295,38 @@ def round_trip():
         finish(c)
 
 
+def not_reading():
+    """The peer stops reading.  Once the socket takes no more, the line is
+    reported as not sent and the chat closed, without blocking or spinning."""
+    c = start_client({"OPENSSL_CONF": str(openssl_conf())})
+    conn = None
+    try:
+        conn = we_accept(c, rcvbuf=4096)
+        conn.settimeout(5)
+        TLSPeer(conn, adh_context())
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        filler = "x" * 400
+        for batch in range(40):
+            for i in range(250):
+                c.command(f"/msg =peer {batch:02d}{i:03d}{filler}")
+            c.barrier(f"batch-{batch}")
+            if b"not sent: write failed, connection closed" in c.output:
+                break
+        else:
+            raise AssertionError("4 MB written to a peer that does not read")
+        cpu = cpu_seconds(c.process.pid)
+        time.sleep(1)
+        assert cpu_seconds(c.process.pid) - cpu < 0.5, "client busy after closing the chat"
+        responsive(c, "not-reading")
+        no_active_chat(c, "not-reading-gone")
+        assert closed_by_client(conn), "socket left open after the failed write"
+        print(f"PASS peer that stops reading: chat closed after {batch + 1} batches", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
 def old_version():
     """A peer that speaks TLS 1.1 at most is refused, as servers are.
     The client's OpenSSL configuration here sets no minimum version."""
@@ -330,6 +364,7 @@ CASES = {
     "context-failure": lambda: setup_failure("offer", "force_tls_ctx_failure.c"),
     "round-trip": round_trip,
     "old-version": old_version,
+    "not-reading": not_reading,
 }
 
 try:

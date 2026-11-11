@@ -1262,7 +1262,24 @@ char		thing = 0;
 	else
 #ifdef HAVE_LIBSSL
 		if(s->ssl_fd)
-			SSL_write(s->ssl_fd, tmp, len);
+		{
+			int fd = s->is_read;
+
+			ERR_clear_error();
+			if (SSL_write(s->ssl_fd, tmp, len) != len)
+			{
+				/*
+				 * The socket is non-blocking.  A record that did not
+				 * go out whole cannot be finished with another line,
+				 * so the chat cannot go on: close it, then say so.
+				 */
+				erase_dcc_info(fd, 0, NULL);
+				close_socketread(fd);
+				put_it("%s", convert_output_format("$G %RDCC%n $0 to $1 not sent: write failed, connection closed", "%s %s", dcc_types[type]->name, user));
+				SSL_show_errors();
+				return;
+			}
+		}
 		else
 #endif
 		if (write(s->is_read, tmp, len) != len)
