@@ -554,11 +554,6 @@ static void dcc_tls_fail(int s, const char *why)
 	const char *type = dcc_types[sl->flags & DCC_TYPES]->name;
 	char *nick = sl->server ? LOCAL_COPY(sl->server) : "?";
 
-	/* Nothing but the handshake has used them; no one else holds them. */
-	SSL_free(sl->ssl_fd);
-	SSL_CTX_free(sl->ctx);
-	sl->ssl_fd = NULL;
-	sl->ctx = NULL;
 	erase_dcc_info(s, 0, NULL);
 	close_socketread(s);
 	set_display_target(NULL, LOG_DCC);

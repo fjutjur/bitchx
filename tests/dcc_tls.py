@@ -397,6 +397,87 @@ def late_flight():
         finish(c)
 
 
+def teardown_frees():
+    """Every way a DCC over TLS ends frees its SSL and SSL_CTX: a close
+    while the handshake runs, a failed handshake, a peer that hangs up, a
+    /dcc close, and a failed write.  An interposer counts the live objects
+    (OpenSSL's ex_data callbacks run when an object is really freed)."""
+    library = preload("tls_object_count.c", ["-lcrypto"])
+    if library is None:
+        report("SKIP", "TLS object counts: LD_PRELOAD does not work here")
+        return
+    counts = WORKDIR / "tls-count"
+    c = start_client({"LD_PRELOAD": library, "BX_TEST_TLS_COUNT": str(counts),
+                      "OPENSSL_CONF": str(openssl_conf())})
+
+    def live():
+        return tuple(int(n) for n in counts.read_text().split())
+
+    def all_freed(what):
+        end = time.monotonic() + 3
+        while live() != (0, 0):
+            assert time.monotonic() < end, f"{what}: {live()} SSL, SSL_CTX still live"
+            time.sleep(0.05)
+
+    def established(rcvbuf=None):
+        conn = we_accept(c, rcvbuf=rcvbuf)
+        conn.settimeout(5)
+        TLSPeer(conn, adh_context())
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        return conn
+
+    peer = None
+    try:
+        assert live() == (0, 0), live()
+        for cycle in range(3):
+            peer = we_offer(c)
+            c.barrier(f"pending-{cycle}")
+            assert live() == (1, 1), live()
+            c.command("/dcc close chat peer")
+            assert closed_by_client(peer), "socket left open after /dcc close"
+            all_freed("/dcc close while the handshake ran")
+            peer.close()
+
+            peer = we_accept(c)
+            peer.sendall(b"not TLS\r\n")
+            wait_output(c, b"TLS handshake failed")
+            all_freed("failed handshake")
+            peer.close()
+
+            peer = established()
+            peer.close()
+            all_freed("peer hung up")
+
+            peer = established()
+            c.command("/dcc close chat peer")
+            assert closed_by_client(peer), "socket left open after /dcc close"
+            all_freed("/dcc close of an established chat")
+            peer.close()
+            peer = None
+            c.barrier(f"round-{cycle}")
+            assert b"TLS handshake timed out" not in c.output, "a stale deadline timer fired"
+            c.output.clear()        # the next round looks for the same lines
+        peer = established(rcvbuf=4096)
+        for batch in range(40):
+            for i in range(250):
+                c.command(f"/msg =peer {batch:02d}{i:03d}{'x' * 400}")
+            c.barrier(f"fill-{batch}")
+            if b"not sent: write failed, connection closed" in c.output:
+                break
+        else:
+            raise AssertionError("4 MB written to a peer that does not read")
+        all_freed("failed write")
+        # The deadline timers of the closed handshakes find nothing to do.
+        time.sleep(DEADLINE)
+        responsive(c, "teardown-done")
+        assert b"TLS handshake timed out" not in c.output
+        print("PASS SSL and SSL_CTX freed on every DCC teardown (3 rounds)", flush=True)
+    finally:
+        if peer:
+            peer.close()
+        finish(c)
+
+
 def high_descriptor():
     """The connected socket's descriptor is too high for select(): the
     socket cannot be registered, so TLS must not be started on it."""
@@ -444,6 +525,7 @@ CASES = {
     "not-reading": not_reading,
     "high-descriptor": high_descriptor,
     "late-flight": late_flight,
+    "teardown-frees": teardown_frees,
 }
 
 try:

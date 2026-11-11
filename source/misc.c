@@ -3227,6 +3227,16 @@ void BX_close_socketread(int s)
 		if (sock_manager.sockets[s].is_write)
 			new_close_write(s);
 		new_close(s);
+#ifdef HAVE_LIBSSL
+		/*
+		 * A DCC over TLS owns one reference to its SSL and its SSL_CTX.
+		 * dgets() holds a second one to the SSL, which new_close() has
+		 * just dropped.  The descriptor is closed already; SSL_set_fd()
+		 * does not close it again.
+		 */
+		SSL_free(sock_manager.sockets[s].ssl_fd);
+		SSL_CTX_free(sock_manager.sockets[s].ctx);
+#endif
 		memset(&sock_manager.sockets[s], 0, sizeof(SocketList));
 		sock_manager.count--;
 		if (s == sock_manager.max_fd)
