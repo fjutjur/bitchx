@@ -4010,8 +4010,15 @@ int err;
 					continue;
 				if (w <= 0)
 				{
-					erase_dcc_info(snum, 0, "%s", convert_output_format("$G %gFTP%n write to local file failed", NULL, NULL));
+					/*
+					 * Close the transfer before saying so.  A WINDOW
+					 * hook on the message can close it as well and open
+					 * a socket that reuses its descriptor number; a
+					 * close after the message would end that socket.
+					 */
+					erase_dcc_info(snum, 0, NULL);
 					close_socketread(snum);
+					put_it("%s", convert_output_format("$G %gFTP%n write to local file failed", NULL, NULL));
 					return;
 				}
 				written += w;
