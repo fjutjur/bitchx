@@ -401,7 +401,7 @@ static time_t last_reject = 0;
 		 * run from here (the reject CTCP) cannot erase and park it again.
 		 */
 		set_socketinfo(s, NULL);
-		if (dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)
+		if (!(s1->flags & DCC_SSL) && dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)
 			(*dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)(s, n->remote.s_addr, n->remport);
 		if (reject && ((now - last_reject) < 2))
 			send_reject_ctcp(s1->server, 
@@ -849,7 +849,12 @@ DCC_List		*new_i;
 				}
 			}
 		}
-		if (dcc_types[type]->dcc_ops->open)
+		/*
+		 * A module's open, input, output and close hooks do their own
+		 * I/O on the descriptor and cannot speak TLS.  A DCC over TLS
+		 * does not use them; the hooks of the plain DCC types do.
+		 */
+		if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->open)
 			(*dcc_types[type]->dcc_ops->open)(new_s, type, new->remote.s_addr, ntohs(remaddr.sin_port));
 		if (type == DCC_REFILEREAD)
 			refileread_send_start(new_s, new);
@@ -1054,7 +1059,7 @@ const char *why;
 	get_time(&n->starttime);
 	close_socketread(s);
 
-	if (dcc_types[type]->dcc_ops->open)
+	if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->open)	/* see dcc_create() */
 		(*dcc_types[type]->dcc_ops->open)(new_s, type, n->remote.s_addr, ntohs(remaddr.sin_port));
 	reset_display_target();
 }
@@ -1088,7 +1093,7 @@ void BX_dcc_chat_socketread(int s)
 	}
 #endif
 	bufptr = tmp;
-	if (dcc_types[type]->dcc_ops->input)
+	if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->input)	/* see dcc_create() */
 		bytesread = (*dcc_types[type]->dcc_ops->input)(s, type, bufptr, 1, BIG_BUFFER_SIZE);
 	else
 #ifdef HAVE_LIBSSL
@@ -1226,7 +1231,7 @@ SocketList *sl;
 #endif
 
 	bufptr = tmp;
-	if (dcc_types[type]->dcc_ops->input)
+	if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->input)	/* see dcc_create() */
 		bytesread = (*dcc_types[type]->dcc_ops->input) (type, s, bufptr, 1, BIG_BUFFER_SIZE);
 	else
 #ifdef HAVE_LIBSSL
@@ -1331,7 +1336,7 @@ char		thing = 0;
 	len = strlen(tmp);
 	my_encrypt(tmp, len, n->encrypt);
 
-	if (dcc_types[type]->dcc_ops->output)
+	if (!(s->flags & DCC_SSL) && dcc_types[type]->dcc_ops->output)	/* see dcc_create() */
 		(*dcc_types[type]->dcc_ops->output)(type, s->is_read, tmp, len);
 	else
 #ifdef HAVE_LIBSSL
