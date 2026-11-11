@@ -7,8 +7,9 @@
 #include "irc.h"
 #include "module.h"
 #include <assert.h>
-#include <crypt.h>
 
+/* Declared as ircaux.c does: configure does not look for <crypt.h>. */
+char *crypt(const char *, const char *);
 int checkpass(const char *, const char *);
 char *BX_cryptit(const char *);
 unsigned long BX_random_number(unsigned long);
