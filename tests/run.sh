@@ -111,8 +111,6 @@ run() {
     *) exit "$status" ;;
     esac
 }
-for test in private_file download_file display-boundaries identd-request test_sasl; do
-run() { printf '\nRunning %s\n' "$*"; timeout 240 "$@"; }
 for test in private_file download_file display-boundaries identd-request test_sasl checkpass; do
     run sh "tests/$test.sh"
 done
