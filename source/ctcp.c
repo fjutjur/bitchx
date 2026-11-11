@@ -325,26 +325,24 @@ char *nick = NULL, *password = NULL, *port = NULL;
 	if (nick && password)
 	{
 		char *t = NULL;
-		UserList *n = NULL;
-		if (get_string_var(BOT_PASSWD_VAR) || (n = lookup_userlevelc(nick, FromUserHost, "*", password)))
+		char *pass = get_string_var(BOT_PASSWD_VAR);
+		/*
+		 * Only BOT_PASSWD admits a link, and only when it matches
+		 * exactly.  Userlist passwords are not accepted here.  The
+		 * offer goes to the sender alone: the named nick may be a list,
+		 * and any nick other than the sender's would let whoever knows
+		 * the password direct bot link offers at third parties.
+		 */
+		if (pass && !strcmp(pass, password) && !my_stricmp(nick, from))
 		{
-			char *pass;
-			if (!n)
-				pass = get_string_var(BOT_PASSWD_VAR);
+			if (port)
+				malloc_sprintf(&t, "%s -p %s -e %s", from, port, password);
 			else
-				pass = n->password;
-			if (pass && !my_stricmp(pass, password))
-			{
-				if (port)
-					malloc_sprintf(&t, "%s -p %s -e %s", nick, port, password);
-				else
-					malloc_sprintf(&t, "%s -e %s", nick, password);
-				dcc_chat("BOT", t);
-				new_free(&t);
-				set_int_var(BOT_MODE_VAR, 1);
-				logmsg(LOG_CTCP, from, 0, "Successful %s from %s!%s to %s [%s]", "XLINK", from, FromUserHost, to, cmd?cmd:empty_string);
-			} else 
-				log_denied("XLINK", from, FromUserHost, to, cmd);
+				malloc_sprintf(&t, "%s -e %s", from, password);
+			dcc_chat("BOT", t);
+			new_free(&t);
+			set_int_var(BOT_MODE_VAR, 1);
+			logmsg(LOG_CTCP, from, 0, "Successful %s from %s!%s to %s [%s]", "XLINK", from, FromUserHost, to, cmd?cmd:empty_string);
 		} else
 			log_denied("XLINK", from, FromUserHost, to, cmd);
 	}
