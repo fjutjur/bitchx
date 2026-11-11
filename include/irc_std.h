@@ -226,10 +226,6 @@ int setitimer (int, struct itimerval *, struct itimerval *);
 int ioctl (int, int, ...);
 #endif
 
-#ifdef __EMX__
-#define strcasecmp stricmp
-#define strncasecmp strnicmp
-#endif
 
 /* We provide our own ltoa() rather than rely on the various non-standard ones
  * that some platforms provide. */

@@ -27,9 +27,6 @@
 #include <termcap.h>
 #endif
 
-#ifdef __EMX__
-#include <termcap.h>
-#endif
 
 #include "irc_std.h"
 #include "screen.h"
@@ -46,19 +43,7 @@ extern	int	meta_mode;
 #if !defined(WTERM_C) && !defined(WSERV_C)
 #define current_ftarget (output_screen ? output_screen->fpout : stdout)
 
-#ifdef __EMXPM__
-void avio_set_var(int aviovar, int value);
-int avio_get_var(int aviovar);
-void avio_refresh_screen(void);
-#define         AVIOREDRAW      1
-#define         AVIORESIZED     2
-#define         AVIOINSELECT    3
-#define         AVIOINWMCHAR    4
-#endif
 
-#ifdef GUI
-#include "gui.h"
-#endif
 
 #ifdef TRANSLATE
 #include "translat.h"
@@ -75,11 +60,7 @@ static inline int xlate_char(int c)
 
 static inline int putchar_x (int c)
 {
-#ifdef GUI
-	return gui_putc(xlate_char(c));
-#else
 	return fputc(xlate_char(c), current_ftarget);
-#endif
 }
 
 static inline void term_flush (void)
@@ -699,10 +680,6 @@ int	tputs_x(char *);
 #define term_cursor_right()	term_right(1)
 #define term_clear_to_eol()	term_clreol()
 
-#ifdef __EMX__
-extern int vio_screen;
-extern char default_pair[2];
-#endif
 #endif
 
 SIGNAL_HANDLER(term_cont);

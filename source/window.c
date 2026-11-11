@@ -93,9 +93,6 @@ static	Window	*window_previous (Window *window, char **args, char *usage);
 void *default_output_function = BX_add_to_window;
 
 
-#ifdef GUI
-MenuStruct *findmenu(char *menuname);
-#endif /* GUI */
 
 /*
  * new_window: This creates a new window on the screen.  It does so by either
@@ -956,10 +953,6 @@ void BX_recalculate_windows (Screen *screen)
 	
 	if (dumb_mode)
 		return;
-#ifdef GUI
-	current_term->li = screen->li;
-	current_term->co = screen->co;
-#endif
                 
 	if (!screen) /* it's a hidden window. ignore this */
 		return;
@@ -1609,10 +1602,6 @@ const char	*BX_set_current_channel_by_refnum(unsigned int refnum, char *channel)
 	do_hook(SWITCH_CHANNELS_LIST, "%d %s %s", refnum, 
 			oldc ? oldc : zero, 
 			tmp->current_channel ? tmp->current_channel : zero);
-#ifdef GUI
-	if(tmp->current_channel)
-		gui_update_nicklist(tmp->current_channel);
-#endif
 	new_free(&oldc);
 	return (channel);
 }
@@ -2330,9 +2319,6 @@ void BX_clear_window(Window *window)
 	}
 	repaint_window(window, 0, -1);
 	update_window_status(window, 1);
-#ifdef GUI
-	gui_activity(COLOR_INACTIVE);
-#endif
 }
 
 /* clear_all_windows: This clears all *visible* windows */
@@ -3784,9 +3770,6 @@ Window *window_query (Window *window, char **args, char *usage)
 		}
 	}
 	update_input(UPDATE_ALL);
-#ifdef GUI
-	xterm_settitle();
-#endif
 	return window;
 }
 
@@ -3915,9 +3898,6 @@ static Window *window_show (Window *window, char **args, char *usage)
 		show_window(tmp);
 		window = window->screen->current_window;
 		update_input(UPDATE_ALL);
-#ifdef GUI
-                gui_setfocus(tmp->screen);
-#endif
 	}
 	return window;
 }
@@ -4120,119 +4100,9 @@ static Window *window_update (Window *window, char **args, char *usage)
 
 static Window *window_menu(Window *window, char **args, char *usage)
 {
-#ifdef GUI
-MenuStruct *menutoadd = NULL;
-Screen *menuscreen;
-char *addthismenu;
-
-	if(window->screen != NULL)
-		menuscreen=window->screen;
-	else
-		menuscreen=main_screen;
-
-	addthismenu = m_strdup(next_arg(*args, args));
-
-	if (my_stricmp(addthismenu, "-delete") && !(menutoadd = (MenuStruct *)findmenu(addthismenu)))
-	{
-		say("Menu not found!");
-		return window;
-	}
-
-        gui_menu(menuscreen, addthismenu);
-#endif /* GUI */
 	return window;
 }
 
-#ifdef GUI
-static Window *window_setpos(Window *window, char **args, char *usage)
-{
-int 	x = 0, 
-	y = 0, 
-	cx = 0, 
-	cy = 0, 
-	min = 0, 
-	max = 0, 
-	restore = 0, 
-	activate = 0, 
-	bottom = 0, 
-	top = 0, 
-	size = 0, 
-	position = 0, 
-	t = 0;
-char *tmp;
-
-	if (!(tmp = next_arg(*args, args)))
-		return window;
-	for (t = 0; t < strlen(tmp); t++)
-	{
-		switch (tmp[t])
-		{
-			case 's':
-				size = 1;
-				break;
-			case 'p':
-				position = 1;
-				break;
-			case 'm':
-				min = 1;
-				break;
-			case 'M':
-				max = 1;
-				break;
-			case 'r':
-				restore = 1;
-				break;
-			case 'a':
-				activate = 1;
-				break;
-			case 'T':
-				top = 1;
-				break;
-			case 'B':
-				bottom = 1;
-				break;
-		}
-	}
-	if (!(tmp = next_arg(*args, args)))
-		return window;
-	x = my_atol(tmp);
-
-	if (!(tmp = next_arg(*args, args)))
-		return window;
-	y = my_atol(tmp);
-
-	if (!(tmp = next_arg(*args, args)))
-		return window;
-	cx = my_atol(tmp);
-
-	if (!(tmp = next_arg(*args, args)))
-		return window;
-	cy = my_atol(tmp);
-
-	gui_setwindowpos(window->screen, x, y, cx, cy, top, bottom, min, max, restore, activate, size, position);
-	return window;
-}
-
-static Window *window_font(Window *window, char **args, char *usage)
-{
-char *tmp;
-
-	if ((tmp = next_arg(*args, args)))
-		if (window && window->screen)
-			gui_font_set(tmp, window->screen);
-	return window;
-}
-
-static Window *window_nicklist(Window *window, char **args, char *usage)
-{
-char *tmp;
-
-	if ((tmp = next_arg(*args, args)))
-		if (window && window->screen)
-			gui_nicklist_width(my_atol(tmp), window->screen);
-	return window;
-}
-#endif
 
 static Window *window_help (Window *, char **, char *);
 
@@ -4250,9 +4120,6 @@ static window_ops options [] = {
 	{ "DOUBLE",		window_double, 		"[on|off|toggle]\n- Turns double status bar on/off/toggle" },
 	{ "ECHO",		window_echo,		"[text]\n- echo [text] which is in quotes to a window" },
 	{ "FIXED",		window_fixed,		"[on|off|toggle]\n- Turns fixed window sizing on/off/toggle" },
-#ifdef GUI
-        { "FONT",		window_font,		"[fontname]\n- Sets the font for the window" },
-#endif
 	{ "GOTO",		window_goto, 		"[refnum]\n- Go's to a N'th window" },
 	{ "GROW",		window_grow, 		"[number]\n- Grows the current window by # of lines" },
 	{ "HELP",		window_help,		"- All of this commands work on the current window" },
@@ -4275,9 +4142,6 @@ static window_ops options [] = {
 	{ "NEW",		window_new, 		"\n- Creates a new window" },
 	{ "NEW_HIDE",		window_new_hide, 		"\n- Creates a new window" },
 	{ "NEXT",		window_next, 		"\n- Sets the current window to the next numbered window" },
-#ifdef GUI
-	{ "NICKLIST",		window_nicklist,       	"\n- Sets the current window nicklist width" },
-#endif
 	{ "NOSERV",		window_noserv,		"\n- turns the server off for this window" },
 	{ "NOTIFY",		window_notify, 		"[on|off|toggle]\n- Turns notification on/off/toggle for the current window." },
 	{ "NOTIFY_LEVEL",	window_notify_level, 	"[level]\n- Set's current window notification level to [level]" },
@@ -4292,9 +4156,6 @@ static window_ops options [] = {
 	{ "REMOVE",		window_remove, 		"[nick|#channel|nick1,nick2,...]\n- Removes nick|#channel from this window's display" },
 	{ "SERVER",		window_server, 		"[servername[:[<port>][:[<password>][:[<nickname>]]]]]\n- Attempts to connect current window with a new server" },
 	{ "SET",		window_set,		"[text]\n- Displays or sets window specific set's" },
-#ifdef GUI
-	{ "SETWINDOWPOS",	window_setpos,		"[options]\n- Set's windows size, position and state." },
-#endif
 	{ "SCRATCH",		window_scratch,		"\n- Create a scratch window. this window has no scrollback or scroll" },
 	{ "SCROLL",		window_scroll,		"\n- toggle scratch window non-scroll" },
 	{ "SCROLLBACK",		window_scrollback,	"[lines]\n- Sets the scrollback size for this window" },
@@ -4475,16 +4336,10 @@ void 	BX_scrollback_backwards_lines (int scroll_lines)
 	Window	*window = current_window;
 	Display *new_top = window->top_of_display;
 	int	new_lines;
-#ifdef GUI
-	int position;
-	float bleah = get_int_var(SCROLLBACK_VAR);
-#endif
 
 	if (new_top == window->top_of_scrollback)
 	{
-#ifndef GUI
 		term_beep();
-#endif
 		return;
 	}
 
@@ -4506,10 +4361,6 @@ void 	BX_scrollback_backwards_lines (int scroll_lines)
 	update_window_status(window, 0);
 	cursor_not_in_display(window->screen);
 	update_input(UPDATE_JUST_CURSOR);
-#ifdef GUI
-	position = (int)(bleah-((((float)(window->distance_from_display-window->display_size))/(float)(window->display_buffer_size-window->display_size))*bleah));
-	gui_scrollerchanged(window->screen, position);
-#endif
 }
 
 void 	BX_scrollback_forwards_lines (int scroll_lines)
@@ -4517,16 +4368,10 @@ void 	BX_scrollback_forwards_lines (int scroll_lines)
 	Window	*window = current_window;
 	Display *new_top = window->top_of_display;
 	int	new_lines = 0;
-#ifdef GUI
-	int position;
-	float bleah = get_int_var(SCROLLBACK_VAR);
-#endif
 
 	if (new_top == window->display_ip || !window->scrollback_point)
 	{
-#ifndef GUI
 		term_beep();
-#endif	
 		return;
 	}
 
@@ -4546,10 +4391,6 @@ void 	BX_scrollback_forwards_lines (int scroll_lines)
 	update_input(UPDATE_JUST_CURSOR);
 	if (window->lines_scrolled_back <= 0)
 		scrollback_end (0, NULL);
-#ifdef GUI
-	position = (int)(bleah-((((float)(window->distance_from_display-window->display_size))/(float)(window->display_buffer_size-window->display_size))*bleah));
-	gui_scrollerchanged(window->screen, position);
-#endif
 }
 
 /* window_scrollback_count:
@@ -4599,9 +4440,6 @@ void 	BX_scrollback_end (char dumb, char *dumber)
 	update_window_status(window, 0);
 	cursor_not_in_display(window->screen);
 	update_input(UPDATE_JUST_CURSOR);
-#ifdef GUI
-	gui_scrollerchanged(window->screen, get_int_var(SCROLLBACK_VAR));
-#endif
 }
 
 void 	BX_scrollback_start (char dumb, char *dumber)
@@ -4627,9 +4465,6 @@ void 	BX_scrollback_start (char dumb, char *dumber)
 	update_window_status(window, 0);
 	cursor_not_in_display(window->screen);
 	update_input(UPDATE_JUST_CURSOR);
-#ifdef GUI
-	gui_scrollerchanged(window->screen, 0);
-#endif
 }
 
 

@@ -62,10 +62,6 @@ typedef struct _package_installed {
 
 #if defined(HPUX)
 	shl_t handle;
-#elif defined(__EMX__)
-	HMODULE handle;
-#elif defined(WINNT)
-	HINSTANCE handle;
 #else
 	void	*handle;
 #endif

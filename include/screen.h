@@ -53,9 +53,6 @@
 	
 Screen  * BX_create_new_screen(void);
 
-#ifdef GUI
-	void	refresh_window_screen(Window *);
-#endif
 			
 char *BX_strip_ansi(const char *);
 char *normalize_color(int, int, int, int);

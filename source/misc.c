@@ -21,9 +21,7 @@ CVS_REVISION(misc_c)
 
 #include <sys/time.h>
 #include <sys/types.h>
-#ifndef __OPENNT
 #include <sys/resource.h>
-#endif
 #include <unistd.h>
 
 #if defined(sparc) && defined(sun4c)
@@ -69,10 +67,6 @@ CVS_REVISION(misc_c)
 #define MAIN_SOURCE
 #include "modval.h"
 
-#ifdef GUI
-extern int guiipc[2];
-extern int newscrollerpos, lastscrollerpos, lastscrollerwindow;
-#endif
 
 
 extern int user_count;
@@ -3233,160 +3227,6 @@ struct _sock_manager
 #define SOCKET_TIMEOUT 120
 
 
-#ifdef GUI
-char *checkmenu(MenuList *check, int menuid)
-{
-MenuList *tmpml;
-MenuStruct *tmpms;
-char *tmpalias;
-
-	tmpml=check;
-	while(tmpml!=NULL)
-	{
-		if (tmpml->menutype==GUISUBMENU || tmpml->menutype==GUISHARED || tmpml->menutype==GUIBRKSUBMENU)
-		{
-			tmpms = (MenuStruct *)findmenu(tmpml->submenu);
-			if ((tmpalias=checkmenu(tmpms->menuorigin, menuid))!=NULL)
-				return tmpalias;
-		}
-		if (tmpml->menuid==menuid)
-			return tmpml->alias;
-		tmpml=tmpml->next;
-	}
-	return NULL;
-}
-
-void scan_gui(fd_set *rd) 
-{
-	unsigned int guicmd[2];
-	extern MenuStruct *morigin;
-	extern unsigned long menucmd;
-	extern char *codeptr, *paramptr;
-	MenuStruct *tmpms;
-	int newpos, cursb;
-	char *alias;
-	Window *scrollwin, *newfocuswindow;
-	float bleah;
-	Screen *newfocusscreen;
-
-#ifdef __EMXPM__
-	extern int just_resized;
-	extern Screen *just_resized_screen;
-
-	if(just_resized == 1)
-		WinSendMsg(just_resized_screen->hwndFrame, 0x041e, 0, 0);
-#endif
-
-	/* Read the data from the pipe and decide what to do */
-	if(FD_ISSET(guiipc[0], rd))
-	{
-		read(guiipc[0], (void *)guicmd, sizeof(unsigned int) * 2);
-		switch(guicmd[0])
-		{
-		case EVMENU:
-			tmpms = morigin;
-			while(tmpms!=NULL)
-			{
-				if((alias=checkmenu(tmpms->menuorigin, menucmd))!=NULL)
-				{
-					int save_server = from_server;
-					Window *this_window = get_window_by_refnum((int)guicmd[1]);
-
-					if(this_window)
-						from_server = this_window->server;
-					make_window_current(this_window);
-					parse_line(NULL, alias, empty_string, 0, 0, 1);
-
-					from_server = save_server;
-					break;
-				}
-				tmpms=tmpms->next;
-			}
-			break;
-		case EVFOCUS:
-			gui_flush();
-			newfocuswindow=get_window_by_refnum((int)guicmd[1]);
-			if(newfocuswindow)
-				newfocusscreen=newfocuswindow->screen;
-			else
-				newfocusscreen=NULL;
-			if (newfocusscreen && newfocusscreen->current_window)
-			{
-				make_window_current(newfocusscreen->current_window);
-				output_screen=last_input_screen=newfocusscreen;
-				reset_display_target();
-				set_input_prompt(current_window, get_string_var(INPUT_PROMPT_VAR), 1);
-			}
-			update_input(UPDATE_ALL);
-			break;
-		case EVTITLE:
-			xterm_settitle();
-			break;
-		case EVREFRESH:
-			refresh_window_screen(get_window_by_refnum((int)guicmd[1]));
-			break;
-		case EVSTRACK:
-			if(newscrollerpos != lastscrollerpos || lastscrollerwindow != (int)guicmd[1])
-			{
-				lastscrollerpos=newscrollerpos;
-				lastscrollerwindow=(int)guicmd[1];
-				scrollwin=get_window_by_refnum((int)guicmd[1]);
-				bleah = get_int_var(SCROLLBACK_VAR);
-				newpos = (int)(((bleah-newscrollerpos) / bleah) * (scrollwin->display_buffer_size - scrollwin->display_size)) + scrollwin->display_size;
-				cursb = scrollwin->distance_from_display;
-				if (newpos > cursb)
-					scrollback_backwards_lines(newpos-cursb);
-				if (newpos < cursb)
-					scrollback_forwards_lines(cursb-newpos);
-			}
-			break;
-		case EVSUP:
-			scrollback_backwards_lines(1);
-			break;
-		case EVSDOWN:
-			scrollback_forwards_lines(1);
-			break;
-		case EVSUPPG:
-			scrollback_backwards((char)NULL, NULL);
-			break;
-		case EVSDOWNPG:
-			scrollback_forwards((char)NULL, NULL);
-			break;
-		case EVKEY:
-			{
-				int old_server = from_server;
-
-				if(current_window)
-					from_server = current_window->server;
-
-				wm_process((int)guicmd[1]);
-
-				from_server = old_server;
-			}
-			break;
-		case EVFILE:
-			if(codeptr && *codeptr && paramptr)
-			{
-				make_window_current(get_window_by_refnum((int)guicmd[1]));
-				parse_line(NULL, codeptr, paramptr, 0, 0, 1);
-				new_free(&codeptr);
-				new_free(&paramptr);
-			}
-			break;
-#ifdef GTK
-		case EVPASTE:
-			gtk_main_paste((int)guicmd[1]);
-			break;
-		case EVDELETE:
-			scrollwin=get_window_by_refnum((int)guicmd[1]);
-			if(scrollwin && scrollwin->screen)
-				kill_screen(scrollwin->screen);
-			break;
-#endif
-		}
-	}
-}
-#endif
 
 void read_clonelist(int s)
 {
@@ -4667,52 +4507,6 @@ char *BX_convert_output_format(const char *format, const char *str, ...)
 	return s;
 }
 
-#ifdef GUI
-/* This cut-down version of convert_output_format is used by the GUI menu functions. */
-#define RAW_BUFFER_SIZE (MAX_RECURSE * BIG_BUFFER_SIZE * 2)
-char *convert_output_format2(const char *str)
-{
-	char buffer[RAW_BUFFER_SIZE+1];
-	char buffer2[RAW_BUFFER_SIZE+1];
-	char *s;
-	char *copy = NULL;
-	char *tmpc = NULL;
-	int arg_flags;
-
-	if (!str)
-		return m_strdup(empty_string);
-
-	memset(buffer, 0, BIG_BUFFER_SIZE);
-	strlcpy(buffer2, str, RAW_BUFFER_SIZE);
-	copy = tmpc = buffer2;
-	s = buffer;
-	while (*tmpc)
-	{
-		if (*tmpc == '$')
-		{
-			char *new_str = NULL;
-			tmpc++;
-			in_cparse++;
-			tmpc = alias_special_char(&new_str, tmpc, copy, NULL, &arg_flags);
-			in_cparse--;
-			if (new_str)
-#ifdef RECURSE_CPARSE
-				strlcat(s, convert_output_format(new_str, NULL, NULL), RAW_BUFFER_SIZE);
-#else
-				strlcat(s, new_str, RAW_BUFFER_SIZE);
-#endif
-			s += strlen(new_str);
-			new_free(&new_str);
-			if (!tmpc) break;
-			continue;
-		} else
-			*s = *tmpc;
-		tmpc++; s++;
-	}
-	*s = 0;
-	return m_strdup(buffer);
-}
-#endif /* GUI */
 
 void add_last_type(LastMsg *array, int size, const char *from, const char *uh, const char *to, const char *msg)
 {

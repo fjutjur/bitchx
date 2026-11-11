@@ -1899,11 +1899,7 @@ size_t strlcat(char *dst, const char *src, size_t siz)
 #ifndef HAVE_SETSID
 int	setsid	(void)
 {
-#ifdef __EMX__
-	return 0;
-#else
 	return setpgrp(getpid(), getpid());
-#endif
 }
 #endif
 
@@ -2200,52 +2196,5 @@ void setproctitle(const char *fmt, ...)
 
 /* --- end of misc stuff --- */
 
-#ifdef __EMX__
-#include <sys/utsname.h>
-int uname(struct utsname *buf)
-{
-	ULONG aulBuffer[4];
-	APIRET rc;
-	if (!buf) return EFAULT;
-	rc = DosQuerySysInfo(QSV_VERSION_MAJOR, QSV_MS_COUNT,(void *)aulBuffer, 4*sizeof(ULONG));
-	strcpy(buf->sysname,"OS/2");
-	strcpy(buf->release, "1.x");
-	if (aulBuffer[0] == 20)
-	{
-		int i = (unsigned int)aulBuffer[1];
-		if (i > 20)
-		{
-			strcpy(buf->sysname,"Warp");
-			sprintf(buf->release, "%d.%d", i / 10, i % 10);
-		}
-		else if (i == 10)
-			strcpy(buf->release, "2.1");
-		else if (i == 0)
-			strcpy(buf->release, "2.0");
-		else
-			sprintf(buf->release, "%d", i);
-		strcpy(buf->machine, "i386");
-		if(getenv("HOSTNAME") != NULL)
-			strcpy(buf->nodename, getenv("HOSTNAME"));
-		else
-			strcpy(buf->nodename, "unknown");
-	}
-	return 0;
-}
-#endif
 
 
-#ifdef WINNT
-int tputs(const unsigned char *str, int nlines, int (*outfun)(int))
-{
-register unsigned int count = 0;
-  /* Safety check. */
-	if (str)
-	{
-		/* Now output the capability string. */
-		while (*str)
-			(*outfun) (*str++), count++;
-	}
-	return count;
-}
-#endif

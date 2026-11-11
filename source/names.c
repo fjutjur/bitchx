@@ -1850,9 +1850,6 @@ void channel_sync(struct joinlist *tmp, char *channel)
 	update_all_status(current_window, NULL, 0);
 	reset_display_target();
 	xterm_settitle();
-#ifdef GUI
-	gui_update_nicklist(channel);
-#endif
 }
 
 /* got_info: increments the gotinfo field when receiving names and mode

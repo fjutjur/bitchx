@@ -397,16 +397,12 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 	int is_unix = (hostn && *hostn == '/');
 	int sock_type, proto_type;
 
-#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+#if !defined(HAVE_SYS_UN_H)
 	if (is_unix)
 		return -7;
 #endif
 
-#ifndef __OPENNT
 	sock_type = (is_unix) ? AF_UNIX : AF_INET;
-#else
-	sock_type = AF_INET;
-#endif
 
 	proto_type = (protocol == PROTOCOL_TCP) ? SOCK_STREAM : SOCK_DGRAM;
 
@@ -515,9 +511,6 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 	{
 		struct sockaddr_foobar server;
 		socklen_t server_len;
-#ifdef WINNT
-		char buf[BIG_BUFFER_SIZE+1];
-#endif		
 #ifdef IPV6
 		struct addrinfo hints = { 0 };
 		struct addrinfo *res_list, *res;
@@ -536,7 +529,6 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 #endif
 
 		memset(&server, 0, sizeof server);
-#ifndef WINNT
 
 #ifdef IPV6
 		hints.ai_family = AF_UNSPEC;
@@ -597,30 +589,6 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 		server_len = sizeof server.sins.sin;
 #endif /* IPV6 */
 		
-#else
-		/* for some odd reason resolv() fails on NT... */
-/*		server = (*(struct sockaddr_in *) hostn);*/
-		if (!hostn)
-		{
-			gethostname(buf, sizeof(buf));
-			hostn = buf;
-		}
-		if ((server.sf_addr.s_addr = inet_addr(hostn)) == -1)
-		{
-			if ((hp = gethostbyname(hostn)) != NULL)
-			{
-				memset(&server, 0, sizeof(server));
-				memcpy(&server.sf_addr, hp->h_addr, hp->h_length);
-				server.sf_family = hp->h_addrtype;
-			}
-			else
-				return (-2);
-		}
-		else
-		server.sf_family = AF_INET;
-		server.sf_port = (unsigned short) htons(*portnum);
-		server_len = sizeof server.sins.sin;
-#endif /* WINNT */
 
 #ifdef NON_BLOCKING_CONNECTS
 		if (!use_socks && nonblocking && set_non_blocking(fd) < 0)

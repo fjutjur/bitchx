@@ -158,11 +158,7 @@ void BX_add_to_screen(char *buffer)
 
 	if (!current_window)
 	{
-#ifdef GUI
-		gui_puts(out);
-#else
 		puts(out);
-#endif
 		return;
 	}
 #ifdef WANT_TCL
@@ -178,18 +174,12 @@ void BX_add_to_screen(char *buffer)
 		if (do_hook(WINDOW_LIST, "%u %s", current_window->refnum, out))
 			puts(out);
 		fflush(stdout);
-#ifdef GUI
-		gui_flush();
-#endif
 		return;
 	}
 
 	if (target_window)
 	{
 		target_window->output_func(target_window, out);
-#ifdef GUI
-		gui_activity(COLOR_ACTIVE);
-#endif
 	}
 	else
 		current_window->output_func(current_window, out);
@@ -952,9 +942,6 @@ static  int     undl = OFF;
 static  int     blink = OFF;
 static	int	altc = OFF;
 
-#ifdef GUI
-	gui_flush();
-#endif
 	output_screen = window->screen;
 	scroll_window(window);
 
@@ -1560,10 +1547,6 @@ Screen	* BX_create_new_screen(void)
 	}
 	new->last_window_refnum = 1;
 
-#ifdef WINNT
-	new->hStdin = GetStdHandle(STD_INPUT_HANDLE);
-	new->hStdout = GetStdHandle(STD_OUTPUT_HANDLE);
-#endif
 
 /*	new->fdout = 1;*/
 	
@@ -1594,36 +1577,23 @@ Screen	* BX_create_new_screen(void)
 
 	new->redirect_server = -1;
 
-#ifdef GUI
-        /* I don't know why I need these but until I figure it out... */
-        new->current_window=NULL;
-        new->visible_windows=0;
-#endif
 	last_input_screen = new;
 
 	if (!main_screen)
-#ifdef GUI
-		gui_screen(new);
-
-	malloc_strcpy(&new->tty_name, "<GUI>");
-	gui_resize(new);
-#else
 	{
 		extern char attach_ttyname[];
 		main_screen = new;
 		malloc_strcpy(&new->tty_name, attach_ttyname);
 	}
-#endif
 	init_input();
 	return new;
 }
 
-#if defined(WINDOW_CREATE) && !defined(WINNT)
+#if defined(WINDOW_CREATE)
 
-#ifndef GUI
 extern	Window	*BX_create_additional_screen (void)
 {
-#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+#if !defined(HAVE_SYS_UN_H)
 	say("WINDOW CREATE requires Unix domain sockets");
 	return NULL;
 #else
@@ -1869,23 +1839,6 @@ extern	Window	*BX_create_additional_screen (void)
 	return NULL;
 #endif /* Unix domain sockets */
 }
-#else
-extern  Window  *BX_create_additional_screen (void)
-{
-	Window  *win;
-	Screen  *new;
-
-	new = create_new_screen();
-	win = new_window(new);
-	gui_new_window(new, win);
-
-	output_screen = new;
-	set_input_prompt(win, get_string_var(INPUT_PROMPT_VAR), 0);
-
-	recalculate_windows(new);
-	return win;
-}
-#endif
 
 
 void BX_kill_screen(Screen *screen)
@@ -1908,7 +1861,6 @@ void BX_kill_screen(Screen *screen)
 			irc_exit(1, "BitchX: No windows left!", NULL);
 	   }
 	}
-#ifndef GUI
 	if (screen->fdin)
 	{
 		if (use_input)
@@ -1916,7 +1868,6 @@ void BX_kill_screen(Screen *screen)
 		close(screen->fdout);
 		close(screen->fdin);
 	}
-#endif
 	while ((window = screen->window_list))
 	{
 		screen->window_list = window->next;
@@ -1934,14 +1885,9 @@ void BX_kill_screen(Screen *screen)
 	}
 	if (last_input_screen == screen)
 		last_input_screen = main_screen;
-#ifndef GUI
 	say("The screen is now dead.");
-#endif
 	screen->alive = 0;
 	make_window_current(NULL);
-#ifdef GUI
-        gui_kill_window(screen);
-#endif
 }
 
 #endif /* WINDOW_CREATE */
@@ -1969,11 +1915,7 @@ void do_screens (fd_set *rd)
 	{
 		if (!screen->alive)
 			continue;
-#ifdef GUI
-		if (gui_isset(screen, rd, 0))
-#else
 		if (FD_ISSET(screen->fdin, rd))
-#endif
 		{
 			/*
 			 * This section of code handles all in put from the terminal(s).
@@ -2020,31 +1962,21 @@ void do_screens (fd_set *rd)
 				make_window_current(screen->current_window);
 				from_server = current_window->server;
 				
-#ifdef GUI
-				if ((n = gui_read(screen, loc_buffer, BIG_BUFFER_SIZE)) > 0)
-#else
 				if ((n = read(screen->fdin, loc_buffer, BIG_BUFFER_SIZE)) > 0)
-#endif
 				{
 					extended_handled = 0;
 					for (i = 0; i < n; i++)
 					{
-#ifdef __EMXPM__
-						if (loc_buffer[i] == '\0')
-							loc_buffer[i] = '\x1b';	/* ESC */
-#endif
 						if (!extended_handled)
 							edit_char(loc_buffer[i]);
 					}
 				}
-#ifndef GUI
 #ifdef WINDOW_CREATE
 				else if (screen != main_screen)
 					kill_screen(screen);
 #endif /* WINDOW_CREATE */
 				else
 					irc_exit(1, "My damn controlling terminal disappeared!", NULL);
-#endif
 				from_server = server;
 			} 
 		}
@@ -2052,7 +1984,6 @@ void do_screens (fd_set *rd)
 } 
 
 
-#if !defined(GUI) && !defined(WINNT)
 /*
  * The title is written to the terminal inside an OSC sequence.  The nick,
  * channel and server names in it come from the network: a BEL or ESC there
@@ -2115,7 +2046,6 @@ static void clean_xterm_title(char *str)
 	}
 	*out = 0;
 }
-#endif
 
 /*
  * Change xterm's title to reflect current connection status.
@@ -2128,45 +2058,6 @@ void BX_xterm_settitle(void)
 	if (!(c = get_current_channel_by_refnum(0)))
 		c = "(none)";
 
-#if defined(GUI) || defined(WINNT)
-	{
-		Screen *tmp;
-		ChannelList *tmpchanlist;
-		int wincount = 0;
-		char *s, *o = NULL, *tmptopic = NULL, *tmpwindowchan = NULL;
-
-		s = fget_string_var(FORMAT_XTERM_TITLE_FSET);
-		for (tmp = screen_list; tmp; tmp = tmp->next)
-		{
-			wincount++;
-			if(tmp->alive)
-			{
-				if (s) {
-					tmpwindowchan = tmptopic = NULL;
-					if (tmp->current_window->current_channel && (tmpchanlist = lookup_channel(tmp->current_window->current_channel, tmp->current_window->server, 0)))
-						tmptopic = tmpchanlist->topic;
-					if(!tmp->current_window->current_channel && tmp->current_window->query_nick)
-						tmpwindowchan=tmp->current_window->query_nick;
-					else
-						tmpwindowchan=tmp->current_window->current_channel;
-					if ((o = convert_output_format(s, "%d %s %s %s %s %s", wincount, is_server_connected(tmp->current_window->server) ?get_server_nickname(tmp->current_window->server):nickname,
-												   tmpwindowchan ? tmpwindowchan : "<none>", irc_version, is_server_connected(from_server) ?get_server_itsname(from_server):"<unconnected>", tmptopic ? tmptopic : empty_string)))
-						chop(o, 4);
-					snprintf(titlestring, sizeof titlestring, "%s", o);
-				}
-				else
-					snprintf(titlestring, sizeof titlestring, "[%d] %s: %s - %s on %s", wincount, irc_version, tmp->current_window->current_channel ? tmp->current_window->current_channel : "<none>", is_server_connected(tmp->current_window->server) ?get_server_nickname(tmp->current_window->server):nickname,
-							 is_server_connected(tmp->current_window->server) ?get_server_itsname(tmp->current_window->server):"<unconnected>");
-#ifdef GUI
-				gui_settitle(stripansicodes(titlestring), tmp);
-#else
-				if(current_window && current_window->screen == tmp)
-					SetConsoleTitle(titlestring);
-#endif
-			}
-		}
-	}
-#else
 	/* Without a terminal (-d) no title was ever written; keep it so */
 	if (!dumb_mode && get_int_var(XTERM_TITLE_VAR) && (getenv("STY") || getenv("DISPLAY")))
 	{
@@ -2199,7 +2090,6 @@ void BX_xterm_settitle(void)
 		fputc('\007', current_ftarget);
 		term_flush();
 	}
-#endif
 }
 
 /* 

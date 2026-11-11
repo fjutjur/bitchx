@@ -1087,20 +1087,12 @@ static int l_save(char *args, char *rest)
 	if (args)
 		fn = args;
 	else
-#if defined(WINNT) || defined(__EMX__)
-		fn = "cdcc.save";
-#else
 		fn = ".cdcc.save";
-#endif		
 	malloc_sprintf(&expand, "~/%s", fn);
 	name = expand_twiddle(expand);
 	new_free(&expand);
 
-#if defined(WINNT) || defined(__EMX__)
-	if (!name || !(file = fopen(name, "wt"))) 
-#else
 	if (!name || !(file = bx_fopen_private(name, 0))) 
-#endif
 	{
 		put_it("%s: couldn't open \"%s\"", cparse(get_string_var(CDCC_PROMPT_VAR)),name?name:empty_string);
 		new_free(&name);
@@ -1135,11 +1127,7 @@ static int l_load(char *args, char *rest)
 	int count = 0;
 	int got_header = 0;
 		
-#if defined(WINNT) || defined(__EMX__)
-	malloc_sprintf(&expand, "~/%s", args ? args: "cdcc.save");
-#else
 	malloc_sprintf(&expand, "~/%s", args ? args: ".cdcc.save");
-#endif
 	buffer = expand_twiddle(expand);
 	new_free(&expand);
 

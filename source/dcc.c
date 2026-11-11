@@ -27,7 +27,7 @@ CVS_REVISION(dcc_c)
 #include <sys/filio.h>
 #endif
 
-#if defined(HAVE_SYSCONF) && defined(_SC_OPEN_MAX) && !defined(__EMX__)
+#if defined(HAVE_SYSCONF) && defined(_SC_OPEN_MAX)
 # define IO_ARRAYLEN sysconf(_SC_OPEN_MAX)
 #else
 # ifdef FD_SETSIZE
@@ -65,9 +65,6 @@ CVS_REVISION(dcc_c)
 
 #include <float.h>
 
-#ifdef WINNT
-#include <windows.h>
-#endif
 
 extern int use_socks;
 
@@ -1707,10 +1704,6 @@ void handle_dcc_offer(struct dcc_offer *offer)
 	if (offer->description)
 	{
 		char *c;
-#if defined(__EMX__) || defined(WINNT)
-		if ((c = strrchr(offer->description, '\\'))
-			offer->description = c + 1;
-#endif
 		if ((c = strrchr(offer->description, '/')))
 			offer->description = c + 1;
 		if (*offer->description == '.')
@@ -1893,9 +1886,6 @@ void close_dcc_file(int snum)
 	char lame_ultrix3[30];
 	char *tofrom = NULL;
 	char *filename, *p;
-#ifdef GUI
-	char *who;
-#endif
 
 	double xtime;
 	double xfer;
@@ -1949,16 +1939,10 @@ void close_dcc_file(int snum)
 			update_clock(GET_TIME), type_name, strip_path(filename), 
 			lame_ultrix2, tofrom, s->server, lame_ultrix3, lame_ultrix));
 
-#ifdef GUI
-	who = LOCAL_COPY(s->server);
-#endif
 	erase_dcc_info(snum, 0, NULL);
 	close_socketread(snum);
 	update_transfer();
 	update_all_status(current_window, NULL, 0);
-#ifdef GUI
-	gui_setfileinfo(filename, who, from_server);
-#endif
 	reset_display_target();
 }
 
@@ -2219,11 +2203,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 	char	FileBuf[BIG_BUFFER_SIZE+1];
 	struct	stat st;
 	
-#if defined(__EMX__) || defined(WINNT)
-	if (*filename == '/' || *filename == '\\')
-#else
 	if (*filename == '/')
-#endif
 		strncpy(FileBuf, filename, BIG_BUFFER_SIZE);
 	else if (*filename == '~')
 	{
@@ -2236,10 +2216,6 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 		strncpy(FileBuf, fullname, BIG_BUFFER_SIZE);	
 		new_free(&fullname);
 	}
-#if defined(__EMX__) || defined(WINNT)
-	else if (strlen(filename) > 3 && ( (*(filename+1) == ':') && (*(filename+2) == '/' || *(filename+2) == '\\')) )
-		strlcpy(FileBuf, filename, BIG_BUFFER_SIZE);
-#endif
 	else
 	{
 		if (!getcwd(FileBuf, BIG_BUFFER_SIZE))
@@ -2250,9 +2226,6 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 		strlcat(FileBuf, "/", BIG_BUFFER_SIZE);
 		strlcat(FileBuf, filename, BIG_BUFFER_SIZE);
 	}
-#if defined(__EMX__) || defined(WINNT)
-	convert_unix(FileBuf);
-#endif
 
 	if (strchr(FileBuf , '*'))
 	{
@@ -2539,9 +2512,6 @@ char *nick;
 				tmp = m_strdup(new->filename);
 			if (!(fullname = expand_twiddle(tmp)))
 				malloc_strcpy(&fullname, tmp);
-#if defined(WINNT) || defined(__EMX__)
-			convert_unix(fullname);
-#endif
 			s = find_dcc(nick, new->filename, NULL, DCC_FILEREAD, 1, -1, -1);	/* fjutjur (FJU-57): this offer, not any */
 			if ((new->file = bx_open_download(fullname, O_TRUNC | O_CREAT)) == -1 && s)
 			{
@@ -2741,7 +2711,7 @@ void dcc_glist(char *command, char *args)
 	DCC_List *c;
 	
 	reset_display_target();
-#if !defined(WINNT) && !defined(__EMX__) && (defined(LATIN1) || defined(CHARSET_CUSTOM))
+#if defined(LATIN1) || defined(CHARSET_CUSTOM)
 	charset_ibmpc();
 #endif
 	if (do_hook(DCC_HEADER_LIST, "%s %s %s %s %s %s %s", "Dnum","Type","Nick", "Status", "K/s", "File","Encrypt"))
@@ -2913,12 +2883,10 @@ void dcc_glist(char *command, char *args)
 			}
 		}
 	}
-#if !defined(WINNT) && !defined(__EMX__)
 #if defined(LATIN1)
 	charset_lat1();
 #elif defined(CHARSET_CUSTOM)
 	charset_cst();
-#endif
 #endif
 	if (count)
 		do_hook(DCC_POST_LIST, "%s %s %s %s %s %s %s", "DCCnum","Type","Nick", "Status", "K/s", "File","Encrypt");
@@ -4222,11 +4190,7 @@ char *filename = NULL;
 		return;
 	close(data);
 
-#if defined(WINNT) || defined(__EMX__)
-	if ((p = strrchr(args, '/')) || (p = strrchr(args, '\\')))
-#else
 	if ((p = strrchr(args, '/')))
-#endif
 		filename = ++p;
 	else
 		filename = args;
@@ -4467,11 +4431,7 @@ SocketList *s;
 		return;
 	}
 		
-#if defined(WINNT) || defined(__EMX__)
-	if ((snum = connect_by_number(host, &port, SERVICE_CLIENT, PROTOCOL_TCP, 0)) < 0)
-#else
 	if ((snum = connect_by_number(host, &port, SERVICE_CLIENT, PROTOCOL_TCP, 1)) < 0)
-#endif
 	{
 		put_it("%s", convert_output_format("$G %gFTP%n command failed connect", NULL, NULL));
 		new_free(&host);
