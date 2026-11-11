@@ -82,6 +82,16 @@ Differences you may notice
  - Malformed display escapes stop at the end of their input. ROM glyph
    markers require three digits. With MANGLE_INBOUND ANSI, lines that
    become too long during conversion are dropped as a whole.
+ - In dumb mode (-d, or with stdin not a terminal) lines are written to
+   stdout without the display code, so control characters in them used
+   to reach the terminal as they came from the server.  Now ESC, CR,
+   BS, DEL, form feed, the C1 controls and the other control characters
+   terminals act on are shown the way "cat -v" shows them (^[, M-^[).
+   Colour changes (ESC [ digits m) are kept while DISPLAY_ANSI is on and
+   removed while it is off; bells are kept as BEEP and BEEP_MAX allow.
+   Tabs, valid UTF-8 and the IRC attribute characters (^B, ^C, ^V, ^_,
+   ^O and the like) are written as before.  A byte from 0x80 to 0x9f is
+   kept only inside a UTF-8 character, and only in a UTF-8 locale.
  - Host masks made for you (/ban, /mb, the lame-ident ban, /adduser
    -ppp, /ig, /igh, $cluster()) keep a host without a dot whole:
    "localhost" stays "localhost", and an IPv6 address is no longer

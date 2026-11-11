@@ -108,7 +108,8 @@ What is covered
    test_tls_connections (verification, pins, saved entries, refusal to
    send credentials) and test_tls_pending.  A --without-ssl build runs
    the part of test_tls_connections that checks TLS requests are refused.
- - native_display (CP437 art and UTF-8 terminal output) and
+ - native_display (CP437 art and UTF-8 terminal output), dumb_output
+   (control characters from the network in -d output) and
    detach_removed (the 2.0.0 removal of native detach).
 
 

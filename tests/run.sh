@@ -175,6 +175,7 @@ else
 fi
 run python3 tests/ftp_control_family.py "$client"
 run python3 tests/native_display.py "$client"
+run python3 tests/dumb_output.py "$client"
 run python3 tests/xterm_title.py "$client"
 run python3 tests/detach_removed.py "$client"
 if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then

@@ -134,6 +134,86 @@ char *BX_skip_incoming_mirc(char *text)
 }
 
 /*
+ * In dumb mode a line goes to stdout as it is, without the display code
+ * that keeps text from the network from controlling the terminal.  A
+ * nick, channel, topic or message holding ESC, CSI or another control
+ * character could move the cursor, set the title or make the terminal
+ * answer a query as if it were typed.  Copy printable text, tabs, the
+ * IRC attribute characters (which terminals ignore), bells as BEEP and
+ * BEEP_MAX allow, and colour changes (ESC [ digits and semicolons m) as
+ * DISPLAY_ANSI allows.  Show every other control character the way
+ * "cat -v" does.  A byte from 0x80 to 0x9f is a C1 control on an 8-bit
+ * terminal; it is kept only inside a well-formed UTF-8 character at or
+ * above U+00A0, in a UTF-8 locale.  Free the result.
+ */
+static char *dumb_safe(const char *str)
+{
+	static const char dumb_keep[] = "\t\n" BOLD_TOG_STR COLOR_CHAR_STR
+		BLINK_TOG_STR ALL_OFF_STR ROM_CHAR_STR ND_SPACE_STR
+		REV_TOG_STR UND_TOG_STR;
+	const unsigned char *in = (const unsigned char *)str;
+	char *ret, *out;
+	int ansi = get_int_var(DISPLAY_ANSI_VAR);
+	int beeps = get_int_var(BEEP_VAR) ? get_int_var(BEEP_MAX_VAR) : 0;
+	int len, width;
+	unsigned c;
+
+	out = ret = new_malloc(strlen(str) * 4 + 1);
+	while (*in)
+	{
+		if ((len = utf8_char((const char *)in, &width)))
+		{
+			if (in[0] != 0xc2 || in[1] >= 0xa0)
+			{
+				while (len--)
+					*out++ = *in++;
+				continue;
+			}
+			in++;		/* Shown below as the C1 control it is */
+		}
+		c = *in;
+		if (c == 0x1b && in[1] == '[')
+		{
+			for (len = 2; isdigit(in[len]) || in[len] == ';'; len++)
+				;
+			if (in[len] == 'm')
+			{
+				if (ansi)
+				{
+					memcpy(out, in, len + 1);
+					out += len + 1;
+				}
+				in += len + 1;
+				continue;
+			}
+		}
+		if (c == BELL_CHAR && beeps)
+		{
+			if (beeps > 0)
+				beeps--;
+			*out++ = c;
+		}
+		else if (c >= 0x20 ? c != 0x7f && (c < 0x80 || c >= 0xa0) :
+			 strchr(dumb_keep, c) != NULL)
+			*out++ = c;
+		else
+		{
+			if (c >= 0x80)
+			{
+				*out++ = 'M';
+				*out++ = '-';
+				c -= 0x80;
+			}
+			*out++ = '^';
+			*out++ = c == 0x7f ? '?' : c + 0x40;
+		}
+		in++;
+	}
+	*out = 0;
+	return ret;
+}
+
+/*
  * add_to_screen: This adds the given null terminated buffer to the screen.
  * That is, it determines which window the information should go to, which
  * lastlog the information should be added to, which log the information
@@ -171,7 +251,12 @@ void BX_add_to_screen(char *buffer)
 	{
 		add_to_lastlog(current_window, out);
 		if (do_hook(WINDOW_LIST, "%u %s", current_window->refnum, out))
-			puts(out);
+		{
+			char *safe = dumb_safe(out);
+
+			puts(safe);
+			new_free(&safe);
+		}
 		fflush(stdout);
 		return;
 	}
