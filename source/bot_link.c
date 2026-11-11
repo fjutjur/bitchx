@@ -322,7 +322,8 @@ char *opcode;
 #ifdef WANT_TCL
 	if (!my_stricmp(to, get_server_nickname(from_server)))
 	{
-		opcode = next_arg(par, &par);
+		if (!(opcode = next_arg(par, &par)))	/* the bind lookup compares it */
+			return 0;
 		check_tcl_tand(from, opcode, par);
 		return 0;
 	}

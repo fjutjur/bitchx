@@ -138,13 +138,24 @@ class BotLink(unittest.TestCase):
         chat = Peer(sock)
         chat.send(b".chat")
         chat.read_until(b"TwilightZone")
+        c.barrier("on-partyline")
+        before = len(c.received)
         chat.send(b".msg")
         chat.send(b".say")
         chat.send(b".invite  ")
         chat.send(b".msg target-nick text after the target")
         line = c.wait_wire(lambda line: line.startswith(b"PRIVMSG "))
         self.assertEqual(line, b"PRIVMSG target-nick :text after the target")
-        self.assertFalse([l for l in c.received if b"(null)" in l], c.received)
+        c.barrier("commands-done")
+        # (.msg ends its line twice, which leaves an empty one.)
+        sent = [l for l in c.received[before:]
+                if l and not l.startswith((b"PING ", b"PONG "))]
+        # Nothing but the one complete .msg reached the server: no
+        # "(null)" target, and no USERHOST lookup for an invite of nobody.
+        self.assertEqual(sent, [b"PRIVMSG target-nick :text after the target"])
+        # A complete .invite does look its target up.
+        chat.send(b".invite guest")
+        c.wait_wire(lambda line: line == b"USERHOST guest")
 
 
 if __name__ == "__main__":
