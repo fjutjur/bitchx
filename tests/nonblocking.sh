@@ -1,10 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-test -f include/defs.h || { echo 'Run ./configure first' >&2; exit 1; }
+. tests/lib.sh
+test -f "$bx_build_dir/include/defs.h" || { echo 'Run ./configure first' >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
-. tests/lib.sh
 bx_need_gc_sections "$work"
 flags=${TEST_CFLAGS:-${CFLAGS:-}}
 # Exercise the generated header's ordering. Defining SOCKS on the compiler
@@ -19,8 +19,8 @@ if grep -q '^#define NON_BLOCKING_CONNECTS' "$work/socks.macros"; then
     echo 'SOCKS template unexpectedly enables nonblocking connects' >&2
     exit 1
 fi
-${CC:-cc} $flags -Iinclude -DHAVE_CONFIG_H -ffunction-sections -fdata-sections \
+${CC:-cc} $flags -I"$bx_build_dir/include" -Iinclude -DHAVE_CONFIG_H -ffunction-sections -fdata-sections \
     -c source/network.c -o "$work/network.o"
-${CC:-cc} $flags -Iinclude -DHAVE_CONFIG_H -Wl,--gc-sections \
+${CC:-cc} $flags -I"$bx_build_dir/include" -Iinclude -DHAVE_CONFIG_H -Wl,--gc-sections \
     tests/nonblocking.c "$work/network.o" -o "$work/test"
 bx_timeout 5 "$work/test"

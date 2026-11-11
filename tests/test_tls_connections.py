@@ -10,15 +10,15 @@ import hashlib
 import os
 from pathlib import Path
 import select
-import shlex
 import shutil
 import socket
 import ssl
 import subprocess
-import sys
 import tempfile
 import threading
 import time
+
+from compat import compiler, preload_libs, report
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda s: str(Path(s).resolve()))
@@ -153,18 +153,17 @@ class Client:
 def build_preload(home):
     """Build the SSL_CTX_ctrl interposer, or return None where it cannot work.
 
-    It needs an ELF dynamic linker that honours LD_PRELOAD.  dlsym() lives
-    in libdl on older glibc and in libc elsewhere.
+    Whether LD_PRELOAD interposing works is settled with a trivial
+    interposer.  Where it does, this one must build.
     """
-    if sys.platform == "darwin":
+    libs = preload_libs(home)
+    if libs is None:
         return None
     preload = home / "force-tls-ctx-failure.so"
-    command = shlex.split(os.environ.get("CC", "cc")) + [
+    subprocess.run(compiler() + [
         "-shared", "-fPIC", str(Path(__file__).with_name("force_tls_ctx_failure.c")),
-        "-o", str(preload)]
-    if subprocess.run(command + ["-ldl"], stderr=subprocess.DEVNULL).returncode == 0:
-        return preload
-    return preload if subprocess.run(command).returncode == 0 else None
+        "-o", str(preload)] + libs, check=True)
+    return preload
 
 
 with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
@@ -210,7 +209,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     if not args.without_ssl:
         preload = build_preload(home)
         if preload is None:
-            print("SKIP TLS context failure cases: no LD_PRELOAD interposer on this platform")
+            report("SKIP", "3 TLS context failure cases: LD_PRELOAD does not work here")
         else:
             p = Peer()
             fallback = Peer()

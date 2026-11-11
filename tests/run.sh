@@ -6,6 +6,11 @@
 # also runs in a scope capped at two CPUs and 2G of memory; elsewhere only
 # nice(1) applies.  BX_TEST_CAP=nice skips systemd-run, BX_TEST_CAP=none runs
 # with neither.
+#
+# The client defaults to source/BitchX in the build tree.  The build tree is
+# BX_BUILD_DIR if set, else the tree a given client lies in, else the source
+# tree; its include/defs.h decides which tests apply.  BX_TEST_STRICT=1
+# turns any skipped test or reduced sanitizer coverage into a failure.
 set -eu
 src=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "${1:-}" != --scoped ]; then
@@ -37,12 +42,35 @@ if [ "${1:-}" != --scoped ]; then
     esac
 fi
 shift
+client=${1:-}
+case $client in
+''|/*) ;;
+*) client=$(pwd)/$client ;;
+esac
+build=${BX_BUILD_DIR:-}
+if [ -z "$build" ] && [ -n "$client" ]; then
+    # A client at <tree>/source/<name> was configured in <tree>.
+    guess=$(CDPATH= cd -- "$(dirname -- "$client")/.." 2>/dev/null && pwd) || guess=
+    if [ -n "$guess" ] && [ -f "$guess/include/defs.h" ]; then
+        build=$guess
+    fi
+fi
+build=${build:-$src}
+build=$(CDPATH= cd -- "$build" && pwd)
+client=${client:-$build/source/BitchX}
 cd "$src"
-client=${1:-"$src/source/BitchX"}
-test -x "$client" && test -f include/defs.h || {
-    echo 'Configure and build BitchX before running the suite.' >&2
+test -x "$client" && test -f "$build/include/defs.h" || {
+    echo "Configure and build BitchX before running the suite ($client, $build/include/defs.h)." >&2
     exit 1
 }
+if [ "$build" != "$src" ] && [ -f include/defs.h ]; then
+    # Sources include "defs.h" from their own directory first, so the
+    # fixtures would be compiled with this file, not the build tree's.
+    echo "Both $src and $build are configured; run 'make distclean' in the source tree." >&2
+    exit 1
+fi
+export BX_BUILD_DIR="$build"
+defs=$build/include/defs.h
 command -v python3 >/dev/null 2>&1 &&
     python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' || {
     echo 'The suite needs python3, version 3.8 or later.' >&2
@@ -57,6 +85,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 # Historical process-exit allocations are outside this suite's scope. All
 # other sanitizer failures must abort, including recoverable UBSan reports.
+BX_TEST_REPORT=$work/report
+: > "$BX_TEST_REPORT"
+export BX_TEST_REPORT
 export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1
 export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
 # Instrument standalone fixtures too, including the SASL dispatch harness,
@@ -65,15 +96,18 @@ export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
 bx_sanitizers "$work"
 export CFLAGS="-O1 -g $BX_SAN_CFLAGS -fno-omit-frame-pointer $BX_SAN_GLOBALS_OFF"
 export TEST_CFLAGS="$CFLAGS"
-skipped=0
 # A script that cannot run on this platform says why and exits 77.
 run() {
     printf '\nRunning %s\n' "$*"
+    recorded=$(grep -c . "$BX_TEST_REPORT" || :)
     status=0
     bx_timeout 240 "$@" || status=$?
     case $status in
     0) ;;
-    77) skipped=$((skipped + 1)) ;;
+    77)
+        if [ "$(grep -c . "$BX_TEST_REPORT" || :)" = "$recorded" ]; then
+            printf 'SKIP: %s: exited 77 without a reason\n' "$*" >> "$BX_TEST_REPORT"
+        fi ;;
     *) exit "$status" ;;
     esac
 }
@@ -85,10 +119,10 @@ run python3 tests/server_hook_identity.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
-macros=$(${CC:-cc} -Iinclude -dM -E -include defs.h -x c /dev/null)
+macros=$(${CC:-cc} -I"$build/include" -Iinclude -dM -E -include defs.h -x c /dev/null)
 if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
     run sh tests/nonblocking.sh
-    if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then
+    if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
         run python3 tests/nonblocking_runtime.py "$client"
     else
         run python3 tests/nonblocking_runtime.py "$client" --without-ssl
@@ -101,7 +135,7 @@ run python3 tests/native_display.py "$client"
 run python3 tests/detach_removed.py "$client"
 # Test the transport policy in both configurations, including refusal when
 # SSL support is absent. Do not contact configured or compiled-in networks.
-if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then
+if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
     for test in test_tls_pins test_tls_policy; do
         run sh "tests/$test.sh"
     done
@@ -110,10 +144,17 @@ if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then
 else
     run python3 tests/test_tls_connections.py "$client" --without-ssl
 fi
-if [ "$skipped" -gt 0 ]; then
-    printf '\n%s test script(s) skipped on this platform; see SKIP above.\n' "$skipped"
+# Skipped scripts, skipped cases and reduced checks, repeated where they
+# cannot be missed.
+reduced=$(grep -c . "$BX_TEST_REPORT" || :)
+if [ "$reduced" -gt 0 ]; then
+    printf '\n%s skipped or reduced item(s) in this run:\n' "$reduced"
+    sed 's/^/  /' "$BX_TEST_REPORT"
+    if [ "${BX_TEST_STRICT:-0}" = 1 ]; then
+        printf '\nBX_TEST_STRICT=1: treating the above as a failure.\n' >&2
+        exit 1
+    fi
+    printf '\nAll regression tests that could run here passed (%s skipped or reduced).\n' "$reduced"
+else
+    printf '\nAll configured regression tests passed.\n'
 fi
-if [ -z "$BX_SAN_CFLAGS" ]; then
-    printf '\nFixtures were built without sanitizers.\n'
-fi
-printf '\nAll configured regression tests passed.\n'

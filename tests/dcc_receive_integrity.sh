@@ -12,13 +12,16 @@ esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 . "$src/tests/lib.sh"
-case $(uname -s) in
-Darwin) bx_skip 'write faults are injected with LD_PRELOAD, which macOS lacks' ;;
+# Whether LD_PRELOAD interposing works here, and whether dlsym() needs
+# -ldl, is settled with a trivial interposer.  The real one must then build.
+status=0
+libs=$(python3 "$src/tests/compat.py" preload-libs "$work") || status=$?
+case $status in
+0) ;;
+77) bx_skip 'write faults are injected with LD_PRELOAD, which does not work here' ;;
+*) exit "$status" ;;
 esac
-# dlsym() lives in libdl on older glibc and in libc elsewhere.
-${CC:-cc} -O1 -g -Wall -shared -fPIC "$src/tests/dcc_write_fault.c" -ldl -o "$work/write-fault.so" 2>/dev/null ||
-    ${CC:-cc} -O1 -g -Wall -shared -fPIC "$src/tests/dcc_write_fault.c" -o "$work/write-fault.so" ||
-    bx_skip 'cannot build the LD_PRELOAD write interposer'
+${CC:-cc} -O1 -g -Wall -shared -fPIC "$src/tests/dcc_write_fault.c" $libs -o "$work/write-fault.so"
 # ASan's runtime must precede the write interceptor for instrumented clients.
 asan=
 if command -v ldd >/dev/null 2>&1; then

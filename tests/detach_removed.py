@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 
+from compat import report
 from network_regression import BINARY, Client
 
 MESSAGE = b'Native detach is unavailable; run BitchX inside tmux or screen.'
@@ -110,5 +111,5 @@ with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
         assert MESSAGE not in result.stdout + result.stderr
 
 if not Path('/proc/net/tcp').exists():
-    print('NOTE: no Linux procfs; listening sockets were not compared')
+    report('NOTE', 'no Linux procfs; listening sockets were not compared')
 print('detach removal PASS', flush=True)
