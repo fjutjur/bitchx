@@ -316,10 +316,16 @@ static const char *dcc_offer_refused(unsigned long *address)
 {
 	struct sockaddr_foobar sf;
 
+	/*
+	 * 0.0.0.0 and 255.255.255.255 are no address of ours: a peer told
+	 * to connect to one would connect to itself, or to the broadcast
+	 * address.  NAT_ADDRESS and a server's USERHOST reply can name either.
+	 */
 	if (use_nat_address)
 	{
-		if (nat_address.s_addr == htonl(INADDR_ANY))
-			return "$G %RDCC%n No NAT address to offer $0: it is not known yet, or what was given is not an IPv4 address";
+		if (nat_address.s_addr == htonl(INADDR_ANY) ||
+		    nat_address.s_addr == htonl(INADDR_BROADCAST))
+			return "$G %RDCC%n No NAT address to offer $0: it is not known yet, or what was given is not an IPv4 address of this host";
 		*address = ntohl(nat_address.s_addr);
 		return NULL;
 	}
@@ -329,6 +335,9 @@ static const char *dcc_offer_refused(unsigned long *address)
 		sf = get_server_local_addr(from_server);
 	if (sf.sf_family != AF_INET)
 		return "$G %RDCC%n No IPv4 address to offer $0: this server connection is not IPv4. /SET NAT_ADDRESS can supply one";
+	if (sf.sf_addr.s_addr == htonl(INADDR_ANY) ||
+	    sf.sf_addr.s_addr == htonl(INADDR_BROADCAST))
+		return "$G %RDCC%n No IPv4 address to offer $0: the address known for this connection is not one of this host. /SET NAT_ADDRESS can supply one";
 	*address = ntohl(sf.sf_addr.s_addr);
 	return NULL;
 }

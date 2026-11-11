@@ -219,6 +219,24 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     assert int(server.requests("peer")[0][2]) == 0xc0000207, server.requests("peer")
     print("PASS NAT_ADDRESS that is not an IPv4 address offers nothing")
 
+    # Neither 0.0.0.0 nor 255.255.255.255 is an address to offer, whether
+    # from NAT_ADDRESS or from the server's USERHOST reply.
+    other, client2 = session(root / "nat-bcast", socket.AF_INET, "127.0.0.1:{port}")
+    for count, value in enumerate(("255.255.255.255", "0.0.0.0"), 1):
+        client2.send(f"/set NAT_ADDRESS {value}")
+        refused(other, client2, "peer", count)
+    client2.close()
+    for name, host in (("gateway-bcast", "255.255.255.255"), ("gateway-zero", "0.0.0.0")):
+        other, client2 = session(root / name, socket.AF_INET, "127.0.0.1:{port}")
+        client2.send("/set DCC_USE_GATEWAY_ADDR ON")
+        other.userhost(host)
+        client2.send("/dcc chat peer")
+        client2.wait(b"No IPv4 address to offer peer")
+        flushed(other, client2, "MARK-GATEWAY")
+        assert not other.requests("peer"), (host, other.requests("peer"))
+        client2.close()
+    print("PASS 0.0.0.0 and 255.255.255.255 are not offered")
+
     # A request that cannot be repeated is closed: nothing listens on its
     # port any more, and a later request starts a new DCC.
     waiting = int(server.requests("peer")[0][3])
