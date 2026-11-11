@@ -42,9 +42,22 @@ def exact(conn, count):
     return data
 
 
+# A bound "host name" made of line breaks and terminal controls.
+HOSTILE = b"\r\n\x1b[2J\x1b]0;owned\x07\x01evil\x7f"
+
+
+def open_descriptors(pid):
+    """Number of open descriptors of a process, or None without Linux procfs."""
+    try:
+        return len(os.listdir(f"/proc/{pid}/fd"))
+    except OSError:
+        return None
+
+
 class Proxy:
     """Record each connection: the SOCKS request and what follows it."""
     def __init__(self, mode):
+        self.mode = mode
         self.fail = mode == "fail"
         self.requests = []      # (address type, address bytes, port)
         self.first_bytes = []   # first byte of every connection
@@ -71,6 +84,11 @@ class Proxy:
             conn.settimeout(10)
             first = exact(conn, 1)
             self.first_bytes.append(first[0])
+            if self.mode == "stall":
+                conn.settimeout(20)
+                while conn.recv(4096):
+                    pass
+                return
             if first[0] != 5:
                 return
             methods = exact(conn, 1)[0]
@@ -84,7 +102,10 @@ class Proxy:
             if self.fail:
                 conn.sendall(b"\x05\x05\x00\x01")
                 return
-            conn.sendall(b"\x05\x00\x00\x01\x7f\x00\x00\x01\x1a\x0b")
+            if self.mode == "hostile":
+                conn.sendall(b"\x05\x00\x00\x03" + bytes([len(HOSTILE)]) + HOSTILE + b"\x1a\x0b")
+            else:
+                conn.sendall(b"\x05\x00\x00\x01\x7f\x00\x00\x01\x1a\x0b")
             while chunk := conn.recv(4096):
                 self.after.extend(chunk)
         except (OSError, EOFError):
@@ -147,18 +168,46 @@ class Client:
 
 
 def run(name, family, server, proxy_mode, expect_types):
-    """proxy_mode: "ok", "fail" (SOCKS5 refuses the request) or "down"."""
+    """proxy_mode: "ok", "fail" (SOCKS5 refuses the request), "down",
+    "hostile" (control bytes as the bound host name), "stall" (accepts and
+    never answers) or "unresolved" (the proxy's name does not resolve)."""
     dest = Destination(family)
     proxy = Proxy(proxy_mode)
     with tempfile.TemporaryDirectory(prefix="bitchx-socks-") as home:
         client = Client(Path(home))
         try:
             client.send("/set AUTO_RECONNECT OFF")
-            client.send("/set CONNECT_TIMEOUT 5")
+            client.send("/set CONNECT_TIMEOUT " + ("2" if proxy_mode == "stall" else "5"))
             client.send(f"/set SOCKS_PORT {proxy.port}")
-            client.send("/set SOCKS_HOST 127.0.0.1")
+            # A label of more than 63 bytes is refused before any query is sent.
+            client.send("/set SOCKS_HOST " +
+                        ("a" * 70 + ".invalid" if proxy_mode == "unresolved" else "127.0.0.1"))
+            client.send("/echo socks-configured")
+            client.wait(b"socks-configured")
+            before = open_descriptors(client.proc.pid)
+            started = time.monotonic()
             client.send("/server " + server.format(port=dest.port))
-            if proxy_mode == "ok":
+            if proxy_mode == "hostile":
+                wait_for(lambda: b"USER " in proxy.after or not dest.untouched(),
+                         description=name + ": IRC through proxy")
+                client.wait(b"proxy gave a host name, port 6667")
+                for shown in (b"owned", b"evil", b"\x1b[2J", b"\x1b]0;"):
+                    assert shown not in client.output, (name, shown)
+            elif proxy_mode == "stall":
+                client.wait(b"Unable to connect to port")
+                elapsed = time.monotonic() - started
+                # One CONNECT_TIMEOUT for SOCKS5 and SOCKS4 together, not two.
+                assert 1.8 < elapsed < 3.5, (name, elapsed)
+                assert 4 not in proxy.first_bytes, name + ": SOCKS4 tried after the deadline"
+            elif proxy_mode == "unresolved":
+                client.wait(b"Unable to resolve SOCKS proxy host address")
+                for _ in range(5):
+                    client.send("/server " + server.format(port=dest.port))
+                client.send("/echo socks-repeated")
+                client.wait(b"socks-repeated")
+                after = open_descriptors(client.proc.pid)
+                assert before is None or after <= before, (name, before, after)
+            elif proxy_mode == "ok":
                 wait_for(lambda: b"USER " in proxy.after or not dest.untouched(),
                          description=name + ": IRC through proxy")
                 assert b"USER " in proxy.after, name + ": destination was contacted directly"
@@ -168,10 +217,10 @@ def run(name, family, server, proxy_mode, expect_types):
                     client.wait(b"Not trying SOCKS4")
             else:
                 client.wait(b"Unable to connect to SOCKS5 proxy")
-            client.wait(b"Unable to connect to port" if proxy_mode != "ok" else b"Connecting to port")
+            client.wait(b"Unable to connect to port" if proxy_mode not in ("ok", "hostile") else b"Connecting to port")
             time.sleep(0.5)
             assert dest.untouched(), name + ": destination was contacted directly"
-            if proxy_mode != "down":
+            if proxy_mode in ("ok", "fail", "hostile"):
                 kind, address, port = proxy.requests[0]
                 assert kind in expect_types, (name, kind)
                 assert port == dest.port, (name, port, dest.port)
@@ -190,6 +239,12 @@ run("IPv4 server is not contacted when the proxy refuses", socket.AF_INET,
     "127.0.0.1:{port}", "fail", (1,))
 run("IPv4 server is not contacted when the proxy is down", socket.AF_INET,
     "127.0.0.1:{port}", "down", ())
+run("IPv4 server is not contacted and no socket is left open when the proxy name does not resolve",
+    socket.AF_INET, "127.0.0.1:{port}", "unresolved", ())
+run("control bytes in the proxy's bound host name are not shown", socket.AF_INET,
+    "127.0.0.1:{port}", "hostile", (1,))
+run("a stalling proxy holds the client for one CONNECT_TIMEOUT", socket.AF_INET,
+    "127.0.0.1:{port}", "stall", ())
 def ipv6_loopback():
     try:
         with socket.socket(socket.AF_INET6) as probe:
