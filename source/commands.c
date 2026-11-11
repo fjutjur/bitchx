@@ -883,7 +883,7 @@ char *nick = NULL;
 			{
 				if (!n || !*n) break;
 				if (!my_stricmp(n, get_server_nickname(from_server))) continue;
-				userhostbase(n, handle_dcc_chat, 1, n, NULL);
+				userhostbase(n, handle_dcc_chat, 1, "%s", n);
 			}
 		}
 	}
