@@ -1,5 +1,5 @@
-BitchX 1.2.1 / FJUTJUR-2.0.0
-============================
+BitchX 1.2.1, FJUTJUR fork
+==========================
 
 A maintained fork of the classic terminal IRC client, based on the
 SourceForge tree at eaf6456 (2019-12-28).
@@ -7,35 +7,90 @@ SourceForge tree at eaf6456 (2019-12-28).
 The aim is to keep BitchX's commands, scripting, appearance and character
 while fixing bugs and making it safer to use on current systems.
 
+FJUTJUR is the name of the fork's maintainer group. It appears in version
+strings and release tags. Releases are tagged FJUTJUR-x.y.z; NEWS lists
+them, newest first.
+
 Changes since upstream
 ----------------------
+ - Server TLS checks the certificate chain, dates and host name before
+   anything is sent, and requires TLS 1.2 or later. There is no option to
+   skip the check. SHA-256 pins and /TLS ACCEPT cover servers the system
+   cannot verify.
+ - SASL PLAIN is sent only over verified TLS.
+ - Fixes for hostile IRC and DCC input: command injection from server
+   lines, stack and heap overflows, use after free, and overlong or
+   malformed lines.
+ - DCC downloads stop at the offered size, check resume offsets and
+   report incomplete transfers.
+ - Settings, logs and downloads are written only to regular files owned
+   by the user, never through a final symlink.
  - UTF-8 display widths and wrapping, including wide and combining text.
- - Server TLS with certificate/hostname checks and SHA-256 certificate pins.
- - Fixes for malformed IRC and DCC input, buffer bounds and command injection.
- - Safer signal handling, DCC cleanup and compiler/linker hardening.
+   Built-in CP437 formats and artwork are converted on UTF-8 terminals.
+ - Server connects and TLS handshakes no longer block input or other
+   servers, except in SOCKS builds.
+ - SIGHUP and SIGTERM are handled from the main loop.
+ - /WINDOW CREATE reaches its wserv helper over a private Unix socket.
+ - Compiler and linker hardening: PIE, full RELRO, FORTIFY, stack
+   protector.
  - Native detach and scr-bx removed; run BitchX inside tmux or screen for
    sessions that must survive closing a terminal.
+ - A regression suite under tests/.
 
-Build
------
+What it does not do
+-------------------
+ - No new network features. Checked TLS is treated as a security fix.
+ - No AI features in the client.
+ - No games.
+ - Nothing taken in bulk from other BitchX forks.
+
+Build and run
+-------------
  A C compiler, make, ncurses/termcap and OpenSSL development files are needed.
- The current hardening flags target Linux x86_64 with GCC 12 or later.
+ Releases are built and tested on Linux x86_64 with GCC. The hardening
+ flags assume x86_64 and GCC 12 or later. Other platforms have not been
+ tested by this fork; see doc/fjutjur.txt for building without the flags.
 
      ./configure --with-ssl
      make
      ./source/BitchX
 
+     sh tests/run.sh        regression suite; needs python3 and systemd-run
+
  Connect with /server -SSL irc.example.net:6697 using your network's actual
  hostname and TLS port. Certificate failures require investigation; see
  doc/tls.txt before adding a pin.
 
-Notes
------
- doc/fjutjur.txt     behavior changes and known limitations
- doc/tls.txt         TLS connections and certificate pins
- doc/README-1.2.1    original 1.2.1 release notes and acknowledgements
- INSTALL            upstream build/install instructions
- Changelog          upstream development history
+ Plugins under dll/ are inherited from upstream, are not built unless
+ --with-plugins is given, and have not been reviewed by this fork.
+
+How it is made
+--------------
+ The fork is directed by its owner and written with AI coding agents.
+ Changes land as small topic branches. Each is reviewed, including an
+ independent review by a second model, and tested against loopback
+ fixtures with ASan and UBSan before it is merged. No independent human
+ security audit has been done.
+
+Documentation
+-------------
+ NEWS                    releases of this fork
+ SECURITY.md             reporting security problems
+ doc/fjutjur.txt         behavior changes and known limitations
+ doc/tls.txt             TLS connections and certificate pins
+ doc/native-display.txt  built-in artwork on UTF-8 terminals
+ doc/threat-model.txt    what the fork defends against
+ doc/advisories.txt      security fixes by release
+ dll/README              status of the inherited plugins
+ AGENTS.md               working rules for contributors and coding agents
+ doc/README-1.2.1        original 1.2.1 release notes and acknowledgements
+ INSTALL                 upstream build/install instructions
+ Changelog               upstream development history
+
+Security
+--------
+ IRC input is treated as hostile. Report security problems privately to
+ fjutjur@fjutjur.io; see SECURITY.md. Only the latest release is supported.
 
 Credits
 -------
@@ -46,5 +101,9 @@ Credits
  Thanks to tunnelvision (oweff), ratatosk, and the artists, scripters,
  packagers and users who contributed to BitchX.
 
+License
+-------
  This is an independent fork. Original notices are preserved in COPYRIGHT
  and individual files; optional components include separate licenses.
+ The client is under the 3-clause BSD license in COPYRIGHT. The Europa
+ plugin is under the GPLv2 (dll/europa/COPYING).
