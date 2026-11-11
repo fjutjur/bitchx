@@ -10,6 +10,7 @@ configuration of their own that lowers it; the others use the system's.
 """
 import os
 from pathlib import Path
+import resource
 import shutil
 import socket
 import ssl
@@ -56,7 +57,7 @@ def adh_context(maximum=None):
     return context
 
 
-def preload(source):
+def preload(source, extra=()):
     """LD_PRELOAD value for the interposer built from source, or None where
     interposing does not work (decided with a trivial interposer)."""
     libs = preload_libs(WORKDIR)
@@ -64,7 +65,7 @@ def preload(source):
         return None
     lib = WORKDIR / (Path(source).stem + ".so")
     subprocess.run(compiler() + ["-shared", "-fPIC", str(Path(__file__).with_name(source)),
-                                 "-o", str(lib)] + libs, check=True)
+                                 "-o", str(lib)] + libs + list(extra), check=True)
     # ASan's runtime must stay first; a client without it needs no ldd.
     linked = ""
     if shutil.which("ldd"):
@@ -159,17 +160,18 @@ def start_client(env=None):
     return c
 
 
-def we_offer(c):
+def we_offer(c, nick="peer"):
     """/dcc chat -ssl: the client listens; return a socket connected to it."""
-    c.command("/dcc chat -ssl peer")
+    c.command(f"/dcc chat -ssl {nick}")
     offer = c.wait_wire(lambda l: b"DCC CHAT " in l)
     port = int(offer.rstrip(b"\x01").split()[-1])
     return socket.create_connection(("127.0.0.1", port), timeout=5)
 
 
-def we_accept(c, rcvbuf=None):
+def we_accept(c, rcvbuf=None, nick="peer", before=None):
     """A chat offer from the peer, taken with /dcc chat -ssl: the client
-    connects; return the peer's end."""
+    connects; return the peer's end.  before() runs just before the client
+    is told to connect."""
     listener = socket.socket()
     try:
         if rcvbuf:
@@ -178,9 +180,11 @@ def we_accept(c, rcvbuf=None):
         listener.listen(1)
         listener.settimeout(5)
         port = listener.getsockname()[1]
-        c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC CHAT chat 2130706433 {port}\x01\r\n".encode())
+        c.send(f":{nick}!u@h PRIVMSG bxreview :\x01DCC CHAT chat 2130706433 {port}\x01\r\n".encode())
         c.barrier("offer-seen")
-        c.command("/dcc chat -ssl peer")
+        if before:
+            before()
+        c.command(f"/dcc chat -ssl {nick}")
         conn, _ = listener.accept()
         return conn
     finally:
@@ -354,6 +358,40 @@ def old_version():
         finish(c)
 
 
+def high_descriptor():
+    """The connected socket's descriptor is too high for select(): the
+    socket cannot be registered, so TLS must not be started on it."""
+    library = preload("force_high_fd.c")
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if library is None:
+        report("SKIP", "high descriptor: LD_PRELOAD does not work here")
+        return
+    if hard != resource.RLIM_INFINITY and hard < 1100:
+        report("SKIP", f"high descriptor: open file limit {hard} is below FD_SETSIZE")
+        return
+    flag = WORKDIR / "high-fd"
+    resource.setrlimit(resource.RLIMIT_NOFILE, (2048 if hard == resource.RLIM_INFINITY else min(hard, 2048), hard))
+    try:
+        c = start_client({"LD_PRELOAD": library, "BX_TEST_HIGH_FD_FLAG": str(flag)})
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    peer = None
+    try:
+        peer = we_accept(c, before=flag.touch)
+        flag.unlink()
+        wait_output(c, b"File descriptor limit reached", 5)
+        responsive(c, "high-descriptor")
+        assert closed_by_client(peer), "socket left open"
+        no_active_chat(c, "high-descriptor-gone")
+        print("PASS socket that cannot be registered: offer dropped", flush=True)
+    finally:
+        if flag.exists():
+            flag.unlink()
+        if peer:
+            peer.close()
+        finish(c)
+
+
 CASES = {
     "stall-offer": lambda: stall("offer"),
     "stall-accept": lambda: stall("accept"),
@@ -365,6 +403,7 @@ CASES = {
     "round-trip": round_trip,
     "old-version": old_version,
     "not-reading": not_reading,
+    "high-descriptor": high_descriptor,
 }
 
 try:

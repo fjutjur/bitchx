@@ -728,7 +728,18 @@ DCC_List		*new_i;
 			return NULL;
 		}
 		flags |= DCC_ACTIVE;
-		add_socketread(new_s, new->remport, flags|type, nick, new_i->sock.func_read, NULL);
+		if (add_socketread(new_s, new->remport, flags|type, nick, new_i->sock.func_read, NULL) < 0)
+		{
+			/*
+			 * It has closed new_s (too high for select()) and said so.
+			 * The offer is off the pending list; nothing else holds it.
+			 */
+			dcc_count--;
+			dcc_park(new, new_i);
+			from_server = ofs;
+			reset_display_target();
+			return NULL;
+		}
 		set_socketinfo(new_s, new);
 		if ((getpeername(new_s, (struct sockaddr *) &remaddr, &rl)) != -1)
 		{
