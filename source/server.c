@@ -1045,7 +1045,17 @@ void	do_server (fd_set *rd, fd_set *wr)
 			/* SO_ERROR can be zero while connect is still in progress.
 			 * Only a peer address proves that the TCP socket is connected. */
 			if (getpeername(des, (struct sockaddr *)&peer_addr, &peer_len) < 0)
+			{
+				/* new_select() returns without select() when input is
+				 * buffered, with wr as it was given: a socket still
+				 * connecting gets here then, and its time is up all the same. */
+				if (server_address_expired(i) && server_next_address(i))
+				{
+					FD_CLR(des, rd);
+					FD_CLR(des, wr);
+				}
 				continue;
+			}
 #ifdef HAVE_LIBSSL
 			if (!server_list[i].ssl_fd || server_list[i].ssl_error == SSL_ERROR_WANT_WRITE)
 			{

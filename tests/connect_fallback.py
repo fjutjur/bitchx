@@ -51,7 +51,8 @@ def wait_for(predicate, seconds=8, description="condition"):
 
 
 class Client:
-    def __init__(self, home, preload, cert=None, late_select=None):
+    def __init__(self, home, preload, cert=None, late_select=None,
+                 late_select_env="BX_TEST_SELECT_DELAY_MS"):
         (home / ".BitchX").mkdir(parents=True, exist_ok=True)
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
@@ -67,7 +68,7 @@ class Client:
         env["LD_PRELOAD"] = ":".join(part for part in (asan, str(preload)) if part)
         if late_select:
             env["LD_PRELOAD"] += ":" + str(late_select[0])
-            env["BX_TEST_SELECT_DELAY_MS"] = str(late_select[1])
+            env[late_select_env] = str(late_select[1])
         if cert:
             env["SSL_CERT_FILE"] = str(cert)
         self.output = bytearray()
@@ -334,6 +335,32 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
     assert c.output.count(b"Unable to connect to port") == 1, c.text()
     c.close()
     print("PASS refusal on every address is one failed attempt")
+
+    if not args.blocking:
+        # With buffered input waiting, new_select() returns without asking
+        # select(), and a pending connect looks writable although it is
+        # not.  For three seconds every select() behaves that way here;
+        # ::1 must still give way when its two seconds are up.
+        early_select = root / "early-select.so"
+        subprocess.run(compiler() + ["-shared", "-fPIC",
+                                     str(Path(__file__).with_name("early_select.c")),
+                                     "-o", str(early_select)] + libs, check=True)
+        peer, silent = peer_with_silent_ipv6()
+        c = Client(root / "early", preload, late_select=(early_select, 3000),
+                   late_select_env="BX_TEST_EARLY_SELECT_MS")
+        c.send("/set connect_timeout 4")
+        c.send(f"/server fallback.test:{peer.port}")
+        c.wait(f"Connecting to port {peer.port}")
+        start = time.monotonic()
+        accepted = peer.accepted.wait(4)
+        elapsed = time.monotonic() - start
+        assert accepted, c.text()
+        assert elapsed < 2.6, elapsed
+        assert peer.registered.wait(4), c.text()
+        c.close()
+        peer.close()
+        silent.close()
+        print("PASS a pending address gives way on time when select() is not asked")
 
     if not args.blocking:
         # The first select() that reports a writable socket returns five
