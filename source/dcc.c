@@ -1169,7 +1169,15 @@ char		thing = 0;
 			SSL_write(s->ssl_fd, tmp, len);
 		else
 #endif
-		write(s->is_read, tmp, len);
+		if (write(s->is_read, tmp, len) != len)
+		{
+			/*
+			 * Nothing retries this, so a line the socket did not take
+			 * whole is lost.  Say so and do not show it as sent.
+			 */
+			put_it("%s", convert_output_format("$G %RDCC%n $0 to $1 not sent: write failed", "%s %s", dcc_types[type]->name, user));
+			return;
+		}
 	n->bytes_sent += len;
 
 	if (!(stxt_flags & STXT_QUIET) && type != DCC_RAW)
