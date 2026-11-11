@@ -3890,7 +3890,7 @@ BUILT_IN_COMMAND(newuser)
 BUILT_IN_COMMAND(do_ig)
 {
 	char *nick;
-	char ignore_type[6];
+	char ignore_type[6] = "";
 	int got_ignore_type = 0;
 	int need_time = 0;
 	if (!args || !*args)
@@ -3904,6 +3904,8 @@ BUILT_IN_COMMAND(do_ig)
 		{
 			if (!my_stricmp(nick, "-USER") || !my_stricmp(nick, "+HOST") || !my_stricmp(nick, "+USER") || !my_stricmp(nick, "-HOST"))
 				strcpy(ignore_type, nick);
+			else
+				goto bad_ignore;
 			if (!args || !*args)
 				goto bad_ignore;
 			got_ignore_type++;
