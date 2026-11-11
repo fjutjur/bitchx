@@ -1796,7 +1796,6 @@ noidentwd:
 	}
 #endif
 
-	update_all_status(current_window, NULL, 0);
 	/*
 	 * fjutjur (FJU-57): server_name is the entry's own name: find that
 	 * entry, not one whose name merely starts with it or whose server
