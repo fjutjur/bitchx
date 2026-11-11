@@ -18,6 +18,7 @@ LAST_USER_THAT_FITS = 2026
 # cluster() returns at most 128 bytes: "*" and this much host.
 LAST_HOST_THAT_FITS = 127
 REFUSED = b"too long for an ignore mask"
+UNUSABLE = b"cannot be used in an ignore mask"
 
 
 class IgnoreTests(unittest.TestCase):
@@ -172,6 +173,121 @@ class IgnoreTests(unittest.TestCase):
                  re.findall(rb"TIMER-TAIL (\d+) <([^>]*)>", bytes(c.output))
                  if int(size) > LAST_USER_THAT_FITS]
         self.assertEqual(found, [b" NONE"], c.output[-1500:])
+
+    def assert_unusable(self, times):
+        self.assertEqual(self.client.output.count(UNUSABLE), times, self.client.output[-1500:])
+        self.assertEqual(self.ignores(), (0, 0, ""))
+
+    def test_user_bytes_that_masks_give_a_meaning(self):
+        # "*,u@*a" is the masks "*" and "u@*a", and "*" is everybody; the
+        # other bytes split, divide or widen a mask in the same way.
+        unusable = 0
+        for command in ("ig", "igt", "ig +user"):
+            for user in (",u", "u,", "i!u", "u*", "?", "u%", "u\\", "u\tu", "~"):
+                with self.subTest(command=command, user=user):
+                    self.reply(command, user, "a")
+                    unusable += 1
+                    self.assert_unusable(unusable)
+        # A host mask does not hold the user.
+        self.reply("igh", ",u", "a")
+        self.assertEqual(self.ignores(), (1, len("*!*@*a"), "*!*@*a"))
+        self.assert_unusable_count(unusable)
+
+    def assert_unusable_count(self, times):
+        self.assertEqual(self.client.output.count(UNUSABLE), times, self.client.output[-1500:])
+
+    def test_host_bytes_that_masks_give_a_meaning(self):
+        unusable = 0
+        for command in ("ig", "igh", "ight", "ig +host"):
+            for host in ("", "a,b", "a!b", "a@b", "*", "a?", "a%b", "a\\", "a\tb"):
+                with self.subTest(command=command, host=host):
+                    self.reply(command, "i", host)
+                    unusable += 1
+                    self.assert_unusable(unusable)
+
+    def test_comma_in_channel_userhost(self):
+        c = self.client
+        c.send(b":bxreview!x@y JOIN #c\r\n:v!,u@a JOIN #c\r\n")
+        self.barrier("joined")
+        c.command("/ig v")
+        self.barrier("ignored")
+        self.assert_unusable(1)
+
+    def test_host_that_clusters_to_nothing(self):
+        # cluster() keeps no part of a host without dots that ends in a
+        # digit, which is every IPv6 address: "*!*@*" is everybody.
+        unusable = 0
+        for command in ("igh", "ight", "ig +host"):
+            for host in ("foo1", "2001:db8::1"):
+                with self.subTest(command=command, host=host):
+                    self.reply(command, "i", host)
+                    unusable += 1
+                    self.assert_unusable(unusable)
+        # With a user in front it is still a mask for that user.
+        self.reply("ig", "i", "2001:db8::1")
+        self.assertEqual(self.ignores(), (1, len("*!*i@*"), "*!*i@*"))
+
+    def test_long_host_with_a_short_cluster(self):
+        host = "x" * 60 + "." + "y" * 60 + ".example.com"
+        self.assertGreater(len(host), LAST_HOST_THAT_FITS)
+        for command in ("igh", "ig"):
+            with self.subTest(command=command):
+                self.reply(command, "i", host)
+                user = "i" if command == "ig" else ""
+                mask = f"*!*{user}@*.example.com"
+                self.assertEqual(self.ignores(), (1, len(mask), mask))
+                self.reply("unig" if user else "unigh", "i", host)
+                self.assertEqual(self.ignores(), (0, 0, ""))
+        self.assertNotIn(REFUSED, self.client.output)
+
+    def test_unknown_option_asks_nothing(self):
+        c = self.client
+        asked = len(c.received)
+        for command in ("ig +bogus v", "ig -bogus v", "unig +x v", "igt -hosts v"):
+            c.command("/" + command)
+        self.barrier("options")
+        self.assertFalse([line for line in c.received[asked:]
+                          if line.upper().startswith(b"USERHOST")])
+        self.assertEqual(self.ignores(), (0, 0, ""))
+
+    def test_numeric_host_at_and_past_the_limit(self):
+        # A host that ends in a digit keeps everything up to its last dot
+        # and gets a "*" after it.
+        fits = "1." * 63
+        self.reply("igh", "i", fits + "1")
+        mask = "*!*@" + fits + "*"
+        self.assertEqual(self.ignores(), (1, len(mask), mask))
+        self.clear()
+        for refused, count in enumerate((64, 70), 1):
+            self.reply("igh", "i", "1." * count + "1")
+            self.assert_refused(refused)
+        self.reply("ig", "i", fits + "1")
+        mask = "*!*i@" + fits + "*"
+        self.assertEqual(self.ignores(), (1, len(mask), mask))
+
+    def test_unig_removes_every_entry_that_matches(self):
+        c = self.client
+        for mask in ("*!*@*.example.com", "*!alice@*.example.com", "*!*@*.example.org"):
+            c.command(f"/ignore {mask} all")
+        self.assertEqual(self.ignores()[0], 3)
+        self.reply("unig", "alice", "a.example.com")
+        self.assertEqual(self.ignores(), (1, len("*!*@*.example.org"), "*!*@*.example.org"))
+
+    def test_unig_removes_an_entry_longer_than_a_line(self):
+        # The command that removes an entry has to hold all of it.
+        c = self.client
+        stars = 2040
+        c.command(f"/eval ignore $repeat({stars} *) all")
+        entry = (1, stars + len("!*@*"), "*" * stars + "!*@*")
+        self.assertEqual(self.ignores(), entry)
+        self.assertGreater(entry[1] + len(" NONE"), 2048)
+        c.command("/ignore *!*@*.example.org all")
+        self.assertEqual(self.ignores()[0], 2)
+        self.reply("unig", "i", "a")
+        self.assertEqual(self.ignores(), (1, len("*!*@*.example.org"), "*!*@*.example.org"))
+        c.command(f"/eval ignore $repeat({stars} *) all")
+        self.reply("unigh", "i", "a")
+        self.assertEqual(self.ignores(), (1, len("*!*@*.example.org"), "*!*@*.example.org"))
 
 
 if __name__ == "__main__":
