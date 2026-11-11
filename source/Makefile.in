@@ -165,7 +165,7 @@ MFLAGS = \
 
 TARGET = BitchX$(EXEEXT)
 
-OBJECTS = alias.o alist.o @ALLOCA@ array.o art.o banlist.o bot_link.o cdcc.o \
+OBJECTS = alias.o alist.o array.o art.o banlist.o bot_link.o cdcc.o \
 	cdns.o @CD_OBJS@ chelp.o commands.o commands2.o compat.o cset.o \
 	ctcp.o dcc.o debug.o encrypt.o exec.o files.o flood.o fset.o \
 	functions.o funny.o glob.o hash.o hebrew.o help.o history.o hook.o \
@@ -286,7 +286,6 @@ alist.o: alist.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/alist.h ../include/ircaux.h ../include/irc.h \
  ../include/ircaux.h ../include/output.h ../include/modval.h \
  ../include/module.h ../include/struct.h ../include/hash.h
-alloca.o: alloca.c
 array.o: array.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \

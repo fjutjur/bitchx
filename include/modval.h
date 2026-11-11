@@ -94,12 +94,6 @@ extern Function_ptr *global;
 #define space " "
 #endif
 
-#ifndef HAVE_VSNPRINTF
-#define vsnprintf ((char * (*)())global[VSNPRINTF])
-#endif
-#ifndef HAVE_SNPRINTF
-#define snprintf ((char * (*)())global[SNPRINTF])
-#endif
 
 /* Changed these to cast the function pointer rather than the arguments and result.  The old method wasn't portable to
  * some 64 bit platforms.  Next step - change instances of global[XYZ] to &xyzfunc in the code.
