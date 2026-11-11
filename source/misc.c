@@ -3079,6 +3079,12 @@ int numchar(char *string, char c)
 	return num;
 }
 
+/*
+ * Set by cluster() when the host did not fit its result.  A caller that
+ * must not use a cut mask looks at this right after the call.
+ */
+static int cluster_cut;
+
 char *cluster (char *hostname)
 {
 	static char result[IRCD_BUFFER_SIZE/4 + 1];
@@ -3086,6 +3092,7 @@ char *cluster (char *hostname)
 	char *host;
 	char *atsign;
 
+	cluster_cut = 0;
 	if (!hostname)
 		return NULL;
 
@@ -3130,8 +3137,9 @@ char *cluster (char *hostname)
                 for (i = 0; i < count; i++)
                         tmp = strchr(tmp, '.') + 1;
                 *tmp = '\0';
-                strlcat(result, host, sizeof result);
-                strlcat(result, "*", sizeof result);
+                if (strlcat(result, host, sizeof result) >= sizeof result ||
+                    strlcat(result, "*", sizeof result) >= sizeof result)
+			cluster_cut = 1;
 	}
 	else
 	{
@@ -3160,7 +3168,8 @@ char *cluster (char *hostname)
 		strcat(result, "*");
 		if (my_stricmp(host, temphost))
 			strcat(result, ".");
-		strlcat(result, host, sizeof result);
+		if (strlcat(result, host, sizeof result) >= sizeof result)
+			cluster_cut = 1;
 	}
 	return result;
 }
@@ -3696,12 +3705,31 @@ BUILT_IN_COMMAND(findports)
 	return;
 }
 
+/*
+ * A user or host from the server can go into an ignore mask only when no
+ * byte of it means something to the code that reads masks.  Space and
+ * comma separate arguments and masks, '!' and '@' divide a mask, and
+ * '*', '?', '%' and '\' are wildcards: a user of ",u" made the mask
+ * "*,u@host", which is the two masks "*" and "u@host", and "*" is
+ * everybody.
+ */
+static int ignore_part_ok (const char *part)
+{
+	if (!*part)
+		return 0;
+	for (; *part; part++)
+		if ((unsigned char)*part <= ' ' || strchr(",!@*?%\\", *part))
+			return 0;
+	return 1;
+}
+
 void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 {
 	char *p, *arg;
 	char *userhost_buf = NULL;
-	char *nick, *user, *host;
+	char *nick, *user, *host, *mask = NULL;
 	int old_window_display;
+	int n;
 	char ignorebuf[BIG_BUFFER_SIZE+1];
 	WhowasList *whowas;
 
@@ -3727,31 +3755,58 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 	user = clear_server_flags(user);
 
 	arg = next_arg(args, &args);
-	if (!arg || !*arg || !my_stricmp(arg, "+HOST"))
-		sprintf(ignorebuf, "*!*@%s ALL -CRAP -PUBLIC", cluster(host));
-	else if (!my_stricmp(arg, "+USER"))
-		sprintf(ignorebuf, "*%s@%s ALL -CRAP -PUBLIC", user, cluster(host));
-	else if (!my_stricmp(arg, "-USER") || !my_stricmp(arg, "-HOST"))
+	if (!arg || !*arg)
+		arg = "+HOST";
+	if (my_stricmp(arg, "+HOST") && my_stricmp(arg, "+USER") &&
+	    my_stricmp(arg, "-HOST") && my_stricmp(arg, "-USER"))
+	{
+		/* not a kind of ignore: there is no mask to build */
+		new_free(&userhost_buf);
+		return;
+	}
+
+	/*
+	 * user and host are as long as the server made them.  A mask that
+	 * is cut short is a different mask: when cluster() had to cut the
+	 * host, or the mask does not fit ignorebuf, leave the ignore list
+	 * alone and say so.
+	 */
+	if (my_stricmp(arg, "-USER"))
+	{
+		if (!(mask = cluster(host)))
+			goto unusable;
+		if (cluster_cut)
+			goto too_long;
+	}
+
+	if (*arg == '-')
 	{
 		Ignore *igptr, *igtmp;
 		int found = 0;
+		char *match, *none;
 
+		/*
+		 * match is who we are looking for and stays that for the
+		 * whole list; the command that removes an entry is built
+		 * apart from it, at the size the entry needs.
+		 */
 		if (!my_stricmp(arg, "-HOST"))
-			sprintf(ignorebuf, "*!*@%s", cluster(host));
+			match = m_opendup("*!*@", mask, NULL);
 		else
-			sprintf(ignorebuf, "%s!%s@%s", nick, user, host);
+			match = m_opendup(nick, "!", user, "@", host, NULL);
 		igptr = ignored_nicks;
 		while (igptr != NULL)
 		{
 			igtmp = igptr->next;
-			if (wild_match(igptr->nick, ignorebuf) ||
+			if (wild_match(igptr->nick, match) ||
 			    wild_match(nick, igptr->nick))
 			{
-				sprintf(ignorebuf, "%s NONE", igptr->nick);
+				none = m_opendup(igptr->nick, " NONE", NULL);
 				old_window_display = window_display;
 				window_display = 0;
-				ignore(NULL, ignorebuf, ignorebuf, NULL);
+				ignore(NULL, none, none, NULL);
 				window_display = old_window_display;
+				new_free(&none);
 				bitchsay("Unignored %s!%s@%s", nick, user, host);
 				found++;
 			}
@@ -3759,26 +3814,58 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 		}
 		if (!found)
 			bitchsay("No ignore matching %s found", nick);
+		new_free(&match);
 		new_free(&userhost_buf);
 		return;
 	}
+
+	if (!ignore_part_ok(host))
+		goto unusable;
+	if (!my_stricmp(arg, "+HOST"))
+	{
+		/* cluster() kept nothing of this host: "*!*@*" is everybody */
+		if (!strcmp(mask, "*"))
+			goto unusable;
+		n = snprintf(ignorebuf, sizeof ignorebuf, "*!*@%s ALL -CRAP -PUBLIC", mask);
+	}
+	else
+	{
+		if (!ignore_part_ok(user))
+			goto unusable;
+		n = snprintf(ignorebuf, sizeof ignorebuf, "*%s@%s ALL -CRAP -PUBLIC", user, mask);
+	}
+	if (n < 0 || (size_t)n >= sizeof ignorebuf)
+		goto too_long;
 	old_window_display = window_display;
 	window_display = 0;
 	ignore(NULL, ignorebuf, ignorebuf, NULL);
 	if ((arg = next_arg(args, &args)))
 	{
-		char tmp[BIG_BUFFER_SIZE+1];
 		/* fjutjur (FJU-57): ignorebuf holds a host from the server and goes into a command line */
 		if (!strpbrk(ignorebuf, "\r\n"))
 		{
-			snprintf(tmp, sizeof tmp, "%s ^IGNORE %s NONE", arg, ignorebuf);
+			/* Sized to fit: without its NONE the timer would
+			 * leave a timed ignore in place for good. */
+			char *tmp = m_opendup(arg, " ^IGNORE ", ignorebuf, " NONE", NULL);
+
 			timercmd("TIMER", tmp, NULL, NULL);
+			new_free(&tmp);
 		}
 	}
 	window_display = old_window_display;
 	if ((p = strchr(ignorebuf, ' ')))
 		*p = 0;
 	say("Now ignoring ALL except CRAP and PUBLIC from %s", ignorebuf);
+	new_free(&userhost_buf);
+	return;
+
+too_long:
+	say("The user@host of %s is too long for an ignore mask; ignore list not changed", nick1);
+	new_free(&userhost_buf);
+	return;
+
+unusable:
+	say("The user@host of %s cannot be used in an ignore mask; ignore list not changed", nick1);
 	new_free(&userhost_buf);
 	return;
 }
@@ -3862,7 +3949,7 @@ BUILT_IN_COMMAND(newuser)
 BUILT_IN_COMMAND(do_ig)
 {
 	char *nick;
-	char ignore_type[6];
+	char ignore_type[6] = "";
 	int got_ignore_type = 0;
 	int need_time = 0;
 	if (!args || !*args)
@@ -3876,6 +3963,8 @@ BUILT_IN_COMMAND(do_ig)
 		{
 			if (!my_stricmp(nick, "-USER") || !my_stricmp(nick, "+HOST") || !my_stricmp(nick, "+USER") || !my_stricmp(nick, "-HOST"))
 				strcpy(ignore_type, nick);
+			else
+				goto bad_ignore;
 			if (!args || !*args)
 				goto bad_ignore;
 			got_ignore_type++;
