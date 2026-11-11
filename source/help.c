@@ -88,6 +88,7 @@ static	int	show_help (Window *window, char *name)
 {
 	Window	*old_target_window = target_window;
 	int	rows = 0;
+	size_t	len;
 	char	line[256];
 
 	target_window = window ? window : current_window;
@@ -95,7 +96,13 @@ static	int	show_help (Window *window, char *name)
 	if (get_int_var(HELP_PAGER_VAR))
 		rows = window->display_size;
 
-	while (rows)
+	/*
+	 * Without the pager rows is 0 and the whole file is shown.  Coming
+	 * back with nothing read and "more to show" made help_prompt() ask
+	 * for the next page for ever; in dumb mode it does that by calling
+	 * itself, until the stack ran out.
+	 */
+	for (;;)
 	{
  		if (!fgets(line, 255, help_fp))
 		{
@@ -105,8 +112,10 @@ static	int	show_help (Window *window, char *name)
 			return 0;
 		}
 
-		if (*(line + strlen(line) - 1) == '\n')
-			*(line + strlen(line) - 1) = (char) 0;
+		/* a line that starts with a NUL has no last character */
+		len = strlen(line);
+		if (len > 0 && line[len - 1] == '\n')
+			line[len - 1] = (char) 0;
 			
 		/*
 		 * This is for compatibility with ircII-4.4
@@ -115,7 +124,8 @@ static	int	show_help (Window *window, char *name)
 			continue;
 
 		help_put_it(name, "%s", line);
-		rows--;
+		if (rows && --rows == 0)
+			break;
 	}
 
 	target_window = old_target_window;
@@ -135,6 +145,8 @@ static	int	show_help (Window *window, char *name)
  */
 static	void	help_prompt (char *name, char *line)
 {
+	int	more;
+
 	if (finished_help_paging)
 	{
 		if (*paused_topic)
@@ -154,14 +166,18 @@ static	void	help_prompt (char *name, char *line)
 		return;
 	}
 
-	if (show_help(help_window, name))
-	{
-		if (dumb_mode)
-			help_prompt(name, NULL);
-		else
-			add_wait_prompt("*** Hit any key for more, 'q' to quit ***",
-				help_prompt, name, WAIT_PROMPT_KEY, 1);
-	}
+	/*
+	 * In dumb mode there is no prompt between pages.  Show them all
+	 * from here: a call to ourselves for every page ran the stack out
+	 * on a long file.
+	 */
+	do
+		more = show_help(help_window, name);
+	while (more && dumb_mode);
+
+	if (more)
+		add_wait_prompt("*** Hit any key for more, 'q' to quit ***",
+			help_prompt, name, WAIT_PROMPT_KEY, 1);
 	else
 	{
 		finished_help_paging = 1;
