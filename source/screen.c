@@ -1990,15 +1990,19 @@ void do_screens (fd_set *rd)
 			if (dumb_mode)
 			{
 				char buffer[IO_BUFFER_SIZE + 1];
-				if (dgets(buffer, screen->fdin, 0, IO_BUFFER_SIZE, NULL))
+				int len;
+
+				/* Whole lines only: -1 is EOF or error, 0 is no line yet. */
+				len = dgets(buffer, screen->fdin, 1, IO_BUFFER_SIZE, NULL);
+				if (len > 0)
 				{
-					*(buffer + strlen(buffer) - 1) = '\0';
+					chop(buffer, 1);
 					if (get_int_var(INPUT_ALIASES_VAR))
 						parse_line(NULL, buffer, empty_string, 1, 0, 1);
 					else
 						parse_line(NULL, buffer, NULL, 1, 0, 1);
 				}
-				else
+				else if (len < 0)
 				{
 					bitchsay("BitchX exiting on EOF from stdin");
 					irc_exit(1, "BitchX - EOF from stdin", NULL);
