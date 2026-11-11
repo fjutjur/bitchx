@@ -641,9 +641,7 @@ void load_scripts(void)
 
 		if (!quick_startup)
 		{
-			loading_savefile++;
 			reload_save(NULL, NULL, empty_string, NULL);
-			loading_savefile--;
 			/* read the newscript/.bitchxrc/.ircrc file */
 			if (new_script && !access(new_script, R_OK))
 				load("LOAD", new_script, empty_string, NULL);

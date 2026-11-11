@@ -79,6 +79,12 @@ Differences you may notice
    through a symlink is unchanged. Parent directories must be trusted,
    and saves still overwrite in place: keep backups. General script file
    I/O is unchanged. Checked writes require POSIX O_NOFOLLOW support.
+ - /RELOAD reads userlist passwords from BitchX.sav as they are, as
+   startup does.  It used to hash the stored hashes again: afterwards the
+   old hash was the password (and /SAVE wrote the new one), and an entry
+   locked with "*" accepted "*".  A BitchX.sav written by /SAVE after
+   such a /RELOAD holds hashes of the old hashes: set those passwords
+   again.
  - Malformed display escapes stop at the end of their input. ROM glyph
    markers require three digits. With MANGLE_INBOUND ANSI, lines that
    become too long during conversion are dropped as a whole.

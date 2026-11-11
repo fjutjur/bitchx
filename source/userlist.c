@@ -1439,6 +1439,7 @@ int	flag;
 
 BUILT_IN_COMMAND(reload_save)
 {
+extern int loading_savefile;
 char *p = NULL;
 char *buffer = NULL;
 
@@ -1461,7 +1462,15 @@ char *buffer = NULL;
 	remove_all(-1);
 #endif
 	p = expand_twiddle(buffer);
+	/*
+	 * The file holds password hashes, which ADDUSER must store as they
+	 * are.  This was set only for the load at startup: /RELOAD hashed
+	 * them again, and the password became the old hash, or for a locked
+	 * entry ("*") the text that locked it.
+	 */
+	loading_savefile++;
 	load(empty_string, p, empty_string, NULL); /*CDE XXX p */
+	loading_savefile--;
 	new_free(&buffer);
 	new_free(&p);
 }
