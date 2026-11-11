@@ -301,11 +301,14 @@ void send_ctcp_booster(char *nick, char *type, char *file, unsigned long address
 }
 
 /*
- * The address to put in a DCC request: NAT_ADDRESS if there is one, else
+ * The address to put in a DCC request: the NAT address in NAT mode, else
  * the gateway or local address of the server connection.  A DCC request
  * carries an IPv4 address and the peer connects to an IPv4 socket here,
  * so a server connection over IPv6 has no address to offer; what is at
  * the place of the IPv4 address in its sockaddr is something else.
+ * NAT mode alone does not mean an address is known: -Z turns it on before
+ * the server has said what our host is, and that host, or NAT_ADDRESS, may
+ * not be an IPv4 address.  nat_address stays 0.0.0.0 until one is.
  * Returns 0 after saying so.
  */
 static int dcc_offer_address(char *nick, unsigned long *address)
@@ -314,6 +317,11 @@ static int dcc_offer_address(char *nick, unsigned long *address)
 
 	if (use_nat_address)
 	{
+		if (nat_address.s_addr == htonl(INADDR_ANY))
+		{
+			put_it("%s", convert_output_format("$G %RDCC%n No NAT address to offer $0: it is not known yet, or what was given is not an IPv4 address", "%s", nick));
+			return 0;
+		}
 		*address = ntohl(nat_address.s_addr);
 		return 1;
 	}

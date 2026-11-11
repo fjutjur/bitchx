@@ -40,11 +40,13 @@ class Server:
         self.listener.settimeout(10)
         self.port = self.listener.getsockname()[1]
         self.data = bytearray()
+        self.conn = None
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self):
         try:
             conn, _ = self.listener.accept()
+            self.conn = conn
             registered = False
             while chunk := conn.recv(4096):
                 self.data.extend(chunk)
@@ -56,20 +58,27 @@ class Server:
         except OSError:
             pass
 
+    def userhost(self, host):
+        """Answer every USERHOST request the client makes after registering."""
+        time.sleep(0.5)
+        count = bytes(self.data).count(b"USERHOST review")
+        assert count, "no USERHOST request"
+        self.conn.sendall(b":test.local 302 review :review=+user@%s\r\n" % host.encode() * count)
+
     def requests(self, nick):
         return re.findall(rb"PRIVMSG %s :\x01DCC (\S+) (\S+) (\d+) (\d+)" % nick.encode(),
                           bytes(self.data))
 
 
 class Client:
-    def __init__(self, home):
+    def __init__(self, home, options=()):
         (home / ".BitchX").mkdir(parents=True, exist_ok=True)
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
         env.update(HOME=str(home), TERM="xterm", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
                    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
         self.output = bytearray()
-        self.proc = subprocess.Popen([args.binary, "-d", "-N", "-A", "-q", "review",
+        self.proc = subprocess.Popen([args.binary, "-d", "-N", "-A", "-q", *options, "review",
                                       "127.0.0.1:1"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
         threading.Thread(target=self.read, daemon=True).start()
@@ -101,9 +110,9 @@ class Client:
         assert b"runtime error:" not in self.output
 
 
-def session(home, family, target):
+def session(home, family, target, options=()):
     server = Server(family)
-    client = Client(home)
+    client = Client(home, options)
     client.send("/server " + target.format(port=server.port))
     client.wait(b"Welcome")
     return server, client
@@ -143,6 +152,54 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
         socket.create_connection(("127.0.0.1", repeat), timeout=5).close()
     client.close()
     print("PASS a repeated DCC request carries the listening port of the first")
+
+    def refused(server, client, nick, count):
+        """The request for nick is refused for want of a NAT address; nothing is sent."""
+        client.send(f"/dcc chat {nick}")
+        wait_for(lambda: client.output.count(b"No NAT address to offer " + nick.encode()) == count,
+                 description=f"refusal {count} for {nick}")
+        flushed(server, client, f"MARK-{nick.upper()}-{count}")
+        assert not server.requests(nick), server.requests(nick)
+
+    # NAT mode from -Z learns the address from the server's USERHOST reply.
+    # Until that has come nothing is offered; then that address is.
+    server, client = session(root / "nat-late", socket.AF_INET, "127.0.0.1:{port}", ("-Z",))
+    wait_for(lambda: b"USERHOST review" in server.data, description="USERHOST request")
+    refused(server, client, "early", 1)
+    server.userhost("192.0.2.9")
+    client.wait(b"using NAT address for DCC")
+    client.send("/dcc chat late")
+    wait_for(lambda: len(server.requests("late")) == 1, description="DCC CHAT after USERHOST")
+    assert int(server.requests("late")[0][2]) == 0xc0000209, server.requests("late")
+    # On another server that address is not known again until it answers.
+    second = Server(socket.AF_INET)
+    client.send(f"/server 127.0.0.1:{second.port}")
+    wait_for(lambda: b"USERHOST review" in second.data, description="USERHOST request to second server")
+    refused(second, client, "again", 1)
+    client.close()
+    print("PASS NAT mode offers nothing before the USERHOST reply and its address after")
+
+    # A reply that names an IPv6 address gives no IPv4 address to offer.
+    server, client = session(root / "nat-v6", socket.AF_INET, "127.0.0.1:{port}", ("-Z",))
+    wait_for(lambda: b"USERHOST review" in server.data, description="USERHOST request")
+    server.userhost("2001:db8::1")
+    client.wait(b"no IPv4 address for our host")
+    refused(server, client, "peer", 1)
+    client.close()
+    print("PASS NAT mode with an IPv6 USERHOST reply offers nothing")
+
+    # NAT_ADDRESS must be an IPv4 address; anything else offers nothing.
+    server, client = session(root / "nat-set", socket.AF_INET, "127.0.0.1:{port}")
+    for count, value in enumerate(("2001:db8::1", "999.1.2.3", "1.2.3"), 1):
+        client.send(f"/set NAT_ADDRESS {value}")
+        client.wait(f"NAT_ADDRESS {value} is not an IPv4 address".encode())
+        refused(server, client, "peer", count)
+    client.send("/set NAT_ADDRESS 192.0.2.7")
+    client.send("/dcc chat peer")
+    wait_for(lambda: len(server.requests("peer")) == 1, description="DCC CHAT with NAT_ADDRESS")
+    assert int(server.requests("peer")[0][2]) == 0xc0000207, server.requests("peer")
+    client.close()
+    print("PASS NAT_ADDRESS that is not an IPv4 address offers nothing")
 
     try:
         with socket.socket(socket.AF_INET6) as probe:

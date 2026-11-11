@@ -544,13 +544,21 @@ static void get_nat_address(UserhostItem *stuff, char *nick, char *args)
 		h = host_to_ip(stuff->host);
 	if (!h)
 		return;
-	nat_address.s_addr = inet_addr(h); 
+	/* inet_addr() cannot tell a failure from 255.255.255.255, which is
+	 * what an IPv6 address would become here.  0.0.0.0 is "not known". */
+	if (inet_pton(AF_INET, h, &nat_address) != 1)
+	{
+		nat_address.s_addr = htonl(INADDR_ANY);
+		bitchsay("no IPv4 address for our host; DCC has no NAT address to offer");
+		return;
+	}
 	bitchsay("using NAT address for DCC");
 }
 
 static void got_initial_version_28(char *server, char *sversion, char *channel_modes)
 {
 	extern int use_nat_address;
+	extern struct in_addr nat_address;
 		
 	if (sversion)
 	{
@@ -591,7 +599,12 @@ static void got_initial_version_28(char *server, char *sversion, char *channel_m
 	reset_display_target();
 	reinstate_user_modes(from_server);
 	if (use_nat_address == 1)
+	{
+		/* Not known until this server has answered; an address learned
+		 * on an earlier connection is not this one's. */
+		nat_address.s_addr = htonl(INADDR_ANY);
 		userhostbase(get_server_nickname(from_server), get_nat_address, 1, "%s", get_server_nickname(from_server));
+	}
 	update_all_status(current_window, NULL, 0);
 	do_hook(CONNECT_LIST, "%s %d %s", get_server_name(from_server), get_server_port(from_server), get_server_itsname(from_server));
 }
