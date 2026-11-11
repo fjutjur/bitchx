@@ -4,11 +4,13 @@
 Usage: python3 tests/help_pager.py /absolute/path/to/BitchX
 The help files are temporary ones under the fixture's IRCLIB.
 """
+import time
 import unittest
 
 from network_regression import Client  # consumes the binary path
 
 LINES = 120
+LONG_LINES = 400000
 
 
 class HelpPagerTests(unittest.TestCase):
@@ -59,6 +61,35 @@ class HelpPagerTests(unittest.TestCase):
         c.command("/ehelp nosuchtopic")
         c.barrier("no-topic")
         self.assertIn(b"No help available on nosuchtopic", c.output)
+
+    def test_line_that_starts_with_nul(self):
+        # fgets() returns such a line and its length is 0.
+        c = self.client
+        (c.path / "help" / "nultest").write_bytes(
+            b"nultest first\n\0hidden\n\0\n\0" + b"x" * 300 + b"\nnultest last\n\0")
+        for pager in ("OFF", "ON"):
+            c.command(f"/set HELP_PAGER {pager}")
+            c.command("/ehelp nultest")
+            c.barrier(f"nul-shown-{pager.lower()}")
+        self.assertEqual(c.output.count(b"nultest first"), 2)
+        self.assertEqual(c.output.count(b"nultest last"), 2)
+        self.assertNotIn(b"hidden", c.output)
+
+    def test_long_file_with_the_pager_on(self):
+        # Without a terminal the pages follow each other with no prompt;
+        # that has to work for any number of pages.
+        c = self.client
+        with open(c.path / "help" / "longtest", "w") as topic:
+            topic.writelines(f"L{n:06d}\n" for n in range(1, LONG_LINES + 1))
+        c.command("/set HELP_PAGER ON")
+        c.command("/ehelp longtest")
+        last = f"L{LONG_LINES:06d}".encode()
+        end = time.monotonic() + 120
+        while last not in c.output and c.process.poll() is None and time.monotonic() < end:
+            time.sleep(0.1)
+        c.barrier("long-shown")
+        for n in (1, LONG_LINES // 2, LONG_LINES):
+            self.assertEqual(c.output.count(f"L{n:06d}".encode()), 1, n)
 
 
 if __name__ == "__main__":
