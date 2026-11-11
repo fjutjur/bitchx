@@ -322,7 +322,8 @@ char *opcode;
 #ifdef WANT_TCL
 	if (!my_stricmp(to, get_server_nickname(from_server)))
 	{
-		opcode = next_arg(par, &par);
+		if (!(opcode = next_arg(par, &par)))	/* the bind lookup compares it */
+			return 0;
 		check_tcl_tand(from, opcode, par);
 		return 0;
 	}
@@ -344,6 +345,8 @@ int tand_zapfbroad(int idx, char *par)
 	
 	from = next_arg(par, &par);
 	opcode = next_arg(par, &par);
+	if (!from || !opcode)
+		return 0;
 
 #ifdef WANT_TCL
 	check_tcl_tand(from, opcode, par);
@@ -380,6 +383,8 @@ int tand_join (int idx, char *args)
 char *bot, *nick;
 	bot = next_arg(args, &args);
 	nick = next_arg(args, &args);
+	if (!bot || !nick)	/* a short line must not reach the %s below */
+		return 0;
 	tandout_but(idx, "join %s %s %d\n", bot, nick, 0);
 	chanout_but(idx, "[%s@%s] has entered the TwilightZone\n", nick, bot);
 	put_it("%s", convert_output_format("%K[%RxLink%Y$1%K(%r$2%K)] %n$3-", "%s %s %s %s", update_clock(GET_TIME), nick, bot, "entered the TwilightZone"));
@@ -391,6 +396,8 @@ int tand_part (int idx, char *args)
 char *bot, *nick;
 	bot = next_arg(args, &args);
 	nick = next_arg(args, &args);
+	if (!bot || !nick)
+		return 0;
 	tandout_but(idx, "part %s %s\n", bot, nick);
 	chanout_but(idx, "[%s@%s] has left the TwilightZone\n", nick, bot);
 	put_it("%s", convert_output_format("%K[%RxLink%Y$1%K(%r$2%K)] %n$3-", "%s %s %s %s", update_clock(GET_TIME), nick, bot, "left the TwilightZone"));
@@ -412,7 +419,7 @@ int i;
 			DCC_int *n = (DCC_int *)s->info;
 			if (!found++)
 				dcc_printf(idx, "priv %s %s %-10s  %-10s  %-25s\n", get_server_nickname(from_server), from, "Who", "Bot", "Host");
-			dcc_printf(idx, "priv %s %s %-10s  %-10s  %-25s\n", get_server_nickname(from_server), from, s->server, get_server_nickname(from_server), n->userhost);
+			dcc_printf(idx, "priv %s %s %-10s  %-10s  %-25s\n", get_server_nickname(from_server), from, s->server, get_server_nickname(from_server), n->userhost?n->userhost:"Unknown");
 		}
 	} 
 	return 0;
@@ -427,6 +434,7 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
+		*buffer = 0;	/* strmopencat() appends; do not send stack contents */
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
 		from = buffer;
 	}
@@ -455,6 +463,7 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
+		*buffer = 0;	/* strmopencat() appends; do not send stack contents */
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
 		from = buffer;
 	}
@@ -478,13 +487,14 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
+		*buffer = 0;	/* strmopencat() appends; do not send stack contents */
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
 		from = buffer;
 	}
 	nick = next_arg(args, &args);
 	bot = next_arg(args, &args);
 	send_who_to(idx, from, 0);
-	tandout_but(idx, "whom %s %s %s %s\n", from, nick, bot, args);
+	tandout_but(idx, "whom %s %s %s %s\n", from, nick?nick:empty_string, bot?bot:empty_string, args);
 	return 0;
 }
 
@@ -763,6 +773,8 @@ SocketList *s;
 int cmd_msg(int idx, char *par)
 {
 	char *nick = next_arg(par, &par);
+	if (!nick)
+		return TCL_ERROR;
 	send_to_server("PRIVMSG %s :%s\n",nick, par);
 	return TCL_OK;
 }
@@ -770,6 +782,8 @@ int cmd_msg(int idx, char *par)
 int cmd_say(int idx, char *par)
 {
 	char *nick = next_arg(par, &par);
+	if (!nick)
+		return TCL_ERROR;
 	send_to_server("PRIVMSG %s :%s\n",nick, par);
 	return TCL_OK;
 }
@@ -859,7 +873,7 @@ char *pass = NULL;
 			}
 		}
 		s->flags |= DCC_BOTCHAT;
-		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost);
+		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
 		tand_join(idx, buffer);
 		dcc_printf(idx, "Welcome to the TwilightZone\n");
 	}
@@ -897,7 +911,7 @@ char *pass = NULL;
 			return TCL_ERROR;			
 
 		s->flags |= DCC_BOTCHAT;
-		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost);
+		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
 		tand_join(idx, buffer);
 		dcc_printf(idx, "Welcome to the TwilightZone\n");
 	}
@@ -913,7 +927,7 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	{
 		DCC_int *n = (DCC_int *)s->info;
 		s->flags |= DCC_BOTCHAT;
-		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost);
+		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
 		tand_part(idx, buffer);
 		dcc_printf(idx, "\002GoodBye %s.\002\n", s->server);
 		erase_dcc_info(s->is_read, 1, NULL);
@@ -947,7 +961,8 @@ int old_server = from_server;
 	if (par && *par)
 	{
 		char *nick = next_arg(par, &par);
-		userhostbase(nick, invite_dcc_chat, 1, "%d %s", idx, nick);
+		if (nick)
+			userhostbase(nick, invite_dcc_chat, 1, "%d %s", idx, nick);
 	}
 	from_server = old_server;
 	return TCL_OK;
@@ -1029,6 +1044,7 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	from = LOCAL_COPY(from);
 	if (!(p = strchr(from, '@')))
 	{
+		*buffer = 0;	/* strmopencat() appends; do not send stack contents */
 		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
 		from = buffer;
 	}
