@@ -133,6 +133,7 @@ if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
     fi
 fi
 run python3 tests/checkpass_ctcp.py "$client"
+run python3 tests/pass_change.py "$client"
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"

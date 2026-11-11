@@ -1688,6 +1688,15 @@ char *old_pass, *new_pass, *args;
 				window_display = old_display_win;
 				return 1;
 			}
+			/*
+			 * The old password was wrong.  Do not go on to the
+			 * block below: it would store the sender's word as
+			 * the new password.  The same holds for a stored
+			 * field that no password matches, such as the "*" of
+			 * an entry that could not be hashed: only the owner
+			 * replaces it.
+			 */
+			return 0;
 		}
 		/* user doesn't have a pass, so set it up */
 		if (old_pass)
