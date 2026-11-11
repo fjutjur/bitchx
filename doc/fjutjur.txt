@@ -82,6 +82,17 @@ Differences you may notice
  - Malformed display escapes stop at the end of their input. ROM glyph
    markers require three digits. With MANGLE_INBOUND ANSI, lines that
    become too long during conversion are dropped as a whole.
+ - Host masks made for you (/ban, /mb, the lame-ident ban, /adduser
+   -ppp, /ig, /igh, $cluster()) keep a host without a dot whole:
+   "localhost" stays "localhost", and an IPv6 address is no longer
+   turned into "*", which matched every host. An IPv6 address whose
+   first four groups are written out gets a mask for its /64, such as
+   "2001:db8:0:1:*", the way 10.20.30.40 gets "10.20.30.*". The mask is
+   cut from the address as the server wrote it and does not match the
+   same network written another way (with leading zeros, for one). Where
+   "::" stands for any of the first four groups, and for loopback and
+   link-local addresses, the mask is the whole address. Masks for names
+   with dots and for IPv4 addresses are unchanged.
 
 
 Pending server connections
