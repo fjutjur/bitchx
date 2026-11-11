@@ -3702,6 +3702,7 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 	char *userhost_buf = NULL;
 	char *nick, *user, *host;
 	int old_window_display;
+	int n = 0;
 	char ignorebuf[BIG_BUFFER_SIZE+1];
 	WhowasList *whowas;
 
@@ -3727,19 +3728,30 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 	user = clear_server_flags(user);
 
 	arg = next_arg(args, &args);
+	/*
+	 * user and host are as long as the server made them.  A mask that
+	 * is cut short is a different mask: when it does not fit ignorebuf,
+	 * or cluster() would cut the host (its result holds
+	 * IRCD_BUFFER_SIZE/4 bytes, at most one more than the host), leave
+	 * the ignore list alone and say so.
+	 */
+	if ((!arg || my_stricmp(arg, "-USER")) && strlen(host) >= IRCD_BUFFER_SIZE/4)
+		goto too_long;
 	if (!arg || !*arg || !my_stricmp(arg, "+HOST"))
-		sprintf(ignorebuf, "*!*@%s ALL -CRAP -PUBLIC", cluster(host));
+		n = snprintf(ignorebuf, sizeof ignorebuf, "*!*@%s ALL -CRAP -PUBLIC", cluster(host));
 	else if (!my_stricmp(arg, "+USER"))
-		sprintf(ignorebuf, "*%s@%s ALL -CRAP -PUBLIC", user, cluster(host));
+		n = snprintf(ignorebuf, sizeof ignorebuf, "*%s@%s ALL -CRAP -PUBLIC", user, cluster(host));
 	else if (!my_stricmp(arg, "-USER") || !my_stricmp(arg, "-HOST"))
 	{
 		Ignore *igptr, *igtmp;
 		int found = 0;
 
 		if (!my_stricmp(arg, "-HOST"))
-			sprintf(ignorebuf, "*!*@%s", cluster(host));
+			n = snprintf(ignorebuf, sizeof ignorebuf, "*!*@%s", cluster(host));
 		else
-			sprintf(ignorebuf, "%s!%s@%s", nick, user, host);
+			n = snprintf(ignorebuf, sizeof ignorebuf, "%s!%s@%s", nick, user, host);
+		if (n < 0 || (size_t)n >= sizeof ignorebuf)
+			goto too_long;
 		igptr = ignored_nicks;
 		while (igptr != NULL)
 		{
@@ -3747,7 +3759,13 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 			if (wild_match(igptr->nick, ignorebuf) ||
 			    wild_match(nick, igptr->nick))
 			{
-				sprintf(ignorebuf, "%s NONE", igptr->nick);
+				n = snprintf(ignorebuf, sizeof ignorebuf, "%s NONE", igptr->nick);
+				if (n < 0 || (size_t)n >= sizeof ignorebuf)
+				{
+					/* too long to name in a command: it stays */
+					igptr = igtmp;
+					continue;
+				}
 				old_window_display = window_display;
 				window_display = 0;
 				ignore(NULL, ignorebuf, ignorebuf, NULL);
@@ -3762,23 +3780,33 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 		new_free(&userhost_buf);
 		return;
 	}
+	if (n < 0 || (size_t)n >= sizeof ignorebuf)
+		goto too_long;
 	old_window_display = window_display;
 	window_display = 0;
 	ignore(NULL, ignorebuf, ignorebuf, NULL);
 	if ((arg = next_arg(args, &args)))
 	{
-		char tmp[BIG_BUFFER_SIZE+1];
 		/* fjutjur (FJU-57): ignorebuf holds a host from the server and goes into a command line */
 		if (!strpbrk(ignorebuf, "\r\n"))
 		{
-			snprintf(tmp, sizeof tmp, "%s ^IGNORE %s NONE", arg, ignorebuf);
+			/* Sized to fit: without its NONE the timer would
+			 * leave a timed ignore in place for good. */
+			char *tmp = m_opendup(arg, " ^IGNORE ", ignorebuf, " NONE", NULL);
+
 			timercmd("TIMER", tmp, NULL, NULL);
+			new_free(&tmp);
 		}
 	}
 	window_display = old_window_display;
 	if ((p = strchr(ignorebuf, ' ')))
 		*p = 0;
 	say("Now ignoring ALL except CRAP and PUBLIC from %s", ignorebuf);
+	new_free(&userhost_buf);
+	return;
+
+too_long:
+	say("The user@host of %s is too long for an ignore mask; ignore list not changed", nick1);
 	new_free(&userhost_buf);
 	return;
 }
