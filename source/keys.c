@@ -495,7 +495,7 @@ static void new_key(int meta, unsigned char chr, int type, int change, char *stu
  */
 static void show_binding(int meta, unsigned char c)
 {
-	char	meta_str[8];
+	char	meta_str[20];
 
 	*meta_str = 0;
 	if (meta < 1 || meta > MAX_META)
@@ -553,7 +553,7 @@ void 	save_bindings (FILE *fp, int do_all)
 {
 	int	meta, j;
 	int	charsize = charset_size();
-	char	meta_str[10];
+	char	meta_str[20];
 
 	*meta_str = 0;
 	for (meta = 0; meta <= MAX_META; meta++)
@@ -1268,7 +1268,7 @@ static char keyloc[80];
 	*keyloc = 0;
 	if  (ret == 1)
 	{
-		char meta_str[8];
+		char meta_str[20];
 		int i, j;
 		int charsize = charset_size();
 		*meta_str = 0;
