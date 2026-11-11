@@ -662,10 +662,6 @@ extern Function_ptr *global;
 #define serv_input_func (*(int (**)(int, char *, int, int, int))global[SERV_INPUT_FUNC])
 #define serv_output_func (*(int (**)(int, int, char *, int))global[SERV_OUTPUT_FUNC])
 #define serv_close_func (*(int (**)(int, unsigned long, int))global[SERV_CLOSE_FUNC])
-#if 0
-#define check_ext_mail_status (*(int (**)()) global[CHECK_EXT_MAIL_STATUS])
-#define check_ext_mail (*(char *(**)())global[CHECK_EXT_MAIL])
-#endif
 
 #ifdef WANT_TCL
 #define tcl_interp ((Tcl_Interp *)((Tcl_Interp **)(global[VAR_TCL_INTERP])))

@@ -315,52 +315,6 @@ typedef struct _File_List {
 	time_t timequeue;
 } FileList;
 
-#if 0
-typedef	struct	DCC_struct
-{
-	struct DCC_struct *next;
-	char		*user;
-	char		*userhost;
-	unsigned int	flags;
-	int		read;
-	int		write;
-	int		file;
-
-	u_32int_t	filesize;
-
-	int		dccnum;
-	int		eof;
-	char		*description;
-	char		*othername;
-	struct in_addr	remote;
-	u_short		remport;
-	u_short		local_port;
-	u_32int_t	bytes_read;
-	u_32int_t	bytes_sent;
-
-	int				window_sent;
-	int				window_max;
-
-	int		in_dcc_chat;
-	int		echo;
-	int		in_ftp;
-	int		dcc_fast;
-	
-	
-	struct timeval	lasttime;
-	struct timeval	starttime;
-	char		*buffer;
-	char		*cksum;
-	char		*encrypt;
-	char		*dccbuffer;
-	
-	u_32int_t	packets_total;
-	u_32int_t	packets_transfer;
-	struct transfer_struct transfer_orders;
-	void (*dcc_handler) (struct DCC_struct *, char *);
-
-}	DCC_list;
-#endif
 
 /* Hold: your general doubly-linked list type structure */
 

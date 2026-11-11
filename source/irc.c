@@ -49,7 +49,6 @@ CVS_REVISION(irc_c)
 #include "timer.h"
 #include "whowas.h"
 #include "misc.h"
-#include "cdns.h"
 #include "tcl_bx.h"
 #include "ssl.h"
 #include <pwd.h>
@@ -474,16 +473,6 @@ static int sigpipe_hit = 0;
 	
 }
           
-#if 0
-static SIGNAL_HANDLER(sigusr2)
-{
-	mtrace();
-}
-static SIGNAL_HANDLER(sigusr3)
-{
-	muntrace();
-}
-#endif
 
 /* irc_exit: cleans up and leaves */
 void BX_irc_exit (int really_quit, char *reason, char *format, ...)
@@ -536,9 +525,6 @@ void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 
 	destroy_call_stack();
 
-#if defined(THREAD) && defined(WANT_NSLOOKUP)
-	kill_dns();
-#endif
 
 	remove_pid();
 	if (really_quit)
@@ -1553,10 +1539,6 @@ int main(int argc, char *argv[], char *envp[])
 	my_signal(SIGCHLD, child_reap, 0);
 	my_signal(SIGALRM, nothing, 0);
 	exit_signal_handler(SIGUSR1, sig_user1);	/* fjutjur (FJU-57): no SA_RESTART */
-#if 0
-	my_signal(SIGUSR1, sigusr2, 0);
-	my_signal(SIGUSR2, sigusr3, 0);
-#endif	
 	init_output();
 
 	if (!dumb_mode) 
@@ -1578,9 +1560,6 @@ int main(int argc, char *argv[], char *envp[])
 	init_variables();
 	init_dcc_table();
 
-#if defined(THREAD) && defined(WANT_NSLOOKUP)
-	start_dns();
-#endif
 	
 	if (!dumb_mode)
 	{

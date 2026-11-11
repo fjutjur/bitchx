@@ -1092,24 +1092,6 @@ extern	int	BX_find_in_server_list (char *server, int port)
 			continue;
 		}
 
-#if 0
-#define MATCH_WITH_COMPLETION(n1, n2) 			\
-{							\
-	size_t l1 = strlen(n1);				\
-	size_t l2 = strlen(n2);				\
-	size_t l3 = l1 > l2 ? l2 : l1;			\
-							\
-	if (!my_strnicmp(n1, n2, l3))			\
-		return i;				\
-}
-
-
-		MATCH_WITH_COMPLETION(server, server_list[i].name);
-		
-		if (!server_list[i].itsname)
-			continue;
-		MATCH_WITH_COMPLETION(server, server_list[i].itsname);
-#endif
 		/*
 		 * Try to avoid unnecessary string compares. Only compare
 		 * the first part of the string if there's not already a
@@ -4389,17 +4371,6 @@ int 	save_servers (FILE *fp)
 	return i;
 }
 
-#if 0
-void set_server_sasl_nick(int server, const char *nick)
-{
-	if (server <= -1 || server >= number_of_servers)
-		return;
-	if (nick)
-		malloc_strcpy(&server_list[server].sasl_nick, nick);
-	else
-		new_free(&server_list[server].sasl_nick);
-}
-#endif
 
 char *get_server_sasl_nick(int server)
 {
@@ -4408,17 +4379,6 @@ char *get_server_sasl_nick(int server)
 	return server_list[server].sasl_nick;
 }
 
-#if 0
-void set_server_sasl_pass(int server, const char *pass)
-{
-	if (server <= -1 || server >= number_of_servers)
-		return;
-	if (pass)
-		malloc_strcpy(&server_list[server].sasl_pass, pass);
-	else
-		new_free(&server_list[server].sasl_pass);
-}
-#endif
 
 char *get_server_sasl_pass(int server)
 {

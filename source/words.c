@@ -250,14 +250,6 @@ extern char	*BX_extract2(const char *start, int firstword, int lastword)
 
 	else
 	{
-#if 0
-		/* Otherwise, copy off the string we just isolated */ 
-		char tmp;
-		tmp = *mark2;
-		*mark2 = '\0';
-		booya = m_strdup(mark);
-		*mark2 = tmp;
-#endif
 		booya = new_malloc(mark2 - mark + 1);
 		strlcpy(booya, mark, mark2 - mark + 1);
 	}
@@ -343,25 +335,10 @@ extern char	*BX_extract(char *start, int firstword, int lastword)
 	/* If the end is before the string, then there is nothing
 	 * to extract (this is perfectly legal, btw)
          */
-#if 0
-	booya = NULL;
-#endif
 	if (mark2 < mark)
 		return m_strdup(empty_string);
 	
 	booya = new_malloc(mark2 - mark + 1);
 	strlcpy(booya, mark, mark2 - mark + 1);
-#if 0
-		malloc_strcpy(&booya, empty_string);
-	else
-	{
-		/* Otherwise, copy off the string we just isolated */ 
-		char tmp;
-		tmp = *mark2;
-		*mark2 = '\0';
-		malloc_strcpy(&booya, mark);
-		*mark2 = tmp;
-	}
-#endif
 	return booya;
 }

@@ -518,12 +518,6 @@ char *t = NULL;
 		else
 			change_server_nickname(server, t);
 	} else
-#if 0
-  		if (get_int_var(AUTO_NEW_NICK_VAR))
-  			fudge_nickname(from_server);
-  		else
-			reset_nickname(from_server);
-#endif
 		fudge_nickname(server);
 }
 

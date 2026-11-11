@@ -525,10 +525,6 @@ int 	new_open_write (int des)
 
 	if (!FD_ISSET(des, &writables))
 		FD_SET(des, &writables);
-#if 0
-	if (des > global_max_fd)
-		global_max_fd = des;
-#endif		
 	return des;
 }
 
@@ -585,20 +581,6 @@ int	new_close_write (int des)
 	}
 	close(des);
 
-#if 0
-	/*
-	 * If we're closing the highest fd in use, then we
-	 * want to adjust global_max_fd downward to the next highest fd.
-	 */
-	if (des == global_max_fd)
-	{
-		do
-			des--;
-		while (!FD_ISSET(des, &writables));
-
-		global_max_fd = des;
-	}
-#endif
 	return -1;
 }
 
@@ -617,11 +599,5 @@ void set_socket_options (int s)
 	opt = 1;
 	setsockopt(s, SOL_SOCKET, SO_KEEPALIVE, (char *)&opt, sizeof(opt));
 
-#if notyet
-	/* This is waiting for nonblock-aware code */
-	info = fcntl(fd, F_GETFL, 0);
-	info |= O_NONBLOCK;
-	fcntl(fd, F_SETFL, info);
-#endif
 }
 

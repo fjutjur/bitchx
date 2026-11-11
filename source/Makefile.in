@@ -166,7 +166,7 @@ MFLAGS = \
 TARGET = BitchX$(EXEEXT)
 
 OBJECTS = alias.o alist.o array.o art.o banlist.o bot_link.o cdcc.o \
-	cdns.o @CD_OBJS@ chelp.o commands.o commands2.o compat.o cset.o \
+	@CD_OBJS@ chelp.o commands.o commands2.o compat.o cset.o \
 	ctcp.o dcc.o debug.o encrypt.o exec.o files.o flood.o fset.o \
 	functions.o funny.o glob.o hash.o hebrew.o help.o history.o hook.o \
 	if.o ignore.o input.o irc.o ircaux.o ircsig.o keys.o lastlog.o list.o \
@@ -338,12 +338,6 @@ cdcc.o: cdcc.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/list.h ../include/userlist.h ../include/misc.h \
  ../include/who.h ../include/cdcc.h ../include/modval.h \
  ../include/module.h
-cdns.o: cdns.c ../include/cdns.h ../include/irc.h ../include/defs.h \
- ../include/config.h ../include/../.config.h ../include/bsdglob.h \
- ../include/irc_std.h ../include/debug.h ../include/newio.h \
- ../include/ssl.h ../include/struct.h ../include/hash.h ../include/irc.h \
- ../include/commands.h ../include/struct.h ../include/newio.h \
- ../include/modval.h ../include/module.h
 cdrom.o: cdrom.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \
@@ -660,7 +654,7 @@ irc.o: irc.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/commands.h ../include/window.h ../include/history.h \
  ../include/notify.h ../include/mail.h ../include/debug.h \
  ../include/newio.h ../include/timer.h ../include/whowas.h \
- ../include/misc.h ../include/cdns.h ../include/tcl_bx.h \
+ ../include/misc.h ../include/tcl_bx.h \
  ../include/ssl.h ../include/modval.h ../include/module.h
 ircsig.o: ircsig.c ../include/irc_std.h ../include/defs.h
 keys.o: keys.c ../include/irc.h ../include/defs.h ../include/config.h \
@@ -722,7 +716,7 @@ misc.o: misc.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/output.h ../include/exec.h ../include/notify.h \
  ../include/status.h ../include/list.h ../include/timer.h \
  ../include/userlist.h ../include/misc.h \
- ../include/cdns.h ../include/flood.h ../include/parse.h \
+ ../include/flood.h ../include/parse.h \
  ../include/whowas.h ../include/hash2.h ../include/whowas.h \
  ../include/cset.h ../include/if.h ../include/modval.h \
  ../include/module.h

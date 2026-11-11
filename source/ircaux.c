@@ -450,28 +450,6 @@ register char *foo = str;
         return (cocs + 1) / 2;
 }
 
-#if 0
-extern  int     word_scount (char *str)
-{
-        int cocs = 0;
-        char *foo = str;
-	int isv = 1;
-	
-        if (!foo)
-                return 0;
-
-        while (*foo)
-        {
-                if (my_isspace(*foo) != !isv)
-                {
-                        isv = my_isspace(*foo);
-                        cocs++;
-                }
-                foo++;
-        }
-        return (cocs + 1) / 2;
-}
-#endif
 
 char *BX_next_arg(char *str, char **new_ptr)
 {
@@ -840,38 +818,6 @@ char *	BX_strmcat(char *dest, const char *src, int maxlen)
 	return dest;
 }
 
-#ifdef INCLUDE_DEADCODE
-/*
- * strmcat_ue: like strcat, but truncs the dest string to maxlen (thus the dest
- * should be able to handle maxlen + 1 (for the null)). Also unescapes
- * backslashes.
- */
-char *	strmcat_ue(char *dest, const char *src, int maxlen)
-{
-	int	dstlen;
-
-	dstlen = strlen(dest);
-	dest += dstlen;
-	maxlen -= dstlen;
-	while (*src && maxlen > 0)
-	{
-		if (*src == '\\')
-		{
-			if (strchr("npr0", src[1]))
-				*dest++ = '\020';
-			else if (*(src + 1))
-				*dest++ = *++src;
-			else
-				*dest++ = '\\';
-		}
-		else
-			*dest++ = *src;
-		src++;
-	}
-	*dest = '\0';
-	return dest;
-}
-#endif
 
 /*
  * m_strcat_ues: Given two strings, concatenate the 2nd string to
@@ -1328,10 +1274,6 @@ FILE *open_compression (char *executable, char *filename, int hook)
 					yell("Cannot start decompression: %s\n", strerror(errno));
 				return NULL;
 			}
-#if 0
-			setlinebuf(file_pointer);
-			setvbuf(file_pointer, NULL, _IONBF, 0);
-#endif
 			break;
 		}
 	}
@@ -1561,53 +1503,6 @@ FILE *BX_uzfopen (char **filename, char *path, int hook)
 }
 
 
-#ifdef INCLUDE_DEADCODE
-/* some more string manips by hop (june, 1995) */
-extern int fw_strcmp(comp_len_func *compar, char *one, char *two)
-{
-	int len = 0;
-	char *pos = one;
-
-	while (!my_isspace(*pos))
-		pos++, len++;
-
-	return compar(one, two, len);
-}
-
-
-/* 
- * Compares the last word in 'one' to the string 'two'.  You must provide
- * the compar function.  my_stricmp is a good default.
- */
-extern int lw_strcmp(comp_func *compar, char *one, char *two)
-{
-	char *pos = one + strlen(one) - 1;
-
-	if (pos > one)			/* can't do pos[-1] if pos == one */
-		while (!my_isspace(pos[-1]) && (pos > one))
-			pos--;
-	else
-		pos = one;
-
-	if (compar)
-		return compar(pos, two);
-	else
-		return my_stricmp(pos, two);
-}
-
-/* 
- * you give it a filename, some flags, and a position, and it gives you an
- * fd with the file pointed at the 'position'th byte.
- */
-extern int opento(char *filename, int flags, off_t position)
-{
-	int file;
-
-	file = open(filename, flags, 777);
-	lseek(file, position, SEEK_SET);
-	return file;
-}
-#endif
 
 /* swift and easy -- returns the size of the file */
 off_t file_size (char *filename)
@@ -1906,22 +1801,6 @@ extern	int	BX_parse_number(char **str)
 	return (int)ret;
 }
 
-#if 0
-extern char *chop_word(char *str)
-{
-	char *end = str + strlen(str) - 1;
-
-	while (my_isspace(*end) && (end > str))
-		end--;
-	while (!my_isspace(*end) && (end > str))
-		end--;
-
-	if (end >= str)
-		*end = 0;
-
-	return str;
-}
-#endif
 
 extern int BX_splitw (char *str, char ***to)
 {
@@ -2027,46 +1906,6 @@ int i = 0;
 	return buffer;
 }
 
-#ifdef INCLUDE_DEADCODE
-/*
- * Appends the given character to the string
- */
-char *strmccat(char *str, char c, int howmany)
-{
-	int x = strlen(str);
-
-	if (x < howmany)
-		str[x] = c;
-	str[x+1] = 0;
-
-	return str;
-}
-
-/*
- * Pull a substring out of a larger string
- * If the ending delimiter doesn't occur, then we don't pass
- * anything (by definition).  This is because we don't want
- * to introduce a back door into CTCP handlers.
- */
-extern char *BX_pullstr (char *source_string, char *dest_string)
-{
-	char delim = *source_string;
-	char *end;
-
-	end = strchr(source_string + 1, delim);
-
-	/* If there is no closing delim, then we punt. */
-	if (!end)
-		return NULL;
-
-	*end = 0;
-	end++;
-
-	strcpy(dest_string, source_string + 1);
-	strcpy(source_string, end);
-	return dest_string;
-}
-#endif
 
 extern int BX_empty (const char *str)
 {
@@ -2120,25 +1959,6 @@ long BX_my_atol (const char *str)
 		return 0L;
 }
 
-#if 0
-u_long hashpjw (char *text, u_long prime)
-{
-	char *p;
-	u_long h = 0, g;
-
-	for (p = text; *p; p++)
-	{
-		h <<= 4;
-		h += *p;
-		if ((g = h & 0xf0000000))
-		{
-			h ^= (g >> 24);
-			h ^= g;
-		}
-	}
-	return h % prime;
-}
-#endif
 
 char *BX_m_dupchar(int i)
 {
@@ -2150,39 +1970,6 @@ char *BX_m_dupchar(int i)
 	return ret;
 }
 
-#ifdef INCLUDE_DEADCODE
-/*
- * This checks to see if ``root'' is a proper subname for ``var''.
- */
-int is_root (char *root, char *var, int descend)
-{
-	int rootl, varl;
-
-	/* ``root'' must end in a dot */
-	rootl = strlen(root);
-	if (root[rootl] != '.')
-		return 0;
-
-	/* ``root'' must be shorter than ``var'' */
-	varl = strlen(var);
-	if (varl <= rootl)
-		return 0;
-
-	/* ``var'' must contain ``root'' as a leading subset */
-	if (my_strnicmp(root, var, rootl))
-		return 0;
-
-	/* 
-	 * ``var'' must not contain any additional dots
-	 * if we are checking for the current level only
-	 */
-	if (!descend && strchr(var + rootl, '.'))
-		return 0;
-
-	/* Looks like its ok */
-	return 1;
-}
-#endif
 
 /* Returns the number of characters they are equal at. */
 size_t BX_streq (const char *one, const char *two)
@@ -2212,42 +1999,6 @@ char *n_m_strndup (const char *str, size_t len, const char *module, const char *
 	return strmcpy(retval, (char *)str, len);
 }
 
-#if 0
-char *remove_nl (char *str)
-{
-	char *ptr;
-
-	if ((ptr = strrchr(str, '\n')))
-		*ptr = 0;
-
-	return str;
-}
-
-char *spanstr (const char *str, const char *tar)
-{
-	int cnt = 1;
-	const char *p;
-
-	for ( ; *str; str++, cnt++)
-	{
-		for (p = tar; *p; p++)
-		{
-			if (*p == *str)
-				return (char *)p;
-		}
-	}
-
-	return 0;
-}
-
-char *s_next_arg (char **from)
-{
-	char *next = strchr(*from, ' ');
-	char *keep = *from;
-	*from = next;
-	return keep;
-}
-#endif
 
 char *BX_strmopencat (char *dest, int maxlen, ...)
 {
@@ -2300,85 +2051,6 @@ char *BX_next_in_comma_list (char *str, char **after)
 	return str;
 }
 
-#ifdef INCLUDE_DEADCODE
-/* 
- * Checks if ansi string only sets colors/attributes
- * ^[[m won't work anymore !!!!
- */
-void FixColorAnsi(unsigned char *str)
-{
-    register unsigned char *tmpstr;
-    register unsigned char *tmpstr1=NULL;
-    int  what=0;
-    int  numbers=0;
-    int	 val = 0;
-
-	tmpstr=str;
-	while (*tmpstr) 
-	{
-		if ((*tmpstr>='0' && *tmpstr<='9')) 
-		{
-			numbers = 1;
-			val = val * 10 + (*tmpstr - '0');
-		}
-		else if (*tmpstr==';')
-			numbers = 1, val = 0;
-		else if (!(*tmpstr=='m' || *tmpstr=='C')) 
-			numbers = val = 0;
-		if (*tmpstr==0x1B) 
-		{
-			if (what && tmpstr1) 
-				*tmpstr1+=64;
-			what=1;
-			tmpstr1=tmpstr;
-		}
-		else if (*tmpstr==0x18 || *tmpstr==0x0E) 
-			*tmpstr+=64;
-		if (what && numbers && (val > 130))
-		{
-			what = numbers = val = 0;
-			*tmpstr1+=64;
-		}
-		if (what && *tmpstr=='m') 
-		{
-			if (!numbers || (val == 12))
-			{
-				*tmpstr1+=64;
-				tmpstr1=tmpstr;
-			}
-			what=0;
-			numbers = val = 0;
-		}
-		else if (what && *tmpstr=='C') 
-		{
-			if (!numbers)
-			{
-				*tmpstr1+=64;
-				tmpstr1=tmpstr;
-			}
-			what=0;
-			numbers = val = 0;
-		}
-		else if (what && *tmpstr=='J')
-		{
-			val = numbers = 0;
-			*tmpstr1 +=64;
-			tmpstr1=tmpstr;
-			what = 0;
-		}
-		else if (what && *tmpstr=='(') 
-			what=2;
-		else if (what == 2 && (*tmpstr == '0'))
-			*tmpstr1 += 64;
-		else if (what == 2 && (*tmpstr=='U' || *tmpstr=='B'))
-			what=0;
-		tmpstr++;
-	}
-	if (what && tmpstr1 && *tmpstr1) 
-		*tmpstr1+=64;
-}
-
-#endif
 /* Dest should be big enough to hold "src" */
 void	BX_strip_control (const char *src, char *dest)
 {
@@ -2587,18 +2259,6 @@ int	BX_figure_out_address (char *nuh, char **nick, char **user, char **host, cha
 	return 0;
 }
 
-#ifdef INCLUDE_DEADCODE
-int count_char (const unsigned char *src, const unsigned char look)
-{
-	const unsigned char *t;
-	int	cnt = 0;
-
-	while ((t = strchr(src, look)))
-		cnt++, src = t + 1;
-
-	return cnt;
-}
-#endif
 
 char 	*BX_strnrchr(char *start, char which, int howmany)
 {
@@ -2660,15 +2320,6 @@ size_t 	BX_ccspan (const char *string, int s)
 	return count;
 }
 
-#ifdef INCLUDE_DEADCODE
-int 	last_char (const char *string)
-{
-	while (string && string[0] && string[1])
-		string++;
-
-	return (int)*string;
-}
-#endif
 
 int	BX_charcount (const char *string, char what)
 {
@@ -2849,32 +2500,6 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 	stuff = how;
 	buffer = alloca(how_much + 1);	/* Absurdly large */
 
-#if notyet
-	if (stuff & STRIP_CTCP2)
-	{
-		char *output;
-
-		output = strip_ctcp2(incoming);
-		strlcpy(incoming, output, how_much);
-		new_free(&output);
-	}
-	else if (stuff & MANGLE_INBOUND_CTCP2)
-	{
-		char *output;
-
-		output = ctcp2_to_ircII(incoming);
-		strlcpy(incoming, output, how_much);
-		new_free(&output);
-	}
-	else if (stuff & MANGLE_OUTBOUND_CTCP2)
-	{
-		char *output;
-
-		output = ircII_to_ctcp2(incoming);
-		strlcpy(incoming, output, how_much);
-		new_free(&output);
-	}
-#endif
 
 	if (stuff & MANGLE_ESCAPES)
 	{

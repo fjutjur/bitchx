@@ -84,9 +84,6 @@ static	void	strip_modes (char *, char *, char *);
 BanList *ban_is_on_channel(register char *ban, register ChannelList *chan)
 {
 register BanList *bans = NULL;
-#if 0
-register BanList *eban = NULL;
-#endif	
 	for (bans = chan->bans; bans; bans = bans->next) 
 	{
 		if (wild_match(bans->ban, ban) || wild_match(ban, bans->ban))
@@ -95,16 +92,6 @@ register BanList *eban = NULL;
 			break;
 	}
 	return bans;
-#if 0
-	for (eban = chan->exemptbans; eban; eban = eban->next)
-	{
-		if (wild_match(eban->ban, ban) || wild_match(ban, eban->ban))
-			break;
-		else if (!my_stricmp(eban->ban, ban))
-			break;
-	}
-	return eban ? NULL : bans;
-#endif
 }
 
 BanList *eban_is_on_channel(register char *ban, register ChannelList *chan)
@@ -2041,20 +2028,6 @@ void parse_server(char *orig_line)
 		return;
 #endif
 
-#if 0
-	if (translation)
-	{
-		unsigned char *q, *p;
-		int i = 0;
-		q = ArgList[0];
-		while (q && *q)
-		{
-			for (p = q; *p; p++)
-				*p = transToClient[(int)*p];
-			q = ArgList[++i];
-		}
-	}
-#endif
 
 	/*
 	 * I reformatted these in may '96 by using the output of /stats m
