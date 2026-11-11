@@ -9,6 +9,7 @@
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(commands2_c)
 #include "struct.h"
+#include "private_file.h"
 #include <sys/stat.h>
 #include <sys/ioctl.h>
 
@@ -1526,7 +1527,7 @@ BUILT_IN_COMMAND(url_grabber)
 				if (!filename)
 					return;
 
-				file = fopen(filename, "a");
+				file = bx_fopen_private(filename, 1);
 				if (!file)
 				{
 					new_free(&filename);

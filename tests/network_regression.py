@@ -116,6 +116,26 @@ class Client:
         self.wait_wire(lambda line: line == b"PING :" + marker.encode())
         self.send(b"PING :" + marker.encode() + b"\r\n")
         self.wait_wire(lambda line: line.startswith(b"PONG ") and marker.encode() in line)
+        self.wait_output(marker)
+
+    def wait_output(self, marker, timeout=8):
+        # Client output is collected by a separate thread, so progress on
+        # the wire says nothing about what has reached self.output. Have the
+        # client print a token after everything it has printed so far and
+        # wait for it. The token is upper-cased by the client so that the
+        # command itself can never be mistaken for it.
+        token = f"stdout-{marker}"
+        self.command(f"/eval echo $toupper({token})")
+        expected = token.upper().encode()
+        end = time.monotonic() + timeout
+        while expected not in self.output:
+            if self.process.poll() is not None:
+                raise AssertionError(f"client exited {self.process.returncode}: "
+                                     + self.output[-5000:].decode(errors="replace"))
+            if time.monotonic() >= end:
+                raise AssertionError("missing client output marker; output: "
+                                     + self.output[-5000:].decode(errors="replace"))
+            time.sleep(0.02)
 
     def close(self):
         if self.process.poll() is None:
@@ -198,6 +218,95 @@ class ProtocolTests(unittest.TestCase):
         c.barrier("unsafe-save-refused")
         self.assertEqual(settings.read_bytes(), old)
         self.assertIn(b"Error opening", c.output)
+
+    def victim(self, name):
+        # A file some other program owns the meaning of: a private-file
+        # write reached through a symlink must leave it exactly as it is.
+        path = self.client.path / name
+        path.write_bytes(b"keep\n")
+        path.chmod(0o644)
+        return path
+
+    def assert_untouched(self, path):
+        self.assertEqual(path.read_bytes(), b"keep\n")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+
+    def test_away_log_is_private(self):
+        c = self.client
+        log = c.path / ".BitchX" / "BitchX.away"
+        log.write_bytes(b"earlier\n")
+        log.chmod(0o644)
+        c.command("/away testing")
+        c.barrier("away-set")
+        c.send(b":peer!u@h PRIVMSG bxreview :logged secret\r\n")
+        c.barrier("message-logged")
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        data = log.read_bytes()
+        self.assertTrue(data.startswith(b"earlier\nMsgLog started"), data)
+        self.assertIn(b"logged secret", data)
+
+    def test_away_log_refuses_symlink(self):
+        c = self.client
+        victim = self.victim("away-victim")
+        (c.path / ".BitchX" / "BitchX.away").symlink_to(victim)
+        c.command("/away testing")
+        c.barrier("away-set")
+        c.send(b":peer!u@h PRIVMSG bxreview :logged secret\r\n")
+        c.barrier("message-not-logged")
+        self.assert_untouched(victim)
+        self.assertIn(b"Couldn't open logfile", c.output)
+
+    def test_lastlog_file_is_private(self):
+        c = self.client
+        c.send(b":peer!u@h PRIVMSG bxreview :lastlog secret\r\n")
+        c.barrier("message-shown")
+        saved = c.path / "lastlog-saved"
+        saved.write_bytes(b"earlier\n")
+        saved.chmod(0o644)
+        c.command(f"/lastlog -append -file {saved}")
+        c.barrier("lastlog-appended")
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        data = saved.read_bytes()
+        self.assertTrue(data.startswith(b"earlier\n"), data)
+        self.assertIn(b"lastlog secret", data)
+        c.command(f"/lastlog -file {saved}")
+        c.barrier("lastlog-truncated")
+        data = saved.read_bytes()
+        self.assertFalse(data.startswith(b"earlier\n"), data)
+        self.assertIn(b"lastlog secret", data)
+        victim = self.victim("lastlog-victim")
+        link = c.path / "lastlog-link"
+        link.symlink_to(victim)
+        for option in ("", "-append "):
+            c.command(f"/lastlog {option}-file {link}")
+        c.barrier("lastlog-refused")
+        self.assert_untouched(victim)
+        self.assertEqual(c.output.count(b"cannot open file"), 2)
+
+    def test_url_list_is_private(self):
+        c = self.client
+        urls = c.path / ".BitchX" / "BitchX.url"
+        urls.write_bytes(b"earlier\n")
+        urls.chmod(0o644)
+        c.command("/url http on")
+        c.barrier("grab-on")
+        c.send(b":peer!u@h PRIVMSG bxreview :see http://first.invalid/a\r\n")
+        c.barrier("first-grabbed")
+        c.command("/url save")
+        c.barrier("urls-saved")
+        self.assertEqual(urls.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(urls.read_bytes(),
+                         b"earlier\npeer bxreview -- see http://first.invalid/a\n")
+        self.assertEqual(c.output.count(b"Url list saved"), 1)
+        victim = self.victim("url-victim")
+        urls.unlink()
+        urls.symlink_to(victim)
+        c.send(b":peer!u@h PRIVMSG bxreview :see http://second.invalid/b\r\n")
+        c.barrier("second-grabbed")
+        c.command("/url save")
+        c.barrier("url-save-refused")
+        self.assert_untouched(victim)
+        self.assertEqual(c.output.count(b"Url list saved"), 1)
 
 
 if __name__ == "__main__":

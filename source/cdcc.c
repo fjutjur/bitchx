@@ -18,6 +18,7 @@
 #include "irc.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(cdcc_c)
+#include "private_file.h"
 #include "ircaux.h"
 #include "struct.h"
 #include "commands.h"
@@ -1098,7 +1099,7 @@ static int l_save(char *args, char *rest)
 #if defined(WINNT) || defined(__EMX__)
 	if (!name || !(file = fopen(name, "wt"))) 
 #else
-	if (!name || !(file = fopen(name, "w"))) 
+	if (!name || !(file = bx_fopen_private(name, 0))) 
 #endif
 	{
 		put_it("%s: couldn't open \"%s\"", cparse(get_string_var(CDCC_PROMPT_VAR)),name?name:empty_string);

@@ -10,6 +10,7 @@
 
 
 #include "irc.h"
+#include "private_file.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(lastlog_c)
 #include "struct.h"
@@ -434,7 +435,7 @@ BUILT_IN_COMMAND(lastlog)
 		}
 	}
 
-	if (filename && !(fp = fopen(filename, file_open_type)))
+	if (filename && !(fp = bx_fopen_private(filename, *file_open_type == 'a')))
 	{
 		bitchsay("cannot open file %s", filename);
 		return;
@@ -650,8 +651,9 @@ int logmsg(unsigned long log_type, const char *from, int flag, const char *forma
 			new_free(&expand);
 			return 1;
 		}
-		if (!(logptr = fopen(expand, get_int_var(APPEND_LOG_VAR)?"at":"wt")))
+		if (!(logptr = bx_fopen_private(expand, get_int_var(APPEND_LOG_VAR))))
 		{
+			say("Couldn't open logfile %s: %s", expand, strerror(errno));
 			set_int_var(MSGLOG_VAR, 0);
 			new_free(&expand);
 			return 0;
