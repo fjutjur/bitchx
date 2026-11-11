@@ -300,6 +300,86 @@ void send_ctcp_booster(char *nick, char *type, char *file, unsigned long address
 			 "%s %s %lu %u", type, file, address, portnum);
 }
 
+/*
+ * The address to put in a DCC request: the NAT address in NAT mode, else
+ * the gateway or local address of the server connection.  A DCC request
+ * carries an IPv4 address and the peer connects to an IPv4 socket here,
+ * so a server connection over IPv6 has no address to offer; what is at
+ * the place of the IPv4 address in its sockaddr is something else.
+ * NAT mode alone does not mean an address is known: -Z turns it on before
+ * the server has said what our host is, and that host, or NAT_ADDRESS, may
+ * not be an IPv4 address.  nat_address stays 0.0.0.0 until one is.
+ * Returns NULL, or the format of the message that says why not; the
+ * caller prints it with the nick as $0.
+ */
+static const char *dcc_offer_refused(unsigned long *address)
+{
+	struct sockaddr_foobar sf;
+
+	/*
+	 * 0.0.0.0 and 255.255.255.255 are no address of ours: a peer told
+	 * to connect to one would connect to itself, or to the broadcast
+	 * address.  NAT_ADDRESS and a server's USERHOST reply can name either.
+	 */
+	if (use_nat_address)
+	{
+		if (nat_address.s_addr == htonl(INADDR_ANY) ||
+		    nat_address.s_addr == htonl(INADDR_BROADCAST))
+			return "$G %RDCC%n No NAT address to offer $0: it is not known yet, or what was given is not an IPv4 address of this host";
+		*address = ntohl(nat_address.s_addr);
+		return NULL;
+	}
+	if (get_int_var(DCC_USE_GATEWAY_ADDR_VAR))
+		sf = get_server_uh_addr(from_server);
+	else
+		sf = get_server_local_addr(from_server);
+	if (sf.sf_family != AF_INET)
+		return "$G %RDCC%n No IPv4 address to offer $0: this server connection is not IPv4. /SET NAT_ADDRESS can supply one";
+	if (sf.sf_addr.s_addr == htonl(INADDR_ANY) ||
+	    sf.sf_addr.s_addr == htonl(INADDR_BROADCAST))
+		return "$G %RDCC%n No IPv4 address to offer $0: the address known for this connection is not one of this host. /SET NAT_ADDRESS can supply one";
+	*address = ntohl(sf.sf_addr.s_addr);
+	return NULL;
+}
+
+static int dcc_offer_address(char *nick, unsigned long *address)
+{
+	const char *refused = dcc_offer_refused(address);
+
+	if (refused)
+		put_it("%s", convert_output_format(refused, "%s", nick));
+	return !refused;
+}
+
+/*
+ * Send the request again for a DCC that is still waiting for the peer.
+ * If there is no address to offer any more, close it: the listener would
+ * otherwise wait for a peer that was never told again where to connect,
+ * and the socket timeout that ends it does not release the DCC record.
+ */
+static void dcc_repeat_request(SocketList *s, char *nick, char *type, char *file)
+{
+	DCC_int *n = (DCC_int *)s->info;
+	unsigned long address;
+	const char *refused;
+	int snum = s->is_read;
+
+	if (!(refused = dcc_offer_refused(&address)))
+	{
+		/* Sending can run hooks that close the DCC: set its timeout first. */
+		add_sockettimeout(snum, 120, NULL);
+		send_ctcp_booster(nick, type, file, address, s->port, n->filesize);
+	}
+	else
+	{
+		/* Close it before saying why: a WINDOW hook on the message may
+		 * close this DCC itself, or open another on the same descriptor. */
+		erase_dcc_info(snum, 1, NULL);
+		close_socketread(snum);
+		put_it("%s", convert_output_format(refused, "%s", nick));
+	}
+}
+
 void send_reject_ctcp(char *nick, char *type, char *name)
 {
 	/*
@@ -735,7 +815,7 @@ int dcc_write(int fd, const char *buf, int len)
 DCC_int *BX_dcc_create(char *nick, char *filename, char *passwd, unsigned long filesize, int port, int type, unsigned long flags, void (*func)(int))
 {
 
-struct  sockaddr_foobar myip, blah;
+unsigned long address = 0;
 int	ofs	= from_server;
 int	s;
 DCC_int *new 	= NULL;
@@ -746,17 +826,6 @@ DCC_List		*new_i;
 		from_server = get_window_server(0);
 	if (from_server == -1)
 		return NULL;
-	if (get_int_var(DCC_USE_GATEWAY_ADDR_VAR))
-		blah = get_server_uh_addr(from_server);
-	else
-		blah = get_server_local_addr(from_server);
-	memcpy(&myip, &blah, sizeof(struct sockaddr_foobar));
-
-	if (use_nat_address)
-	{
-		myip.sf_family = AF_INET;
-		myip.sf_addr.s_addr = nat_address.s_addr;
-	}
 
 	set_display_target(NULL, LOG_DCC);
 	if ( ((new_i = find_dcc_pending(nick, filename, NULL, type, 1, -1)) && new_i->sock.flags & DCC_OFFER) || (flags & DCC_OFFER))
@@ -889,6 +958,13 @@ DCC_List		*new_i;
 		char *Type;
 		unsigned short 	portnum = port;
 
+		if ((flags & DCC_TWOCLIENTS) && !dcc_offer_address(nick, &address))
+		{
+			reset_display_target();
+			from_server = ofs;
+			return NULL;
+		}
+
 		/* If a port isn't specified and random local ports is on
 		 * generate a random port to use.
 		 */
@@ -959,7 +1035,7 @@ DCC_List		*new_i;
 				new->filename = m_strdup("_bxglobal");
 		}
 		new->filesize = filesize;
-			send_ctcp_booster(nick, Type, file, ntohl(myip.sf_addr.s_addr), portnum, filesize);
+			send_ctcp_booster(nick, Type, file, address, portnum, filesize);
 		if (!doing_multi && !dcc_quiet)
 		{
 			if (filesize)
@@ -1486,11 +1562,12 @@ static int parse_offer_params(const struct dcc_offer *offer,
 	*p_addr = strtoul(offer->address, NULL, 10);
 	*p_port = (unsigned short)strtoul(offer->port, NULL, 10);
 
-	if (*p_addr == 0 || *p_port < 1024)
+	/* 0.0.0.0 would connect to this host, 255.255.255.255 is broadcast. */
+	if (*p_addr == 0 || *p_addr == 0xffffffffUL || *p_port < 1024)
 	{
 		struct in_addr in;
 		in.s_addr = htonl(*p_addr);
-		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because of privileged port or zero address [$0:$1]", "%s %d", inet_ntoa(in), *p_port));
+		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because of privileged port or zero or broadcast address [$0:$1]", "%s %d", inet_ntoa(in), *p_port));
 		return 0;
 	}
 
@@ -2034,13 +2111,7 @@ void dcc_chat(char *command, char *args)
 				put_it("%s", convert_output_format("$G %RDCC%n A previous DCC chat to $0 exists", "%s", nick));
 			new = (DCC_int *)s->info;
 			if (s->flags & DCC_WAIT)
-			{
-				send_ctcp_booster(nick, 
-					dcc_types[DCC_CHAT]->name, "chat", 
-					htonl(get_int_var(DCC_USE_GATEWAY_ADDR_VAR) ? get_server_uh_addr(from_server).sf_addr.s_addr : get_server_local_addr(from_server).sf_addr.s_addr), 
-					htons(s->port), new->filesize);
-				add_sockettimeout(s->is_read, 120, NULL);
-			}
+				dcc_repeat_request(s, nick, dcc_types[DCC_CHAT]->name, "chat");
 			continue;
 		}
 		if ((new = dcc_create(nick, "chat", passwd, 0, port? atol(port) : 0, bot?DCC_BOTMODE:DCC_CHAT, DCC_TWOCLIENTS|flags, start_dcc_chat)))
@@ -2444,10 +2515,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 					put_it("%s", convert_output_format("$G %RDCC%n A previous DCC send to $0 exists", "%s", nick));
 				new = (DCC_int *)s->info;
 				if (s->flags & DCC_WAIT)
-				{
-					send_ctcp_booster(nick, dcc_types[type]->name, filebuf, htonl(get_server_local_addr(from_server).sf_addr.s_addr), htons(s->port), new->filesize);
-					add_sockettimeout(s->is_read, 120, NULL);
-				}
+					dcc_repeat_request(s, nick, dcc_types[type]->name, filebuf);
 				continue;
 			}
 			if ((new = dcc_create(nick, filebuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
@@ -2487,10 +2555,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 			put_it("%s", convert_output_format("$G %RDCC%n A previous DCC send to $0 exists", "%s", nick));
 		new = (DCC_int *)s->info;
 		if (s->flags & DCC_WAIT)
-		{
-			send_ctcp_booster(nick, dcc_types[type]->name, FileBuf, htonl(get_server_local_addr(from_server).sf_addr.s_addr), htons(s->port), new->filesize);
-			add_sockettimeout(s->is_read, 120, NULL);
-		}
+			dcc_repeat_request(s, nick, dcc_types[type]->name, FileBuf);
 		return;
 	}
 	if ((new = dcc_create(nick, FileBuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
@@ -4160,6 +4225,10 @@ int open_listen_port(int s)
 
 	if (getsockname(s, (struct sockaddr *)&data_addr, &len) < 0)
 		return -1;
+	/* PORT names an IPv4 address.  The first 16 bytes of any other
+	 * kind of address are not one to bind or to send. */
+	if (data_addr.sin_family != AF_INET)
+		return -1;
 
 	data_addr.sin_port = 0;
 	if ((data_s = socket(AF_INET, SOCK_STREAM, 0)) < 0)
@@ -4579,15 +4648,38 @@ SocketList *s;
 	if ((s = find_dcc(host, "ftpopen", NULL, DCC_FTPOPEN, 0, -1, -1)))
 	{
 		put_it("%s", convert_output_format("$G %GFTP%n A previous DCC FTP to $0 exists", "%s", host));
-		new_free(&host);
-		return;
+		goto failed;
 	}
 		
+#ifdef IPV6
+	/*
+	 * The FTP code here is IPv4 only: it sends PORT and listens on an
+	 * IPv4 socket for the data.  Over an IPv6 control connection it
+	 * could log in and never transfer anything, so connect to an IPv4
+	 * address of the host or not at all.
+	 */
+	{
+		struct addrinfo hints = { 0 }, *res;
+		char ipv4[INET_ADDRSTRLEN];
+
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = SOCK_STREAM;
+		if (getaddrinfo(host, NULL, &hints, &res) || !res)
+		{
+			put_it("%s", convert_output_format("$G %gFTP%n $0 has no IPv4 address, and FTP here needs one", "%s", host));
+			goto failed;
+		}
+		inet_ntop(AF_INET, &((struct sockaddr_in *)res->ai_addr)->sin_addr, ipv4, sizeof ipv4);
+		freeaddrinfo(res);
+		snum = connect_by_number(ipv4, &port, SERVICE_CLIENT, PROTOCOL_TCP, 1);
+	}
+	if (snum < 0)
+#else
 	if ((snum = connect_by_number(host, &port, SERVICE_CLIENT, PROTOCOL_TCP, 1)) < 0)
+#endif
 	{
 		put_it("%s", convert_output_format("$G %gFTP%n command failed connect", NULL, NULL));
-		new_free(&host);
-		return;
+		goto failed;
 	}
 	else
 	{
@@ -4613,6 +4705,12 @@ SocketList *s;
 	strcat(t_host, host);
 	addtabkey(t_host, "msg", 0);
 	return;
+
+	/* Nothing was handed on: free what was made for it. */
+failed:
+	new_free(&host);
+	new_free(&pass);
+	new_free(&dir);
 }
 
 

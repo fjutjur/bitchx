@@ -115,6 +115,26 @@ class Downloads(unittest.TestCase):
         self.send_file(listener, payload, len(payload))
         self.assertEqual((c.path / "after-backlog.bin").read_bytes(), payload)
 
+    def test_zero_and_broadcast_offers_ignored(self):
+        c = self.client
+        c.command("/set DCC_AUTOGET ON")
+        c.barrier("address-settings")
+        for kind, address in (("CHAT chat", 0), ("CHAT chat", 4294967295),
+                              ("SEND none.bin", 0), ("SEND broadcast.bin", 4294967295)):
+            listener = self.listener()
+            port = listener.getsockname()[1]
+            size = " 4" if kind.startswith("SEND") else ""
+            c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC {kind} {address} {port}{size}\x01\r\n".encode())
+            c.barrier(f"offer-{address}-{kind.split()[1]}")
+        self.assertEqual(c.output.count(b"Handshake ignored because of privileged port or zero or broadcast address"), 4,
+                         c.output[-3000:])
+        listed_from = len(c.output)
+        c.command("/dcc list")
+        c.barrier("address-list")
+        listed = bytes(c.output[listed_from:])
+        for name in (b"chat", b"none.bin", b"broadcast.bin"):
+            self.assertNotIn(name, listed)
+
     def test_unsafe_destinations_refused(self):
         c = self.client
         c.command("/set DCC_AUTOGET ON")

@@ -1657,8 +1657,16 @@ static	void	set_nat_address (Window *w, char *value, int unused)
 		else
 			h = host_to_ip(nv);
 		set_string_var(NAT_ADDRESS_VAR, h);
-        	nat_address.s_addr = inet_addr(h);
 		use_nat_address = 2;
+		/* h, as stored: a hook on the message below may free what it was. */
+		h = get_string_var(NAT_ADDRESS_VAR);
+		/* 0.0.0.0 is "not known": DCC then offers nothing, where
+		 * inet_addr() would have made 255.255.255.255 of an IPv6 address */
+		if (inet_pton(AF_INET, h, &nat_address) != 1)
+		{
+			nat_address.s_addr = htonl(INADDR_ANY);
+			say("NAT_ADDRESS %s is not an IPv4 address; DCC has no address to offer", h);
+		}
 	}
 	else
 	{
