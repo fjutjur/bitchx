@@ -10,6 +10,8 @@ configuration of their own that lowers it; the others use the system's.
 """
 import os
 from pathlib import Path
+import re
+import threading
 import resource
 import shutil
 import socket
@@ -526,9 +528,12 @@ def pending_writers():
         read_until(party, b"TwilightZone")
         party.sendall(b".whom\n")
         read_until(party, b"peerc")
+        start = len(c.output)
         c.command("/msg =peer early-line")
         c.command("/csay early-csay")
         c.barrier("writes-tried")
+        after = bytes(c.output[start:])
+        assert b"No DCC CHAT connection open to peer" in after or b"No active" in after, after
         silent(bot)
         silent(chat)
         print("PASS nothing written to a CHAT or BOT while its handshake runs", flush=True)
@@ -586,6 +591,219 @@ def established_writers():
         finish(c)
 
 
+def handshake_write_blocked():
+    """The socket will not take our second handshake flight (EAGAIN): the
+    DCC is closed at once, not left to spin or wait for the deadline."""
+    library = preload("dcc_write_fault.c")
+    if library is None:
+        report("SKIP", "handshake EAGAIN: LD_PRELOAD does not work here")
+        return
+    # Records of our second flight start 16 03 03; the client hello's
+    # record starts 16 03 01.
+    c = start_client({"LD_PRELOAD": library, "BX_TEST_SOCKET_WRITE_FAULT": "\x16\x03\x03",
+                      "OPENSSL_CONF": str(openssl_conf())})
+    conn = None
+    try:
+        began = time.monotonic()
+        conn = we_accept(c)
+        conn.settimeout(5)
+        cpu = cpu_seconds(c.process.pid)
+        try:
+            TLSPeer(conn, adh_context())
+        except (ssl.SSLError, OSError, AssertionError):
+            pass
+        else:
+            raise AssertionError("handshake completed")
+        wait_output(c, b"TLS handshake failed", DEADLINE + 3)
+        took = time.monotonic() - began
+        assert took < DEADLINE - 1, f"closed only after {took:.1f}s"
+        assert cpu_seconds(c.process.pid) - cpu < 1.0, "client was busy"
+        responsive(c, "write-blocked")
+        no_active_chat(c, "write-blocked-gone")
+        print(f"PASS handshake write that would block: DCC closed after {took:.1f}s", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
+def drip():
+    """A peer that sends its client hello one byte at a time.  The
+    deadline counts from the start; bytes do not extend it."""
+    hello_bio = ssl.MemoryBIO()
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    tls = context.wrap_bio(ssl.MemoryBIO(), hello_bio)
+    try:
+        tls.do_handshake()
+    except ssl.SSLWantReadError:
+        pass
+    hello = hello_bio.read()
+    c = start_client()
+    peer = None
+    stop = threading.Event()
+    try:
+        began = time.monotonic()
+        peer = we_offer(c)
+
+        def dribble():
+            for byte in hello:
+                if stop.wait(0.3):
+                    return
+                try:
+                    peer.sendall(bytes([byte]))
+                except OSError:
+                    return
+        writer = threading.Thread(target=dribble, daemon=True)
+        writer.start()
+        cpu = cpu_seconds(c.process.pid)
+        responsive(c, "dripping")
+        wait_output(c, b"TLS handshake timed out", DEADLINE + 3)
+        took = time.monotonic() - began
+        assert took <= DEADLINE + 1.5, f"dropped after {took:.1f}s"
+        assert cpu_seconds(c.process.pid) - cpu < 1.0, "client was busy"
+        stop.set()
+        writer.join(2)
+        assert closed_by_client(peer)
+        print(f"PASS dripping peer dropped after {took:.1f}s", flush=True)
+    finally:
+        stop.set()
+        if peer:
+            peer.close()
+        finish(c)
+
+
+def client_fd(pid, port):
+    """The client's descriptor for its TCP connection to 127.0.0.1:port."""
+    inodes = set()
+    for line in Path("/proc/net/tcp").read_text().splitlines()[1:]:
+        fields = line.split()
+        if int(fields[2].split(":")[1], 16) == port:
+            inodes.add(fields[9])
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            link = os.readlink(fd)
+        except OSError:
+            continue
+        if re.fullmatch(r"socket:\[(\d+)\]", link) and link[8:-1] in inodes:
+            return int(fd.name)
+    raise AssertionError(f"no descriptor for port {port}")
+
+
+def reused_descriptor():
+    """The deadline timer of a closed DCC fires while another DCC in its
+    handshake has the same descriptor; that one keeps its own deadline."""
+    if not Path("/proc/net/tcp").exists():
+        report("SKIP", "reused descriptor: needs Linux /proc to see descriptors")
+        return
+    c = start_client()
+    first = second = None
+    try:
+        first_began = time.monotonic()
+        first = we_accept(c)
+        fd = client_fd(c.process.pid, first.getsockname()[1])
+        c.command("/dcc close chat peer")
+        assert closed_by_client(first)
+        # The first timer fires about 1 s into the second handshake.  Socket
+        # deadlines are whole seconds, so the second may end up to 1 s
+        # before its DEADLINE, but not as early as that.
+        time.sleep(max(0.0, first_began + DEADLINE - 1.2 - time.monotonic()))
+        began = time.monotonic()
+        second = we_accept(c, nick="peer2")
+        assert client_fd(c.process.pid, second.getsockname()[1]) == fd, "descriptor not reused"
+        wait_output(c, b"TLS handshake timed out", DEADLINE + 3)
+        took = time.monotonic() - began
+        assert took >= DEADLINE - 1.3, f"second DCC dropped by the first one's timer after {took:.1f}s"
+        assert c.output.count(b"TLS handshake timed out") == 1
+        print(f"PASS a stale deadline timer leaves a reused descriptor alone ({took:.1f}s)", flush=True)
+    finally:
+        for sock in (first, second):
+            if sock:
+                sock.close()
+        finish(c)
+
+
+def hook_reopens():
+    """A WINDOW hook on the failure message closes the DCC and opens
+    sockets, which can get the DCC's descriptor; none of them may be
+    closed when the hook returns."""
+    others = socket.socket()
+    others.bind(("127.0.0.1", 0))
+    others.listen(4)
+    others.settimeout(5)
+    port = others.getsockname()[1]
+    c = start_client()
+    peer = None
+    accepted = []
+    try:
+        opens = " ".join([f"$opensocket(127.0.0.1 {port})"] * 3)
+        c.command('/^on ^WINDOW "*TLS handshake failed*" '
+                  "{dcc close chat peer;echo HOOK-FDS " + opens + "}")
+        peer = we_offer(c)
+        peer.sendall(b"not TLS\r\n")
+        wait_output(c, b"HOOK-FDS ")
+        c.barrier("hook-ran")
+        fds = re.search(rb"HOOK-FDS (-?\d+) (-?\d+) (-?\d+)", c.output)
+        assert fds, c.output[-1500:]
+        fds = [int(fd) for fd in fds.groups()]
+        assert min(fds) > 0, fds
+        for _ in fds:
+            conn, _ = others.accept()
+            accepted.append(conn)
+        for conn in accepted:
+            silent(conn, 0.5)
+        for fd in fds:
+            c.command(f"/eval echo CLOSED $closesocket({fd})")
+        c.barrier("hook-closed")
+        for conn in accepted:
+            assert closed_by_client(conn), fds
+        print(f"PASS failure hook's sockets survive ({fds})", flush=True)
+    finally:
+        for sock in accepted + [peer, others]:
+            if sock:
+                sock.close()
+        finish(c)
+
+
+def bot_not_reading():
+    """A TLS BOT link that stops reading: when a bot-link write fails, the
+    link is shut down and closed, not left to fail every later line."""
+    c = start_client({"OPENSSL_CONF": str(openssl_conf())})
+    conn = None
+    try:
+        listener = socket.socket()
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+        c.send(f":peerbot!u@h PRIVMSG bxreview :\x01DCC BOT chat 2130706433 {port}\x01\r\n".encode())
+        c.barrier("bot-offer-seen")
+        c.command("/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}")
+        c.command("/dcc bot -ssl peerbot")
+        conn, _ = listener.accept()
+        listener.close()
+        conn.settimeout(5)
+        TLSPeer(conn, adh_context())
+        wait_output(c, b"DCC-CONNECTED peerbot BOT")
+        for batch in range(40):
+            for i in range(250):
+                c.command(f"/csay {batch:02d}{i:03d}{'x' * 400}")
+            c.barrier(f"csay-{batch}")
+            if b"DCC-LOST peerbot" in c.output:
+                break
+        else:
+            raise AssertionError("4 MB written to a bot that does not read")
+        responsive(c, "bot-not-reading")
+        assert closed_by_client(conn)
+        print(f"PASS bot link that stops reading closed after {batch + 1} batches", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
 def high_descriptor():
     """The connected socket's descriptor is too high for select(): the
     socket cannot be registered, so TLS must not be started on it."""
@@ -636,6 +854,11 @@ CASES = {
     "teardown-frees": teardown_frees,
     "pending-writers": pending_writers,
     "established-writers": established_writers,
+    "handshake-write-blocked": handshake_write_blocked,
+    "drip": drip,
+    "reused-descriptor": reused_descriptor,
+    "hook-reopens": hook_reopens,
+    "bot-not-reading": bot_not_reading,
 }
 
 try:
