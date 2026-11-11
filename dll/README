@@ -1,0 +1,20 @@
+Plugins
+=======
+
+The plugins in this directory are inherited from upstream BitchX. Several
+are long obsolete (nap, cdrom, xmms, amp, qmail).
+
+ - They are not built by default. ./configure builds them only when
+   --with-plugins or --with-plugins=LIST is given.
+ - They have not been reviewed by the FJUTJUR fork. The fork's fixes and
+   tests cover the client and wserv, not this directory.
+ - A loaded plugin runs inside the client with full access to it. Some
+   parse network input themselves.
+ - Security reports about plugins are handled on a best-effort basis; see
+   SECURITY.md.
+
+Licenses differ from the client's in places: europa is under the GPLv2
+(europa/COPYING) and possum carries University of California notices.
+Check the files of a plugin before redistributing it.
+
+doc/plugins.txt is upstream's guide to writing plugins.

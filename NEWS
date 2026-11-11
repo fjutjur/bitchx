@@ -1,0 +1,95 @@
+Releases of the FJUTJUR fork of BitchX 1.2.1
+============================================
+
+Upstream history up to eaf6456 (2019-12-28) is in Changelog, which this
+fork leaves unchanged. doc/fjutjur.txt describes current behavior in full.
+
+Version numbers: patch = fixes only, minor = new or changed behavior,
+major = breaks scripts or settings.
+
+
+FJUTJUR-2.1.0 (2026-11-10)
+--------------------------
+ - New: /TLS ACCEPT host:port remembers the certificate just refused for
+   that server, without typing its fingerprint. It applies to an unknown
+   issuer, a self-signed certificate or a name mismatch. Expired
+   certificates and handshake errors cannot be accepted.
+ - New: /TLS ACCEPT host:port -ADD adds a certificate and keeps existing
+   pins, for round-robin names and certificate changes.
+ - /TLS PIN, PINS and UNPIN are unchanged.
+
+
+FJUTJUR-2.0.0 (2026-11-08)
+--------------------------
+ Breaks scripts and settings that use native detach.
+
+ - Removed: /DETACH, the scr-bx helper and the startup options -B and -R.
+   DETACH_ON_HUP is still recognized but is always OFF and is not saved.
+   Lowercase -b is unchanged. Use tmux or screen.
+ - /WINDOW CREATE reaches wserv over a Unix socket in a private temporary
+   directory. BitchX embeds the wserv path at build time.
+ - Server connects are nonblocking: input and other servers continue
+   while a connect or TLS handshake is pending. SOCKS builds and DCC
+   connects still block, bounded by CONNECT_TIMEOUT.
+ - TLS: version 1.2 or later is required. Saved servers keep their TLS
+   requirement and port (+port marker). A bare /server name reuses the
+   saved entry. Leaving out -SSL no longer clears TLS on a saved entry.
+   An unreadable or oversized pins file refuses every TLS server.
+ - TLS: lines already buffered in a TLS record are processed without
+   waiting for more traffic.
+ - SASL PLAIN requires verified TLS. Plaintext SASL is refused.
+ - Settings, aliases, lists, formats and logs are written only to regular
+   files owned by you, with one hard link and no final symlink. Existing
+   files are set to mode 0600 before writing.
+ - DCC: download destinations get the same file checks. Resume checks the
+   offset and local length. A GET that ends early is reported as
+   incomplete. Short writes are retried; a write error aborts the transfer.
+   Resumed SENDs finish with either ACK convention.
+ - Fixed: malformed display escapes, overlong lines after ANSI conversion,
+   unbounded formatted output in exit, resolver and help paths, and a use
+   after free on an empty wall-operator command.
+ - Fixed: identd request parsing and reply are bounded.
+ - Fixed: server events and hooks stay bound to the server they came from.
+ - Display: built-in CP437 formats and artwork are converted on UTF-8
+   terminals. Valid UTF-8 survives ANSI stripping.
+ - New: tests/run.sh runs the regression suite against loopback peers.
+ - Rollback: FJUTJUR-1.1.0 reads a saved +6697 as a port number but does
+   not restore TLS from it. See "Upgrade and rollback" in doc/fjutjur.txt
+   before going back.
+
+
+FJUTJUR-1.1.0 (2026-11-01)
+--------------------------
+ - New: /TLS PIN host[:port] fingerprint, /TLS PINS and /TLS UNPIN
+   host[:port] [fingerprint] manage certificate pins from inside BitchX.
+   A pin is added only for the certificate just refused for that server
+   and port. The pins file is replaced in one step with mode 0600.
+ - /TL no longer abbreviates /TLOCK; type /TLO.
+ - Fixed: "Servers exhausted. Restarting." printed once a minute after a
+   TLS refusal, with nothing restarting.
+ - Fixed: /server, /reconnect or /window server to one server no longer
+   lifts the refusal of other refused servers.
+ - The pins file must be a regular file.
+
+
+FJUTJUR-1.0.0 (2026-11-01)
+--------------------------
+ First release. BitchX 1.2.1 at upstream eaf6456 plus:
+
+ - TLS server connections check the certificate or a SHA-256 pin before
+   anything is sent. No automatic reconnect after a refusal. /server -SSL
+   takes the full server name.
+ - Fixed: command injection from server lines, crashes from single
+   malformed lines, stack and heap overflows from server input, use after
+   free in DCC, and line framing and NUL handling.
+ - Lines longer than 2047 bytes from a server or DCC CHAT peer are
+   dropped with a notice instead of being split.
+ - Nick completion does not offer nicks that no IRC server allows.
+ - Wildcard patterns with \[ \] groups have a work limit.
+ - A DCC GET stops before writing past the size given in the offer.
+ - SIGHUP and SIGTERM end BitchX from its main loop, not from the signal
+   handler.
+ - UTF-8 display widths and wrapping, including wide and combining text.
+ - Builds with PIE, full RELRO, FORTIFY and stack protector.
+ - Version strings: BitchX-1.2.1-FJUTJUR-x.y.z. CTCP VERSION and the
+   default quit message show the release only.
