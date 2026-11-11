@@ -28,6 +28,21 @@ static void capture(const char *format, ...)
 	va_end(ap);
 }
 
+static double seconds(void)
+{
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return now.tv_sec + now.tv_nsec / 1e9;
+}
+
+/* Hold the connection without answering until the client gives up. */
+static void stall(int fd)
+{
+	char c;
+	while (read(fd, &c, 1) > 0)
+		;
+}
+
 static void exact(int fd, void *buffer, size_t len)
 {
 	size_t used = 0;
@@ -53,7 +68,7 @@ enum case_id {
 	S4_OK, S4_SHORT, S4_VERSION, S4_STATUS,
 	S5_OK, S5_EMPTY, S5_METHOD, S5_STATUS, S5_REPLY_VERSION,
 	S5_DOMAIN_255, S5_DOMAIN_SHORT, S5_DOMAIN_ZERO, S5_IPV6,
-	S5_ATYP, S5_RESERVED, S5_STALL, S5_DOMAIN_HOSTILE
+	S5_ATYP, S5_RESERVED, S5_STALL, S5_DOMAIN_HOSTILE, S5_DRIP
 };
 
 /* A "host name" made of line breaks and terminal controls. */
@@ -87,7 +102,17 @@ static void serve(int fd, enum case_id which)
 	exact(fd, frame, 10);
 	assert(frame[0] == 5 && frame[1] == 1 && frame[2] == 0 && frame[3] == 1);
 	assert(frame[4] == 127 && frame[5] == 0 && frame[6] == 0 && frame[7] == 1);
-	if (which == S5_STALL) { pieces(fd, frame, 1); sleep(3); return; }
+	if (which == S5_STALL) { pieces(fd, frame, 1); stall(fd); return; }
+	if (which == S5_DRIP)
+	{
+		/* A valid reply, one byte every half second: each read makes
+		 * progress, the exchange as a whole must still end on time. */
+		const unsigned char slow[10] = {5, 0, 0, 1, 127, 0, 0, 1, 0x1a, 0x0b};
+		size_t i;
+		for (i = 0; i < sizeof slow && write(fd, slow + i, 1) == 1; i++)
+			usleep(500000);
+		return;
+	}
 	reply[0] = which == S5_REPLY_VERSION ? 4 : 5;
 	reply[1] = which == S5_STATUS ? 2 : 0;
 	reply[2] = which == S5_RESERVED ? 1 : 0;
@@ -180,6 +205,7 @@ static void run_case(enum case_id which, int success)
 	socklen_t len = sizeof addr;
 	pid_t child;
 	unsigned char extra;
+	double started;
 	listener = socket(AF_INET, SOCK_STREAM, 0);
 	assert(listener >= 0);
 	memset(&addr, 0, sizeof addr);
@@ -208,8 +234,12 @@ static void run_case(enum case_id which, int success)
 	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	target.sin_port = htons(6667);
 	said[0] = 0;
+	started = seconds();
 	assert((which <= S4_STATUS ? socks4_connect(client, 0, &target) :
 		socks5_connect(client, 0, &target)) == success);
+	/* CONNECT_TIMEOUT is 2 here: no sooner, and not much later. */
+	if (which == S5_STALL || which == S5_DRIP)
+		assert(seconds() - started > 1.8 && seconds() - started < 3.2);
 	assert(fcntl(client, F_GETFL) == flags);
 	/* Nothing a proxy sends may reach the screen as control bytes. */
 	for (size_t i = 0; said[i]; i++)
@@ -227,6 +257,54 @@ static void run_case(enum case_id which, int success)
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
+/* A proxy that stalls SOCKS5 gets no second CONNECT_TIMEOUT for SOCKS4. */
+static void run_deadline(void)
+{
+	int listener, client, accepted, status;
+	struct sockaddr_in addr, target;
+	socklen_t len = sizeof addr;
+	pid_t child;
+	double started;
+	listener = socket(AF_INET, SOCK_STREAM, 0);
+	assert(listener >= 0);
+	memset(&addr, 0, sizeof addr);
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
+	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+	assert(listen(listener, 2) == 0);
+	child = fork();
+	assert(child >= 0);
+	if (!child)
+	{
+		struct timeval wait = {4, 0};
+		fd_set ready;
+		accepted = accept(listener, NULL, NULL);
+		assert(accepted >= 0);
+		stall(accepted);
+		close(accepted);
+		/* Stall a SOCKS4 attempt too, should one be made. */
+		FD_ZERO(&ready);
+		FD_SET(listener, &ready);
+		if (select(listener + 1, &ready, NULL, NULL, &wait) == 1 &&
+		    (accepted = accept(listener, NULL, NULL)) >= 0)
+			stall(accepted);
+		_exit(0);
+	}
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	memset(&target, 0, sizeof target);
+	target.sin_family = AF_INET;
+	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sin_port = htons(6667);
+	started = seconds();
+	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
+	assert(seconds() - started > 1.8 && seconds() - started < 3.2);
+	close(listener);
+	kill(child, SIGTERM);
+	assert(waitpid(child, &status, 0) == child);
+}
+
 static void run_large_write(void)
 {
 	int listener, client, accepted, status, small = 1024;
@@ -234,6 +312,7 @@ static void run_large_write(void)
 	socklen_t len = sizeof addr;
 	pid_t child;
 	SocksIO sx;
+	struct timespec end;
 	char data[100000];
 	listener = socket(AF_INET, SOCK_STREAM, 0);
 	assert(listener >= 0);
@@ -259,7 +338,8 @@ static void run_large_write(void)
 	assert(setsockopt(client, SOL_SOCKET, SO_SNDBUF, &small, sizeof small) == 0);
 	assert(connect(client, (struct sockaddr *)&addr, sizeof addr) == 0);
 	memset(data, 'Z', sizeof data);
-	assert(socks_begin(&sx, client) == 0);
+	assert(socks_deadline(&end) == 0);
+	assert(socks_begin(&sx, client, &end) == 0);
 	assert(socks_transfer(&sx, data, sizeof data, 1) == 0);
 	assert(socks_end(&sx, 1) == 1);
 	close(client);
@@ -272,11 +352,13 @@ int main(void)
 	int which;
 	functions[BITCHSAY] = (Function_ptr)capture;
 	functions[GET_INT_VAR] = (Function_ptr)timeout_var;
-	for (which = S4_OK; which <= S5_DOMAIN_HOSTILE; which++)
+	signal(SIGPIPE, SIG_IGN);
+	for (which = S4_OK; which <= S5_DRIP; which++)
 		run_case((enum case_id)which,
 			which == S4_OK || which == S5_OK || which == S5_DOMAIN_255 || which == S5_IPV6 ||
 			which == S5_DOMAIN_HOSTILE);
 	run_fallback();
+	run_deadline();
 	run_large_write();
 	puts("SOCKS4/5 exact frames, short writes, timeout, fallback and malformed replies: PASS");
 	return 0;

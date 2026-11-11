@@ -150,13 +150,36 @@ typedef struct {
 	struct timespec end;
 } SocksIO;
 
-static int socks_begin(SocksIO *sx, int fd)
+/* The deadline for everything done through the proxy for one connection:
+ * the connects to it and the SOCKS5 and SOCKS4 exchanges together. */
+static int socks_deadline(struct timespec *end)
 {
 	int seconds = get_int_var(CONNECT_TIMEOUT_VAR);
-	if (fd < 0 || fd >= FD_SETSIZE || clock_gettime(CLOCK_MONOTONIC, &sx->end) < 0)
+	if (clock_gettime(CLOCK_MONOTONIC, end) < 0)
+		return -1;
+	end->tv_sec += seconds > 0 ? seconds : 30;
+	return 0;
+}
+
+/* Whole seconds left before the deadline, rounded up; 0 once it has passed. */
+static int socks_seconds_left(const struct timespec *end)
+{
+	struct timespec now;
+	long left;
+	if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
+		return 0;
+	left = end->tv_sec - now.tv_sec;
+	if (end->tv_nsec > now.tv_nsec)
+		left++;
+	return left > 0 ? left : 0;
+}
+
+static int socks_begin(SocksIO *sx, int fd, const struct timespec *end)
+{
+	if (fd < 0 || fd >= FD_SETSIZE)
 		return -1;
 	sx->fd = fd;
-	sx->end.tv_sec += seconds > 0 ? seconds : 30;
+	sx->end = *end;
 #if defined(O_NONBLOCK) || defined(O_NDELAY)
 	sx->flags = fcntl(fd, F_GETFL);
 	if (sx->flags < 0 || fcntl(fd, F_SETFL, sx->flags |
@@ -253,7 +276,7 @@ static int socks_transfer(SocksIO *sx, void *data, size_t len, int writing)
  * try to negotiate a SOCKS4 connection.
  *
  */
-int socks4_connect(int s, int portnum, struct sockaddr_in *server)
+static int socks4_exchange(int s, struct sockaddr_in *server, const struct timespec *end)
 {
 	SocksIO sx;
 	unsigned char req[8 + NAME_LEN + 1] = {SOCKS4_VERSION, SOCKS_CONNECT};
@@ -261,14 +284,13 @@ int socks4_connect(int s, int portnum, struct sockaddr_in *server)
 	const char *user = socks_user ? socks_user : getenv("USER");
 	size_t user_len;
 	int ok = 0;
-	(void)portnum;
 	if (!user) user = username;
 	user_len = strlen(user);
 	if (user_len > NAME_LEN) user_len = NAME_LEN;
 	memcpy(req + 2, &server->sin_port, 2);
 	memcpy(req + 4, &server->sin_addr, 4);
 	memcpy(req + 8, user, user_len);
-	if (socks_begin(&sx, s) < 0)
+	if (socks_begin(&sx, s, end) < 0)
 		return 0;
 	if (socks_transfer(&sx, req, 9 + user_len, 1) < 0 ||
 	    socks_transfer(&sx, reply, sizeof reply, 0) < 0)
@@ -282,10 +304,19 @@ int socks4_connect(int s, int portnum, struct sockaddr_in *server)
 	return socks_end(&sx, ok);
 }
 
+int socks4_connect(int s, int portnum, struct sockaddr_in *server)
+{
+	struct timespec end;
+	(void)portnum;
+	if (socks_deadline(&end) < 0)
+		return 0;
+	return socks4_exchange(s, server, &end);
+}
+
 /*
  * try to negotiate a SOCKS5 connection. (with the socket/username, to the server)
  */
-int socks5_connect(int s, int portnum, struct sockaddr_in *server)
+static int socks5_exchange(int s, struct sockaddr_in *server, const struct timespec *end)
 {
 	SocksIO sx;
 	unsigned char method[3] = {SOCKS5_VERSION, 1, AUTH_NONE};
@@ -294,10 +325,9 @@ int socks5_connect(int s, int portnum, struct sockaddr_in *server)
 	char domain[255];
 	unsigned short port;
 	int ok = 0;
-	(void)portnum;
 	memcpy(req + 4, &server->sin_addr, 4);
 	memcpy(req + 8, &server->sin_port, 2);
-	if (socks_begin(&sx, s) < 0)
+	if (socks_begin(&sx, s, end) < 0)
 		return 0;
 	if (socks_transfer(&sx, method, sizeof method, 1) < 0 ||
 	    socks_transfer(&sx, choice, sizeof choice, 0) < 0)
@@ -370,10 +400,21 @@ done:
 	return socks_end(&sx, ok);
 }
 
+int socks5_connect(int s, int portnum, struct sockaddr_in *server)
+{
+	struct timespec end;
+	(void)portnum;
+	if (socks_deadline(&end) < 0)
+		return 0;
+	return socks5_exchange(s, server, &end);
+}
+
 int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 {
 	struct sockaddr_in proxy;
 	struct hostent *hp;
+	struct timespec end;
+	int left;
                 
 	memset(&proxy, 0, sizeof(proxy));
 	if (!(hp = gethostbyname(host)))
@@ -384,7 +425,13 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 	memcpy(&proxy.sin_addr, hp->h_addr, hp->h_length);
 	proxy.sin_family = AF_INET;
 	proxy.sin_port = htons(portnum);
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
+	if (socks_deadline(&end) < 0)
+	{
+		bitchsay("Unable to connect to SOCKS5 proxy: %s", strerror(errno));
+		close(fd);
+		return -1;
+	}
+	alarm(socks_seconds_left(&end));
 	if (connect(fd, (struct sockaddr *)&proxy, sizeof(proxy)) < 0)
 	{
 		alarm(0);
@@ -393,15 +440,22 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 		return -1;
 	}
 	alarm(0);
-	if (!socks5_connect(fd, portnum, &addr))
+	if (!socks5_exchange(fd, &addr, &end))
 	{
 		close(fd);
+		/* The SOCKS4 attempt gets what is left of the same deadline, not
+		 * a new one: a proxy that stalls must not hold the client twice. */
+		if (!(left = socks_seconds_left(&end)))
+		{
+			bitchsay("SOCKS proxy did not answer in time");
+			return -1;
+		}
 		if ((fd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
 		{
 			bitchsay("Unable to get socket: %s", strerror(errno));
 			return -1;
 		}
-		alarm(get_int_var(CONNECT_TIMEOUT_VAR));
+		alarm(left);
 		if (connect(fd, (struct sockaddr *)&proxy, sizeof(proxy)) < 0)
 		{
 			alarm(0);
@@ -410,7 +464,7 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 			return -1;
 		}
 		alarm(0);
-		if (!socks4_connect(fd, portnum, &addr))
+		if (!socks4_exchange(fd, &addr, &end))
 		{
 			close(fd);
 			return -1;
