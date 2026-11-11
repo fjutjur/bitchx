@@ -10,6 +10,11 @@ are long obsolete (nap, cdrom, xmms, amp, qmail).
    tests cover the client and wserv, not this directory.
  - A loaded plugin runs inside the client with full access to it. Some
    parse network input themselves.
+ - Several (abot, acro, cavlink, fserv, nap) write save files with plain
+   fopen(), without the private-file checks the client uses for its own
+   files: they follow a final symlink and take their mode from the umask.
+ - The xmms plugin handles text supplied by the player (song titles)
+   without review. See doc/advisories.txt under CVE-2007-4399.
  - Security reports about plugins are handled on a best-effort basis; see
    SECURITY.md.
 
