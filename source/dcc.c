@@ -791,7 +791,12 @@ DCC_List		*new_i;
 			/*
 			 * It has closed new_s (too high for select()) and said so.
 			 * The offer is off the pending list; nothing else holds it.
+			 * A GET or REGET has opened its file already: close it,
+			 * since dcc_reap() does not.
 			 */
+			if (new->file > 0)
+				close(new->file);
+			new->file = -1;
 			dcc_count--;
 			dcc_park(new, new_i);
 			from_server = ofs;

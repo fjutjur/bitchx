@@ -804,9 +804,23 @@ def bot_not_reading():
         finish(c)
 
 
+def open_files(pid, directory):
+    """Descriptors of the client that are open on files in directory."""
+    found = []
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            target = os.readlink(fd)
+        except OSError:
+            continue
+        if target.startswith(str(directory) + "/"):
+            found.append((int(fd.name), target))
+    return found
+
+
 def high_descriptor():
     """The connected socket's descriptor is too high for select(): the
-    socket cannot be registered, so TLS must not be started on it."""
+    socket cannot be registered, so TLS must not be started on it.  An
+    automatic GET has opened its file by then; that must be closed too."""
     library = preload("force_high_fd.c")
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     if library is None:
@@ -829,7 +843,32 @@ def high_descriptor():
         responsive(c, "high-descriptor")
         assert closed_by_client(peer), "socket left open"
         no_active_chat(c, "high-descriptor-gone")
-        print("PASS socket that cannot be registered: offer dropped", flush=True)
+        peer.close()
+        peer = None
+
+        if not Path(f"/proc/{c.process.pid}/fd").exists():
+            report("SKIP", "high descriptor, file offer: needs Linux /proc to see descriptors")
+            return
+        c.command(f"/set DCC_DLDIR {c.path}")
+        c.command("/set DCC_AUTOGET ON")
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+        c.barrier("autoget-on")
+        flag.touch()
+        c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC SEND high.bin 2130706433 {port} 10\x01\r\n".encode())
+        c.barrier("file-offer")
+        flag.unlink()
+        peer, _ = listener.accept()
+        listener.close()
+        assert closed_by_client(peer), "socket left open"
+        responsive(c, "high-descriptor-file")
+        assert (c.path / "high.bin").exists(), "the download file was not opened"
+        left = open_files(c.process.pid, c.path)
+        assert not left, f"download file left open: {left}"
+        print("PASS socket that cannot be registered: offer dropped, download file closed", flush=True)
     finally:
         if flag.exists():
             flag.unlink()
