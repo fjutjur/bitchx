@@ -4207,6 +4207,10 @@ int open_listen_port(int s)
 
 	if (getsockname(s, (struct sockaddr *)&data_addr, &len) < 0)
 		return -1;
+	/* PORT names an IPv4 address.  The first 16 bytes of any other
+	 * kind of address are not one to bind or to send. */
+	if (data_addr.sin_family != AF_INET)
+		return -1;
 
 	data_addr.sin_port = 0;
 	if ((data_s = socket(AF_INET, SOCK_STREAM, 0)) < 0)
@@ -4630,7 +4634,33 @@ SocketList *s;
 		return;
 	}
 		
+#ifdef IPV6
+	/*
+	 * The FTP code here is IPv4 only: it sends PORT and listens on an
+	 * IPv4 socket for the data.  Over an IPv6 control connection it
+	 * could log in and never transfer anything, so connect to an IPv4
+	 * address of the host or not at all.
+	 */
+	{
+		struct addrinfo hints = { 0 }, *res;
+		char ipv4[INET_ADDRSTRLEN];
+
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = SOCK_STREAM;
+		if (getaddrinfo(host, NULL, &hints, &res) || !res)
+		{
+			put_it("%s", convert_output_format("$G %gFTP%n $0 has no IPv4 address, and FTP here needs one", "%s", host));
+			new_free(&host);
+			return;
+		}
+		inet_ntop(AF_INET, &((struct sockaddr_in *)res->ai_addr)->sin_addr, ipv4, sizeof ipv4);
+		freeaddrinfo(res);
+		snum = connect_by_number(ipv4, &port, SERVICE_CLIENT, PROTOCOL_TCP, 1);
+	}
+	if (snum < 0)
+#else
 	if ((snum = connect_by_number(host, &port, SERVICE_CLIENT, PROTOCOL_TCP, 1)) < 0)
+#endif
 	{
 		put_it("%s", convert_output_format("$G %gFTP%n command failed connect", NULL, NULL));
 		new_free(&host);
