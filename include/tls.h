@@ -25,6 +25,7 @@ void	tls_forget_refusal(const char *, int);
 int	tls_refusal_find(const char *, int, unsigned char [32], int *, int *);
 
 #if defined(HAVE_LIBSSL) && !defined(IN_MODULE) && !defined(TLS_UNIT_TEST)
+int	tls_require_tls12(SSL_CTX *);
 SSL_CTX	*tls_client_ctx(void);
 int	tls_prepare(SSL *, const char *);
 int	tls_verify_peer(SSL *, const char *, int);

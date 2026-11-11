@@ -1148,16 +1148,26 @@ int tls_connect_deadline(SSL *ssl, int fd, int seconds)
 	return r;
 }
 
+/*
+ * RFC 8996: never negotiate TLS 1.0/1.1, even with old system defaults.
+ * Preserve an administrator's stricter minimum (for example TLS 1.3).
+ * Returns 0, or -1 on failure.
+ */
+int tls_require_tls12(SSL_CTX *ctx)
+{
+	if (SSL_CTX_get_min_proto_version(ctx) < TLS1_2_VERSION &&
+	    SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1)
+		return -1;
+	return 0;
+}
+
 SSL_CTX *tls_client_ctx(void)
 {
 	SSL_CTX *ctx;
 
 	if (!(ctx = SSL_CTX_new(TLS_client_method())))
 		return NULL;
-	/* RFC 8996: never negotiate TLS 1.0/1.1, even with old system defaults.
-	 * Preserve an administrator's stricter minimum (for example TLS 1.3). */
-	if (SSL_CTX_get_min_proto_version(ctx) < TLS1_2_VERSION &&
-	    SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1)
+	if (tls_require_tls12(ctx) < 0)
 	{
 		SSL_CTX_free(ctx);
 		return NULL;

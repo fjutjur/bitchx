@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 
 from compat import compiler, cpu_seconds, preload_libs, report
 import network_regression
@@ -93,6 +94,9 @@ class TLSPeer:
                 data = self.conn.recv(16384)
                 assert data, "client closed during a TLS operation"
                 self.incoming.write(data)
+            except ssl.SSLError:
+                self.flush()    # the alert that says why
+                raise
 
     def flush(self):
         if self.outgoing.pending:
@@ -136,7 +140,7 @@ def closed_by_client(sock, timeout=4):
 
 def finish(c):
     c.close()
-    assert c.process.returncode == 0, c.output[-2500:]
+    assert c.process.returncode == 0, (c.process.returncode, c.output[-2500:])
     assert b"ERROR: AddressSanitizer" not in c.output
     assert b"runtime error:" not in c.output
 
@@ -236,11 +240,12 @@ def garbage(direction):
         finish(c)
 
 
-def setup_failure(direction):
-    """OpenSSL cannot create the connection object (SSL_new() fails)."""
-    library = preload("force_ssl_new_failure.c")
+def setup_failure(direction, interposer="force_ssl_new_failure.c"):
+    """OpenSSL cannot create the connection object (SSL_new() fails), or,
+    with force_tls_ctx_failure.c, cannot set the context's minimum version."""
+    library = preload(interposer)
     if library is None:
-        report("SKIP", f"TLS setup failure ({direction}): LD_PRELOAD does not work here")
+        report("SKIP", f"TLS setup failure ({direction}, {interposer}): LD_PRELOAD does not work here")
         return
     c = start_client({"LD_PRELOAD": library})
     peer = None
@@ -251,7 +256,7 @@ def setup_failure(direction):
         assert closed_by_client(peer), "socket left open after a failed setup"
         assert b"DCC-CONNECTED" not in c.output
         no_active_chat(c, f"setup-failure-{direction}-gone")
-        print(f"PASS failed TLS setup ({direction}): DCC closed", flush=True)
+        print(f"PASS failed TLS setup ({direction}, {interposer}): DCC closed", flush=True)
     finally:
         if peer:
             peer.close()
@@ -288,6 +293,33 @@ def round_trip():
         finish(c)
 
 
+def old_version():
+    """A peer that speaks TLS 1.1 at most is refused, as servers are.
+    The client's OpenSSL configuration here sets no minimum version."""
+    c = start_client({"OPENSSL_CONF": str(openssl_conf())})
+    conn = None
+    try:
+        conn = we_accept(c)
+        conn.settimeout(5)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            context = adh_context(maximum=ssl.TLSVersion.TLSv1_1)
+        try:
+            peer = TLSPeer(conn, context)
+        except (ssl.SSLError, OSError, AssertionError):
+            pass        # refused, or the client closed the connection
+        else:
+            raise AssertionError(f"handshake completed with {peer.tls.version()}")
+        wait_output(c, b"TLS handshake failed", 5)
+        responsive(c, "old-version")
+        assert b"DCC-CONNECTED" not in c.output
+        print("PASS TLS 1.1 DCC peer refused", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
 CASES = {
     "stall-offer": lambda: stall("offer"),
     "stall-accept": lambda: stall("accept"),
@@ -295,7 +327,9 @@ CASES = {
     "garbage-accept": lambda: garbage("accept"),
     "setup-failure-offer": lambda: setup_failure("offer"),
     "setup-failure-accept": lambda: setup_failure("accept"),
+    "context-failure": lambda: setup_failure("offer", "force_tls_ctx_failure.c"),
     "round-trip": round_trip,
+    "old-version": old_version,
 }
 
 try:

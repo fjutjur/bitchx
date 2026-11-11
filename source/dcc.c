@@ -60,6 +60,7 @@ CVS_REVISION(dcc_c)
 #include "userlist.h"
 #include "hash2.h"
 #include "timer.h"
+#include "tls.h"
 #define MAIN_SOURCE
 #include "modval.h"
 
@@ -606,7 +607,9 @@ static const char *dcc_tls_start(int s, int doconnect)
 		sl->ctx = SSL_CTX_new (SSLv23_client_method());
 	else
 		sl->ctx = SSL_CTX_new (SSLv23_server_method());
-	if (!sl->ctx || SSL_CTX_set_cipher_list(sl->ctx, "ADH:@STRENGTH") != 1 ||
+	/* TLS 1.2 or later, as for server connections */
+	if (!sl->ctx || tls_require_tls12(sl->ctx) < 0 ||
+	    SSL_CTX_set_cipher_list(sl->ctx, "ADH:@STRENGTH") != 1 ||
 	    !(sl->ssl_fd = SSL_new(sl->ctx)) || SSL_set_fd(sl->ssl_fd, s) != 1)
 		return "could not start TLS";
 	if (doconnect)
