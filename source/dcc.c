@@ -553,6 +553,11 @@ static void dcc_tls_fail(int s, const char *why)
 	const char *type = dcc_types[sl->flags & DCC_TYPES]->name;
 	char *nick = sl->server ? LOCAL_COPY(sl->server) : "?";
 
+	/* Nothing but the handshake has used them; no one else holds them. */
+	SSL_free(sl->ssl_fd);
+	SSL_CTX_free(sl->ctx);
+	sl->ssl_fd = NULL;
+	sl->ctx = NULL;
 	erase_dcc_info(s, 0, NULL);
 	close_socketread(s);
 	set_display_target(NULL, LOG_DCC);
@@ -601,9 +606,9 @@ static const char *dcc_tls_start(int s, int doconnect)
 		sl->ctx = SSL_CTX_new (SSLv23_client_method());
 	else
 		sl->ctx = SSL_CTX_new (SSLv23_server_method());
-	SSL_CTX_set_cipher_list(sl->ctx, "ADH:@STRENGTH");
-	sl->ssl_fd = SSL_new (sl->ctx);
-	SSL_set_fd (sl->ssl_fd, s);
+	if (!sl->ctx || SSL_CTX_set_cipher_list(sl->ctx, "ADH:@STRENGTH") != 1 ||
+	    !(sl->ssl_fd = SSL_new(sl->ctx)) || SSL_set_fd(sl->ssl_fd, s) != 1)
+		return "could not start TLS";
 	if (doconnect)
 		SSL_set_connect_state(sl->ssl_fd);
 	else

@@ -10,6 +10,7 @@ configuration of their own that lowers it; the others use the system's.
 """
 import os
 from pathlib import Path
+import shutil
 import socket
 import ssl
 import subprocess
@@ -17,7 +18,8 @@ import sys
 import tempfile
 import time
 
-from compat import cpu_seconds
+from compat import compiler, cpu_seconds, preload_libs, report
+import network_regression
 from network_regression import Client  # consumes binary path from argv
 
 DEADLINE = 3        # CONNECT_TIMEOUT for the handshake, in seconds
@@ -51,6 +53,25 @@ def adh_context(maximum=None):
         context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
         context.maximum_version = maximum
     return context
+
+
+def preload(source):
+    """LD_PRELOAD value for the interposer built from source, or None where
+    interposing does not work (decided with a trivial interposer)."""
+    libs = preload_libs(WORKDIR)
+    if libs is None:
+        return None
+    lib = WORKDIR / (Path(source).stem + ".so")
+    subprocess.run(compiler() + ["-shared", "-fPIC", str(Path(__file__).with_name(source)),
+                                 "-o", str(lib)] + libs, check=True)
+    # ASan's runtime must stay first; a client without it needs no ldd.
+    linked = ""
+    if shutil.which("ldd"):
+        linked = subprocess.run(["ldd", network_regression.BINARY], check=True,
+                                capture_output=True, text=True).stdout
+    asan = next((line.split("=>", 1)[1].strip().split()[0] for line in linked.splitlines()
+                 if "libasan.so" in line and "=>" in line), None)
+    return ":".join(part for part in (asan, str(lib)) if part)
 
 
 class TLSPeer:
@@ -215,6 +236,28 @@ def garbage(direction):
         finish(c)
 
 
+def setup_failure(direction):
+    """OpenSSL cannot create the connection object (SSL_new() fails)."""
+    library = preload("force_ssl_new_failure.c")
+    if library is None:
+        report("SKIP", f"TLS setup failure ({direction}): LD_PRELOAD does not work here")
+        return
+    c = start_client({"LD_PRELOAD": library})
+    peer = None
+    try:
+        peer = we_offer(c) if direction == "offer" else we_accept(c)
+        wait_output(c, b"could not start TLS", 5)
+        responsive(c, f"setup-failure-{direction}")
+        assert closed_by_client(peer), "socket left open after a failed setup"
+        assert b"DCC-CONNECTED" not in c.output
+        no_active_chat(c, f"setup-failure-{direction}-gone")
+        print(f"PASS failed TLS setup ({direction}): DCC closed", flush=True)
+    finally:
+        if peer:
+            peer.close()
+        finish(c)
+
+
 def round_trip():
     """A chat in both directions over TLS, and a record that arrives in pieces."""
     c = start_client({"OPENSSL_CONF": str(openssl_conf())})
@@ -250,6 +293,8 @@ CASES = {
     "stall-accept": lambda: stall("accept"),
     "garbage-offer": lambda: garbage("offer"),
     "garbage-accept": lambda: garbage("accept"),
+    "setup-failure-offer": lambda: setup_failure("offer"),
+    "setup-failure-accept": lambda: setup_failure("accept"),
     "round-trip": round_trip,
 }
 
