@@ -922,6 +922,127 @@ for CFLAG_IN in $CFLAGS; do
 done
 CFLAGS="$NEW_CFLAGS"
 
+dnl Compiler and linker hardening for BitchX and wserv (not the plugins,
+dnl which cannot be built as position independent executables).  Each flag
+dnl is tried on its own with everything accepted so far, after CFLAGS and
+dnl LIBS are final, and only the ones this compiler and linker take are
+dnl substituted into source/Makefile.
+AC_ARG_ENABLE(hardening,
+[  --disable-hardening     Do not use compiler/linker hardening flags],
+[ bx_hardening="$enableval" ],
+[ bx_hardening=yes ])
+HARDEN_CFLAGS=""
+HARDEN_LDFLAGS=""
+if test x"$bx_hardening" != x"no"; then
+  cat >conftest.$ac_ext <<_ACEOF
+#include <string.h>
+int main(int argc, char **argv)
+{
+	char buf@<:@64@:>@;
+	strncpy(buf, *argv, sizeof(buf) - 1);
+	buf@<:@sizeof(buf) - 1@:>@ = 0;
+#if _FORTIFY_SOURCE > 2
+	if (__builtin_dynamic_object_size(buf, 0) < sizeof(buf))
+		return 2;
+#endif
+	return argc > 64 && *buf == 0;
+}
+_ACEOF
+  bx_harden_cflag=""
+  bx_harden_ldflag=""
+  bx_harden_werror=""
+  bx_harden_link='$CC -o conftest$ac_exeext $CFLAGS $HARDEN_CFLAGS $bx_harden_cflag $bx_harden_werror $CPPFLAGS $LDFLAGS $HARDEN_LDFLAGS $bx_harden_ldflag conftest.$ac_ext $LIBS'
+
+  dnl A flag is accepted only if the probe links and says nothing new on
+  dnl stderr: some compilers and linkers only warn about an option they
+  dnl then ignore.  -Werror turns clang's unknown-option warnings into
+  dnl errors; it is left out if the plain probe does not build with it.
+  rm -f conftest$ac_exeext
+  bx_harden_werror="-Werror"
+  echo "$as_me:$LINENO: $bx_harden_link" >&AS_MESSAGE_LOG_FD
+  if (eval $bx_harden_link) >conftest.er1 2>&1 && test -s conftest$ac_exeext; then
+    :
+  else
+    bx_harden_werror=""
+    (eval $bx_harden_link) >conftest.er1 2>&1
+  fi
+  cat conftest.er1 >&AS_MESSAGE_LOG_FD
+  bx_harden_quiet=yes
+  test -s conftest.er1 && bx_harden_quiet=no
+
+  for bx_harden_flag in -fPIE -fstack-protector-strong \
+      -fstack-clash-protection -fcf-protection fortify=3 fortify=2 \
+      ld:-pie ld:-Wl,-z,relro ld:-Wl,-z,now ld:-Wl,-z,noexecstack; do
+    bx_harden_cflag=""
+    bx_harden_ldflag=""
+    case "$bx_harden_flag" in
+      fortify=*)
+        dnl Fortified libc headers need the optimiser; without it glibc
+        dnl only warns on every file.  Level 3 needs compiler and libc
+        dnl support, so fall back to 2.
+        case "$HARDEN_CFLAGS" in *_FORTIFY_SOURCE*) continue ;; esac
+        cat >conftest2.$ac_ext <<_ACEOF
+#ifndef __OPTIMIZE__
+#error not optimising
+#endif
+int bx_harden_optimising;
+_ACEOF
+        echo "$as_me:$LINENO: $CC -c $CFLAGS $CPPFLAGS conftest2.$ac_ext" >&AS_MESSAGE_LOG_FD
+        if $CC -c $CFLAGS $CPPFLAGS conftest2.$ac_ext >&AS_MESSAGE_LOG_FD 2>&1; then
+          rm -f conftest2.$ac_ext conftest2.$ac_objext
+        else
+          rm -f conftest2.$ac_ext conftest2.$ac_objext
+          continue
+        fi
+        bx_harden_cflag="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=`echo $bx_harden_flag | sed 's/fortify=//'`"
+        bx_harden_what="$bx_harden_cflag"
+        ;;
+      ld:-pie)
+        dnl A position independent executable needs objects built for it.
+        case "$HARDEN_CFLAGS" in *-fPIE*) ;; *) continue ;; esac
+        bx_harden_ldflag="-pie"
+        bx_harden_what="$bx_harden_ldflag"
+        ;;
+      ld:*)
+        bx_harden_ldflag="`echo $bx_harden_flag | sed 's/^ld://'`"
+        bx_harden_what="$bx_harden_ldflag"
+        ;;
+      *)
+        bx_harden_cflag="$bx_harden_flag"
+        bx_harden_what="$bx_harden_cflag"
+        ;;
+    esac
+    AC_MSG_CHECKING(whether $CC accepts $bx_harden_what)
+    rm -f conftest$ac_exeext
+    echo "$as_me:$LINENO: $bx_harden_link" >&AS_MESSAGE_LOG_FD
+    bx_harden_ok=no
+    if (eval $bx_harden_link) >conftest.er1 2>&1 && test -s conftest$ac_exeext; then
+      bx_harden_ok=yes
+      if test -s conftest.er1 && test "$bx_harden_quiet" = yes; then
+        bx_harden_ok=no
+      fi
+    fi
+    cat conftest.er1 >&AS_MESSAGE_LOG_FD
+    if test "$bx_harden_ok" = yes; then
+      if test -n "$bx_harden_cflag"; then
+        HARDEN_CFLAGS="$HARDEN_CFLAGS $bx_harden_cflag"
+      else
+        HARDEN_LDFLAGS="$HARDEN_LDFLAGS $bx_harden_ldflag"
+      fi
+    fi
+    AC_MSG_RESULT($bx_harden_ok)
+  done
+  rm -f conftest$ac_exeext conftest.$ac_objext conftest.$ac_ext conftest.er1
+  HARDEN_CFLAGS="`echo "$HARDEN_CFLAGS" | sed 's/^ *//'`"
+  HARDEN_LDFLAGS="`echo "$HARDEN_LDFLAGS" | sed 's/^ *//'`"
+fi
+AC_MSG_CHECKING(for hardening compiler flags)
+AC_MSG_RESULT(${HARDEN_CFLAGS:-none})
+AC_MSG_CHECKING(for hardening linker flags)
+AC_MSG_RESULT(${HARDEN_LDFLAGS:-none})
+AC_SUBST(HARDEN_CFLAGS)
+AC_SUBST(HARDEN_LDFLAGS)
+
 RM="rm -f"
 CP="cp -f"
 MV="mv -f"

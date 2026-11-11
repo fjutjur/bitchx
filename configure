@@ -309,7 +309,7 @@ ac_includes_default="\
 # include <unistd.h>
 #endif"
 
-ac_subst_vars='SHELL PATH_SEPARATOR PACKAGE_NAME PACKAGE_TARNAME PACKAGE_VERSION PACKAGE_STRING PACKAGE_BUGREPORT exec_prefix prefix program_transform_name bindir sbindir libexecdir datadir sysconfdir sharedstatedir localstatedir libdir includedir oldincludedir infodir mandir build_alias host_alias target_alias DEFS ECHO_C ECHO_N ECHO_T LIBS topdir VERSION_NUMBER CC CFLAGS LDFLAGS CPPFLAGS ac_ct_CC EXEEXT OBJEXT INSTALL_PROGRAM INSTALL_SCRIPT INSTALL_DATA LN_S MAKE SET_MAKE CPP EGREP AWK ALLOCA GLIB_CONFIG GLIB_CFLAGS GLIB_LIBS GTK_CONFIG GTK_CFLAGS GTK_LIBS IMLIB_CONFIG GDK_IMLIB_CFLAGS GDK_IMLIB_LIBS GNOME_CONFIG GNOME_CFLAGS GNOME_LIBS X_O ESD_CONFIG ESD_CFLAGS ESD_LIBS AUDIOFILE_CONFIG AUDIOFILE_CFLAGS AUDIOFILE_LIBS VERSION _VERSION_ EXTRAS INSTALL_EXTRAS TCL_LIBS TCL_SRCS TCL_OBJS CD_SRCS CD_OBJS XMMS_CONFIG XMMS_CFLAGS XMMS_LIBS XMMS_VERSION XMMS_DATA_DIR XMMS_PLUGIN_DIR XMMS_VISUALIZATION_PLUGIN_DIR XMMS_INPUT_PLUGIN_DIR XMMS_OUTPUT_PLUGIN_DIR XMMS_GENERAL_PLUGIN_DIR XMMS_EFFECT_PLUGIN_DIR MYSQL_LIBS PLUGINS SHLIB_CFLAGS SHLIB_LD SHLIB_SUFFIX RM CP MV GZIP_ENV BZIP2 INSTALL_IRC IRCLIB IRCPATH TRANSLATION_PATH HELPDIR INSTALL_WSERV PLUGINDIR INCLUDES GUI_SRCS HAVE_INET_ATON DEFAULT_CTOOLZ_DIR DEFAULT_MSGLOGFILE DEFAULT_BITCHX_HELP_FILE DEFAULT_SCRIPT_HELP_FILE DEFAULT_BITCHX_KICK_FILE DEFAULT_BITCHX_KILL_FILE DEFAULT_BITCHX_QUIT_FILE DEFAULT_BITCHX_IRCNAME_FILE HINT_FILE WINNT_INSTALL LIBOBJS LTLIBOBJS'
+ac_subst_vars='SHELL PATH_SEPARATOR PACKAGE_NAME PACKAGE_TARNAME PACKAGE_VERSION PACKAGE_STRING PACKAGE_BUGREPORT exec_prefix prefix program_transform_name bindir sbindir libexecdir datadir sysconfdir sharedstatedir localstatedir libdir includedir oldincludedir infodir mandir build_alias host_alias target_alias DEFS ECHO_C ECHO_N ECHO_T LIBS topdir VERSION_NUMBER CC CFLAGS LDFLAGS CPPFLAGS ac_ct_CC EXEEXT OBJEXT INSTALL_PROGRAM INSTALL_SCRIPT INSTALL_DATA LN_S MAKE SET_MAKE CPP EGREP AWK ALLOCA GLIB_CONFIG GLIB_CFLAGS GLIB_LIBS GTK_CONFIG GTK_CFLAGS GTK_LIBS IMLIB_CONFIG GDK_IMLIB_CFLAGS GDK_IMLIB_LIBS GNOME_CONFIG GNOME_CFLAGS GNOME_LIBS X_O ESD_CONFIG ESD_CFLAGS ESD_LIBS AUDIOFILE_CONFIG AUDIOFILE_CFLAGS AUDIOFILE_LIBS VERSION _VERSION_ EXTRAS INSTALL_EXTRAS TCL_LIBS TCL_SRCS TCL_OBJS CD_SRCS CD_OBJS XMMS_CONFIG XMMS_CFLAGS XMMS_LIBS XMMS_VERSION XMMS_DATA_DIR XMMS_PLUGIN_DIR XMMS_VISUALIZATION_PLUGIN_DIR XMMS_INPUT_PLUGIN_DIR XMMS_OUTPUT_PLUGIN_DIR XMMS_GENERAL_PLUGIN_DIR XMMS_EFFECT_PLUGIN_DIR MYSQL_LIBS PLUGINS SHLIB_CFLAGS SHLIB_LD SHLIB_SUFFIX HARDEN_CFLAGS HARDEN_LDFLAGS RM CP MV GZIP_ENV BZIP2 INSTALL_IRC IRCLIB IRCPATH TRANSLATION_PATH HELPDIR INSTALL_WSERV PLUGINDIR INCLUDES GUI_SRCS HAVE_INET_ATON DEFAULT_CTOOLZ_DIR DEFAULT_MSGLOGFILE DEFAULT_BITCHX_HELP_FILE DEFAULT_SCRIPT_HELP_FILE DEFAULT_BITCHX_KICK_FILE DEFAULT_BITCHX_KILL_FILE DEFAULT_BITCHX_QUIT_FILE DEFAULT_BITCHX_IRCNAME_FILE HINT_FILE WINNT_INSTALL LIBOBJS LTLIBOBJS'
 ac_subst_files=''
 
 # Initialize some variables set by options.
@@ -856,6 +856,7 @@ Optional Features:
   --enable-ipv6           Enable IPv6 support (Linux only)
   --enable-cdrom          Enable CD-ROM support (tested on Linux only)
   --enable-debug          Enable dmalloc debugging support (console BX only)
+  --disable-hardening     Do not use compiler/linker hardening flags
 
 Optional Packages:
   --with-PACKAGE[=ARG]    use PACKAGE [ARG=yes]
@@ -15563,6 +15564,123 @@ for CFLAG_IN in $CFLAGS; do
 done
 CFLAGS="$NEW_CFLAGS"
 
+# Check whether --enable-hardening or --disable-hardening was given.
+if test "${enable_hardening+set}" = set; then
+  enableval="$enable_hardening"
+   bx_hardening="$enableval"
+else
+   bx_hardening=yes
+fi;
+HARDEN_CFLAGS=""
+HARDEN_LDFLAGS=""
+if test x"$bx_hardening" != x"no"; then
+  cat >conftest.$ac_ext <<_ACEOF
+#include <string.h>
+int main(int argc, char **argv)
+{
+	char buf[64];
+	strncpy(buf, *argv, sizeof(buf) - 1);
+	buf[sizeof(buf) - 1] = 0;
+#if _FORTIFY_SOURCE > 2
+	if (__builtin_dynamic_object_size(buf, 0) < sizeof(buf))
+		return 2;
+#endif
+	return argc > 64 && *buf == 0;
+}
+_ACEOF
+  bx_harden_cflag=""
+  bx_harden_ldflag=""
+  bx_harden_werror=""
+  bx_harden_link='$CC -o conftest$ac_exeext $CFLAGS $HARDEN_CFLAGS $bx_harden_cflag $bx_harden_werror $CPPFLAGS $LDFLAGS $HARDEN_LDFLAGS $bx_harden_ldflag conftest.$ac_ext $LIBS'
+
+  rm -f conftest$ac_exeext
+  bx_harden_werror="-Werror"
+  echo "$as_me:$LINENO: $bx_harden_link" >&5
+  if (eval $bx_harden_link) >conftest.er1 2>&1 && test -s conftest$ac_exeext; then
+    :
+  else
+    bx_harden_werror=""
+    (eval $bx_harden_link) >conftest.er1 2>&1
+  fi
+  cat conftest.er1 >&5
+  bx_harden_quiet=yes
+  test -s conftest.er1 && bx_harden_quiet=no
+
+  for bx_harden_flag in -fPIE -fstack-protector-strong \
+      -fstack-clash-protection -fcf-protection fortify=3 fortify=2 \
+      ld:-pie ld:-Wl,-z,relro ld:-Wl,-z,now ld:-Wl,-z,noexecstack; do
+    bx_harden_cflag=""
+    bx_harden_ldflag=""
+    case "$bx_harden_flag" in
+      fortify=*)
+        case "$HARDEN_CFLAGS" in *_FORTIFY_SOURCE*) continue ;; esac
+        cat >conftest2.$ac_ext <<_ACEOF
+#ifndef __OPTIMIZE__
+#error not optimising
+#endif
+int bx_harden_optimising;
+_ACEOF
+        echo "$as_me:$LINENO: $CC -c $CFLAGS $CPPFLAGS conftest2.$ac_ext" >&5
+        if $CC -c $CFLAGS $CPPFLAGS conftest2.$ac_ext >&5 2>&1; then
+          rm -f conftest2.$ac_ext conftest2.$ac_objext
+        else
+          rm -f conftest2.$ac_ext conftest2.$ac_objext
+          continue
+        fi
+        bx_harden_cflag="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=`echo $bx_harden_flag | sed 's/fortify=//'`"
+        bx_harden_what="$bx_harden_cflag"
+        ;;
+      ld:-pie)
+        case "$HARDEN_CFLAGS" in *-fPIE*) ;; *) continue ;; esac
+        bx_harden_ldflag="-pie"
+        bx_harden_what="$bx_harden_ldflag"
+        ;;
+      ld:*)
+        bx_harden_ldflag="`echo $bx_harden_flag | sed 's/^ld://'`"
+        bx_harden_what="$bx_harden_ldflag"
+        ;;
+      *)
+        bx_harden_cflag="$bx_harden_flag"
+        bx_harden_what="$bx_harden_cflag"
+        ;;
+    esac
+    echo "$as_me:$LINENO: checking whether $CC accepts $bx_harden_what" >&5
+    echo $ECHO_N "checking whether $CC accepts $bx_harden_what... $ECHO_C" >&6
+    rm -f conftest$ac_exeext
+    echo "$as_me:$LINENO: $bx_harden_link" >&5
+    bx_harden_ok=no
+    if (eval $bx_harden_link) >conftest.er1 2>&1 && test -s conftest$ac_exeext; then
+      bx_harden_ok=yes
+      if test -s conftest.er1 && test "$bx_harden_quiet" = yes; then
+        bx_harden_ok=no
+      fi
+    fi
+    cat conftest.er1 >&5
+    if test "$bx_harden_ok" = yes; then
+      if test -n "$bx_harden_cflag"; then
+        HARDEN_CFLAGS="$HARDEN_CFLAGS $bx_harden_cflag"
+      else
+        HARDEN_LDFLAGS="$HARDEN_LDFLAGS $bx_harden_ldflag"
+      fi
+    fi
+    echo "$as_me:$LINENO: result: $bx_harden_ok" >&5
+    echo "${ECHO_T}$bx_harden_ok" >&6
+  done
+  rm -f conftest$ac_exeext conftest.$ac_objext conftest.$ac_ext conftest.er1
+  HARDEN_CFLAGS="`echo "$HARDEN_CFLAGS" | sed 's/^ *//'`"
+  HARDEN_LDFLAGS="`echo "$HARDEN_LDFLAGS" | sed 's/^ *//'`"
+fi
+echo "$as_me:$LINENO: checking for hardening compiler flags" >&5
+echo $ECHO_N "checking for hardening compiler flags... $ECHO_C" >&6
+echo "$as_me:$LINENO: result: ${HARDEN_CFLAGS:-none}" >&5
+echo "${ECHO_T}${HARDEN_CFLAGS:-none}" >&6
+echo "$as_me:$LINENO: checking for hardening linker flags" >&5
+echo $ECHO_N "checking for hardening linker flags... $ECHO_C" >&6
+echo "$as_me:$LINENO: result: ${HARDEN_LDFLAGS:-none}" >&5
+echo "${ECHO_T}${HARDEN_LDFLAGS:-none}" >&6
+
+
+
 RM="rm -f"
 CP="cp -f"
 MV="mv -f"
@@ -16401,6 +16519,8 @@ s,@PLUGINS@,$PLUGINS,;t t
 s,@SHLIB_CFLAGS@,$SHLIB_CFLAGS,;t t
 s,@SHLIB_LD@,$SHLIB_LD,;t t
 s,@SHLIB_SUFFIX@,$SHLIB_SUFFIX,;t t
+s,@HARDEN_CFLAGS@,$HARDEN_CFLAGS,;t t
+s,@HARDEN_LDFLAGS@,$HARDEN_LDFLAGS,;t t
 s,@RM@,$RM,;t t
 s,@CP@,$CP,;t t
 s,@MV@,$MV,;t t
