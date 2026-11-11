@@ -152,6 +152,7 @@ if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
     done
     run python3 tests/test_tls_connections.py "$client"
     run python3 tests/test_tls_pending.py "$client"
+    run python3 tests/dcc_tls.py "$client"
 else
     run python3 tests/test_tls_connections.py "$client" --without-ssl
 fi

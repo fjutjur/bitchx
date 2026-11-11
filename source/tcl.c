@@ -1183,7 +1183,7 @@ int idx = 0;
 	strlcpy(s, argv[2], sizeof s - 1);
 	strlcat(s, "\n", sizeof s);
 	idx = atoi(argv[1]);
-	send(idx, s, strlen(s), 0);
+	dcc_write(idx, s, strlen(s));
 	return TCL_OK;
 }
 
@@ -1199,7 +1199,7 @@ SocketList *s = NULL;
 		return TCL_ERROR;
 	}
 	malloc_sprintf(&msg, "zapf %s %s %s\n", get_server_nickname(from_server), argv[1], argv[2]);
-	send(s->is_read, msg, strlen(msg), 0);
+	dcc_write(s->is_read, msg, strlen(msg));
 	new_free(&msg);
 	return TCL_OK;
 }
@@ -1215,9 +1215,9 @@ SocketList *s;
 	{
 		if (!check_dcc_socket(i))
 			continue;
-		s = get_socketinfo(i);
-		if (((s->flags & DCC_TYPES) == DCC_BOTMODE) && (s->is_read != -1))
-			send(s->is_read, msg, strlen(msg), 0);
+		s = get_socket(i);	/* the socket, not its DCC_int */
+		if ((s->flags & DCC_TYPES) == DCC_BOTMODE)
+			dcc_write(i, msg, strlen(msg));
 	}
 	new_free(&msg);
 	return TCL_OK;
