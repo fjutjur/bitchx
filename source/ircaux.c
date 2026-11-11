@@ -2862,7 +2862,13 @@ char salt[3];
 	salt[1] = saltChars[random_number(0) % (sizeof(saltChars) - 1)];
 	salt[2] = 0;
 #if !defined(WINNT)
-	cpass = crypt(string, salt);
+	/*
+	 * crypt() returns NULL when it cannot hash, as where DES is not
+	 * available.  The result is stored as the user's password, so
+	 * return one that checkpass() never matches rather than nothing.
+	 */
+	if (!(cpass = crypt(string, salt)))
+		cpass = "*";
 #endif
 	return cpass;
 }
@@ -2870,6 +2876,9 @@ char salt[3];
 int checkpass(const char *password, const char *old)
 {
 	char seed[3], *p;
+	/* A stored password too short to hold a salt matches nothing */
+	if (!old[0] || !old[1])
+		return 1;
 	seed[0] = old[0];
 	seed[1] = old[1];
 	seed[2] = 0;
@@ -2878,6 +2887,9 @@ int checkpass(const char *password, const char *old)
 #else
 	p = password;
 #endif
+	/* crypt() returns NULL for a salt it does not accept */
+	if (!p)
+		return 1;
 	return strcmp(p, old);
 }
 
