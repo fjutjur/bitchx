@@ -14,6 +14,10 @@ MESSAGE = b'Native detach is unavailable; run BitchX inside tmux or screen.'
 
 
 def tcp_listeners(pid):
+    # Linux procfs only.  Elsewhere the listener comparison below is vacuous;
+    # the remaining checks (no child, no files, the refusal text) still run.
+    if not Path('/proc/net/tcp').exists():
+        return set()
     inodes = set()
     for fd in Path(f'/proc/{pid}/fd').iterdir():
         try:
@@ -105,4 +109,6 @@ with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
         assert (b'STARTUP-SCRIPT-LOADED' in result.stdout) == (not delayed), result.stdout
         assert MESSAGE not in result.stdout + result.stderr
 
+if not Path('/proc/net/tcp').exists():
+    print('NOTE: no Linux procfs; listening sockets were not compared')
 print('detach removal PASS', flush=True)

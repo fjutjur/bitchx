@@ -21,6 +21,8 @@ import threading
 import time
 import fcntl
 
+from compat import cpu_seconds
+
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
@@ -263,12 +265,6 @@ def unused_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
-
-
-def cpu_seconds(pid):
-    # /proc stat's comm field may contain spaces; fields after ')' begin at 3.
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
 def case_refused_silent_closed(root):

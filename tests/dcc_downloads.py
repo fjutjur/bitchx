@@ -2,19 +2,14 @@
 """Loopback DCC download regressions. Usage: dcc_downloads.py /path/to/BitchX."""
 import errno
 import os
-from pathlib import Path
 import select
 import socket
 import struct
 import time
 import unittest
 
+from compat import cpu_seconds
 from network_regression import Client  # consumes binary path from argv
-
-
-def cpu_seconds(pid):
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
 class PendingDCC:

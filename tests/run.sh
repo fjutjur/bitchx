@@ -1,11 +1,40 @@
 #!/bin/sh
 # Configured/built tree required. Every client fixture uses temporary settings
 # and an explicit loopback server (or -N for disconnected connect tests).
+#
+# The suite runs at low priority.  Where a systemd user session is usable it
+# also runs in a scope capped at two CPUs and 2G of memory; elsewhere only
+# nice(1) applies.  BX_TEST_CAP=nice skips systemd-run, BX_TEST_CAP=none runs
+# with neither.
 set -eu
 src=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "${1:-}" != --scoped ]; then
-    exec systemd-run --user --scope -p CPUQuota=200% -p MemoryMax=2G \
-        nice -n 19 sh "$src/tests/run.sh" --scoped "$@"
+    cap=${BX_TEST_CAP:-auto}
+    case $cap in
+    auto)
+        # systemd-run can be installed and still unusable: no user manager
+        # (containers, CI), or a cgroup setup without these controllers.
+        if command -v systemd-run >/dev/null 2>&1 &&
+           systemd-run --user --scope -p CPUQuota=200% -p MemoryMax=2G \
+               true >/dev/null 2>&1; then
+            cap=systemd
+        else
+            cap=nice
+        fi ;;
+    nice|none) ;;
+    *)
+        echo "BX_TEST_CAP must be auto, nice or none, not '$cap'." >&2
+        exit 2 ;;
+    esac
+    case $cap in
+    systemd)
+        exec systemd-run --user --scope -p CPUQuota=200% -p MemoryMax=2G \
+            nice -n 19 sh "$src/tests/run.sh" --scoped "$@" ;;
+    nice)
+        exec nice -n 19 sh "$src/tests/run.sh" --scoped "$@" ;;
+    none)
+        exec sh "$src/tests/run.sh" --scoped "$@" ;;
+    esac
 fi
 shift
 cd "$src"
@@ -14,15 +43,40 @@ test -x "$client" && test -f include/defs.h || {
     echo 'Configure and build BitchX before running the suite.' >&2
     exit 1
 }
+command -v python3 >/dev/null 2>&1 &&
+    python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' || {
+    echo 'The suite needs python3, version 3.8 or later.' >&2
+    exit 1
+}
+command -v openssl >/dev/null 2>&1 || {
+    echo 'The suite needs the openssl command to make test certificates.' >&2
+    exit 1
+}
+. tests/lib.sh
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT HUP INT TERM
 # Historical process-exit allocations are outside this suite's scope. All
 # other sanitizer failures must abort, including recoverable UBSan reports.
 export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1
 export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
-# Instrument standalone fixtures too, including the SASL dispatch harness.
-# GCC asan-globals=0 allows unused client dispatch tables to be discarded.
-export CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer --param asan-globals=0"
+# Instrument standalone fixtures too, including the SASL dispatch harness,
+# with the sanitizers this compiler and platform provide.  Leaving globals
+# uninstrumented allows unused client dispatch tables to be discarded.
+bx_sanitizers "$work"
+export CFLAGS="-O1 -g $BX_SAN_CFLAGS -fno-omit-frame-pointer $BX_SAN_GLOBALS_OFF"
 export TEST_CFLAGS="$CFLAGS"
-run() { printf '\nRunning %s\n' "$*"; timeout 240 "$@"; }
+skipped=0
+# A script that cannot run on this platform says why and exits 77.
+run() {
+    printf '\nRunning %s\n' "$*"
+    status=0
+    bx_timeout 240 "$@" || status=$?
+    case $status in
+    0) ;;
+    77) skipped=$((skipped + 1)) ;;
+    *) exit "$status" ;;
+    esac
+}
 for test in private_file download_file display-boundaries identd-request test_sasl; do
     run sh "tests/$test.sh"
 done
@@ -31,7 +85,7 @@ run python3 tests/server_hook_identity.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
-macros=$("${CC:-cc}" -Iinclude -dM -E -include defs.h -x c /dev/null)
+macros=$(${CC:-cc} -Iinclude -dM -E -include defs.h -x c /dev/null)
 if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
     run sh tests/nonblocking.sh
     if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then
@@ -55,5 +109,11 @@ if grep -q '^#define HAVE_LIBSSL 1' include/defs.h; then
     run python3 tests/test_tls_pending.py "$client"
 else
     run python3 tests/test_tls_connections.py "$client" --without-ssl
+fi
+if [ "$skipped" -gt 0 ]; then
+    printf '\n%s test script(s) skipped on this platform; see SKIP above.\n' "$skipped"
+fi
+if [ -z "$BX_SAN_CFLAGS" ]; then
+    printf '\nFixtures were built without sanitizers.\n'
 fi
 printf '\nAll configured regression tests passed.\n'
