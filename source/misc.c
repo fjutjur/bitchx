@@ -24,9 +24,6 @@ CVS_REVISION(misc_c)
 #include <sys/resource.h>
 #include <unistd.h>
 
-#if defined(sparc) && defined(sun4c)
-#include <sys/rusage.h>
-#endif
 
 #include "struct.h"
 

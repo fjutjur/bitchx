@@ -875,8 +875,6 @@ BUILT_IN_COMMAND(dll_load)
 
 #if defined(HPUX)
 	handle = shl_load(f, BIND_IMMEDIATE, 0L);
-#elif defined(__osf1__)
-	handle = dlopen(f, RTLD_NOW);
 #else
 	handle = dlopen(f, RTLD_NOW | RTLD_GLOBAL);
 #endif

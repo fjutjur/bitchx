@@ -113,12 +113,6 @@
 #define	M_MASK		0xffff
 #define	M_ASCII		0x00ff
 
-#if 0
-#ifdef ULTRIX
-#define S_IFLNK         0120000        /* symbolic link */
-#define S_ISLNK( mode )         (((mode) & _S_IFMT) == S_IFLNK)
-#endif
-#endif
                     
 typedef u_short Char;
 
