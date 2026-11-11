@@ -23,6 +23,8 @@ What you need
    with an empty program.  The C fixtures are built with both where that
    works, with UBSan alone where ASan does not, and without sanitizers
    otherwise.  Anything less than both is reported at the end of the run.
+   BX_SAN_CFLAGS in the environment replaces the probe's result; it is
+   reported the same way.
  - Optional: timeout (or gtimeout).  Python is used when neither exists.
 
 
