@@ -483,6 +483,12 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 	}
 	if (!socks5_exchange(fd, &addr, &end))
 	{
+		/* The caller bound the first socket to the local address the
+		 * user chose; the SOCKS4 attempt must leave from it as well. */
+		struct sockaddr_in local;
+		socklen_t local_len = sizeof local;
+		int named = !getsockname(fd, (struct sockaddr *)&local, &local_len) &&
+			local.sin_family == AF_INET;
 		close(fd);
 		/* The SOCKS4 attempt gets what is left of the same deadline, not
 		 * a new one: a proxy that stalls must not hold the client twice. */
@@ -495,6 +501,18 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 		{
 			bitchsay("Unable to get socket: %s", strerror(errno));
 			return -1;
+		}
+		if (LocalHostName)
+		{
+			local.sin_port = 0;
+			if (!named)
+				errno = EADDRNOTAVAIL;
+			if (!named || bind(fd, (struct sockaddr *)&local, sizeof local) < 0)
+			{
+				bitchsay("Unable to use the local address for SOCKS4: %s", strerror(errno));
+				close(fd);
+				return -1;
+			}
 		}
 		if (!socks_connect_proxy(fd, &proxy, &end))
 		{

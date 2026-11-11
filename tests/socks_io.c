@@ -7,6 +7,7 @@
 char hostname[NAME_LEN + 1];
 char username[NAME_LEN + 1] = "review";
 int use_socks;
+char *LocalHostName;
 static Function_ptr functions[GET_INT_VAR + 1];
 Function_ptr *global = functions;
 
@@ -513,6 +514,73 @@ static void run_interrupted_connect(void)
 	close(listener);
 }
 
+/* With a local address chosen, the SOCKS4 attempt leaves from the address
+ * the first connection was bound to, not from the default one. */
+static void run_bound_retry(void)
+{
+	int listener, client, accepted, result, status;
+	struct sockaddr_in addr, local, peer;
+	struct sockaddr_in target;
+	socklen_t len;
+	pid_t child;
+	unsigned char method[3], bad_choice[2] = {5, 0xff};
+	memset(&local, 0, sizeof local);
+	local.sin_family = AF_INET;
+	local.sin_addr.s_addr = htonl(0x7f000002);
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	if (bind(client, (struct sockaddr *)&local, sizeof local) < 0)
+	{
+		const char *report = getenv("BX_TEST_REPORT");
+		FILE *fp = report ? fopen(report, "a") : NULL;
+		puts("SKIP: socks_io: bound SOCKS4 retry: 127.0.0.2 cannot be bound here");
+		if (fp)
+		{
+			fputs("SKIP: socks_io: bound SOCKS4 retry: 127.0.0.2 cannot be bound here\n", fp);
+			fclose(fp);
+		}
+		close(client);
+		return;
+	}
+	listener = loopback_listener(&addr, 2);
+	child = fork();
+	assert(child >= 0);
+	if (!child)
+	{
+		int i;
+		child_watchdog();
+		for (i = 0; i < 2; i++)
+		{
+			len = sizeof peer;
+			accepted = accept(listener, (struct sockaddr *)&peer, &len);
+			assert(accepted >= 0);
+			if (peer.sin_addr.s_addr != htonl(0x7f000002))
+				_exit(2);
+			if (i)
+				serve(accepted, S4_OK);
+			else
+			{
+				exact(accepted, method, sizeof method);
+				pieces(accepted, bad_choice, sizeof bad_choice);
+			}
+			close(accepted);
+		}
+		_exit(0);
+	}
+	memset(&target, 0, sizeof target);
+	target.sin_family = AF_INET;
+	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sin_port = htons(6667);
+	LocalHostName = "127.0.0.2";
+	result = handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port));
+	LocalHostName = NULL;
+	if (result >= 0)
+		close(result);
+	close(listener);
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	assert(result >= 0);
+}
+
 /* A proxy that refuses the connection is a failure, reported as such. */
 static void run_refused_connect(void)
 {
@@ -558,6 +626,7 @@ int main(void)
 	run_retry_deadline();
 	run_interrupted_connect();
 	run_refused_connect();
+	run_bound_retry();
 	run_long_timeout();
 	puts("SOCKS4/5 exact frames, short writes, timeout, fallback and malformed replies: PASS");
 	return 0;
