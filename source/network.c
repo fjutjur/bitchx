@@ -593,12 +593,24 @@ static int connect_address(struct addrinfo *res, unsigned short port, int nonblo
 	server.sf_port = htons(port);
 
 	hints.ai_family = res->ai_family;
-	if (LocalHostName && !getaddrinfo(LocalHostName, NULL, &hints, &local) && local)
+	if (LocalHostName)
 	{
-		int retval = bind(fd, (struct sockaddr *) local->ai_addr, local->ai_addrlen);
-		saved_errno = errno;
-		freeaddrinfo(local);
+		int retval = -1;
 
+		/*
+		 * The user chose the address to connect from.  A destination
+		 * in a family that address does not have, or one it cannot be
+		 * bound for, is not connected to from the default address
+		 * instead: this address fails and the caller goes on to the
+		 * next, if there is one.
+		 */
+		saved_errno = EADDRNOTAVAIL;
+		if (!getaddrinfo(LocalHostName, NULL, &hints, &local) && local)
+		{
+			retval = bind(fd, (struct sockaddr *) local->ai_addr, local->ai_addrlen);
+			saved_errno = errno;
+			freeaddrinfo(local);
+		}
 		if (retval)
 			return close(fd), errno = saved_errno, -2;
 	}

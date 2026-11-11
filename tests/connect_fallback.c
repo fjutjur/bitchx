@@ -153,6 +153,48 @@ static void blocking(void)
 	close(v6);
 }
 
+/* With a local address set, a destination in a family that address does
+ * not have is passed over, never connected to unbound. */
+static void bound(void)
+{
+	static char local4[] = "127.0.0.1", local6[] = "::1";
+	struct sockaddr_foobar from;
+	socklen_t len = sizeof from;
+	unsigned short port;
+	int v4, v6, fd;
+
+	timeout = 10;
+	/* Both addresses listen; only 127.0.0.1 can be reached from 127.0.0.1. */
+	for (;;)
+	{
+		port = 0;
+		v4 = listener(AF_INET, &port, 0);
+		assert(v4 >= 0);
+		if ((v6 = listener(AF_INET6, &port, 0)) >= 0)
+			break;
+		close(v4);
+	}
+	LocalHostName = local4;
+	fd = BX_connect_by_number(name, &port, SERVICE_CLIENT, PROTOCOL_TCP, 0);
+	assert(fd >= 0 && family_of_peer(fd) == AF_INET);
+	assert(getsockname(fd, (struct sockaddr *)&from, &len) == 0);
+	assert(from.sf_family == AF_INET && from.sf_addr.s_addr == htonl(INADDR_LOOPBACK));
+	close(fd);
+	close(v6);
+	close(accept(v4, NULL, NULL));
+
+	/* Only 127.0.0.1 listens, and the local address is IPv6: ::1 is
+	 * refused, 127.0.0.1 is not tried from another address. */
+	LocalHostName = local6;
+	errno = 0;
+	assert(BX_connect_by_number(name, &port, SERVICE_CLIENT, PROTOCOL_TCP, 0) == -2);
+	assert(errno == EADDRNOTAVAIL);
+	assert(fcntl(v4, F_SETFL, O_NONBLOCK) == 0);
+	assert(accept(v4, NULL, NULL) == -1 && errno == EAGAIN);
+	close(v4);
+	LocalHostName = NULL;
+}
+
 #ifdef NON_BLOCKING_CONNECTS
 static void nonblocking(void)
 {
@@ -236,6 +278,7 @@ int main(void)
 	functions[GET_INT_VAR] = (Function_ptr)timeout_var;
 	functions[SET_NON_BLOCKING] = (Function_ptr)BX_set_non_blocking;
 	blocking();
+	bound();
 	nonblocking();
 #ifdef NON_BLOCKING_CONNECTS
 	puts("connect address fallback, blocking and nonblocking: PASS");
