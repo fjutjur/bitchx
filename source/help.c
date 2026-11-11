@@ -95,7 +95,13 @@ static	int	show_help (Window *window, char *name)
 	if (get_int_var(HELP_PAGER_VAR))
 		rows = window->display_size;
 
-	while (rows)
+	/*
+	 * Without the pager rows is 0 and the whole file is shown.  Coming
+	 * back with nothing read and "more to show" made help_prompt() ask
+	 * for the next page for ever; in dumb mode it does that by calling
+	 * itself, until the stack ran out.
+	 */
+	for (;;)
 	{
  		if (!fgets(line, 255, help_fp))
 		{
@@ -115,7 +121,8 @@ static	int	show_help (Window *window, char *name)
 			continue;
 
 		help_put_it(name, "%s", line);
-		rows--;
+		if (rows && --rows == 0)
+			break;
 	}
 
 	target_window = old_target_window;
