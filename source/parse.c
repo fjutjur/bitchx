@@ -228,15 +228,21 @@ int annoy_kicks(int list_type, char *to, char *from, char *ptr, NickList *nick)
 			malloc_strcpy(&host, FromUserHost);
 			if ((p = strchr(host, '@')))	/* fjutjur (FJU-57) */
 				*p++ = '\0';
-			/* A mask that cannot be made whole is not sent; the kick still is */
-			if ((mask = cluster_ban(from, FromUserHost)) &&
+			/*
+			 * A mask that cannot be made whole is not sent; the
+			 * kick still is, but only to one whole nick.
+			 */
+			if (!ban_nick_ok(from))
+				say("The nick %s cannot be used in a KICK; not kicked or banned", from);
+			else if ((mask = cluster_ban(from, FromUserHost)) &&
 			    ban_line(line, to, from, 1, mask))
 			{
 				send_to_server("%s", line);
 				if (get_int_var(AUTO_UNBAN_VAR))
 					add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, to, mask), NULL, current_window->refnum, "auto-unban");
 			}
-			send_to_server("KICK %s %s :%s", to, from, "\002Zmodem rocks\002");
+			if (ban_nick_ok(from))
+				send_to_server("KICK %s %s :%s", to, from, "\002Zmodem rocks\002");
 			new_free(&host);
 			kick_em = 1;
 		}
@@ -1150,11 +1156,19 @@ static	void p_channel(char *from, char **ArgList)
 						char *host = strchr(FromUserHost, '@') + 1, *mask;
 						char line[BAN_LINE_SIZE];
 
-						/* A mask that cannot be made whole is not sent; the kick still is */
-						if ((mask = cluster_ban(from, host)) &&
-						    ban_line(line, chan->channel, from, 0, mask))
-							send_to_server("%s", line);
-						send_to_server("KICK %s %s :\002Lame Ident detected\002", chan->channel, from);
+						/*
+						 * A mask that cannot be made whole is not
+						 * sent; the kick still is, to one whole nick.
+						 */
+						if (!ban_nick_ok(from))
+							say("The nick %s cannot be used in a KICK; not kicked or banned", from);
+						else
+						{
+							if ((mask = cluster_ban(from, host)) &&
+							    ban_line(line, chan->channel, from, 0, mask))
+								send_to_server("%s", line);
+							send_to_server("KICK %s %s :\002Lame Ident detected\002", chan->channel, from);
+						}
 					}
 				}
 			}

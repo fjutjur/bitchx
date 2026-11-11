@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ban masks made from what the server says about a user.
+"""Ban, kick and ignore masks made from what the server says about a user.
 
 Usage: python3 tests/ban_masks.py /absolute/path/to/BitchX
 Loopback server only.  Nick, user and host are as long as the server likes
@@ -7,20 +7,44 @@ and may hold any byte but NUL, CR and LF.  A ban mask made from them is
 sent whole or not at all: a mask cut to fit a buffer or a protocol line
 is a different mask (cut before the host, it bans the user everywhere),
 and a comma, a control character or a wildcard from the server changes
-what the mask says.  Whatever is refused, the user is told.
+what the mask says.  A nick that is not one whole nick is not kicked
+("KICK #c alice,bob" kicks two users), and an ignore is not made from a
+user@host such as "*@*".  Whatever is refused, the user is told.
+
+Every MODE line the client sends is parsed: its signs and mode letters
+must match its arguments, it may hold no more changes than the
+NUM_*MODES setting allows, and it may not be longer than the 510 bytes
+the server code sends whole.
 """
+import errno
+import fcntl
+import os
+import pty
+import queue
 import re
+import select
+import socket
+import struct
+import subprocess
+import tempfile
+import termios
+import threading
+import time
 import unittest
 
+import network_regression
 from network_regression import Client  # consumes the binary path
+from checkpass_ctcp import SavedClient
+from compat import utf8_locale
 
 # The longest line the client sends; send_to_server() cuts the rest.
 MAX_LINE = 510
 UNUSABLE = b"cannot be used in a ban mask"
 TOO_LONG = b"too long for a ban mask"
 NO_FIT = b"does not fit in a MODE line"
-DROPPED = b"Dropped a MODE line for #c"
-LONG_DOMAIN = "a." + "d" * 300 + ".com"
+NOT_KICKED = b"cannot be used in a KICK"
+DROPPED_CHANGE = b"Dropped a MODE change for #c"
+NOT_IGNORED = b"cannot be used in an ignore mask"
 # (nick, user, host): every one of these must be refused by every ban type.
 HOSTILE = [
     ("cu", "a,b", "h.example.com"),         # comma in the user
@@ -37,24 +61,46 @@ LONG_FOR = {
     "normal": [("hh", "i", "a." + "d" * 600 + ".com")],
 }
 GOOD = ("ok", "i", "h.example.com")
+# Modes that take an argument; "l" takes one only when set.
+WITH_ARG = set(b"beIkovh")
 
 
-class BanMasks(unittest.TestCase):
-    def setUp(self):
-        self.client = Client()
-        self.addCleanup(self.client.close)
+def changes(line):
+    """The (sign, mode, argument) changes of a MODE line, checking that
+    its signs, modes and arguments agree."""
+    words = line.split(b" ")
+    assert words[0] == b"MODE" and len(words) >= 3, line
+    args, found, sign = words[3:], [], None
+    for mode in words[2]:
+        if mode in b"+-":
+            sign = bytes([mode])
+            continue
+        assert sign, ("mode without a sign", line)
+        if mode in WITH_ARG or (mode == ord("l") and sign == b"+"):
+            assert args, ("mode without its argument", line)
+            found.append((sign, bytes([mode]), args.pop(0)))
+    assert not args, ("arguments without a mode", line)
+    assert all(arg for _, _, arg in found), ("empty argument", line)
+    return found
+
+
+class Fixture:
+    def setup(self, client):
+        self.client = client
+        self.addCleanup(self.finish)
         self.step = 0
-        # Replies are matched to USERHOST requests in order; the client's
-        # own request from connecting comes first.
-        self.assertIn(b"USERHOST bxreview", self.client.received)
-        self.client.send(b":s 302 bxreview :bxreview=+x@y\r\n")
-        self.barrier("own-userhost")
 
-    def tearDown(self):
+    def finish(self):
         c = self.client
+        if getattr(c, "finished", False):
+            return
+        c.finished = True
         if c.process.poll() is None:
             c.command("/quit regression complete")
-        c.process.wait(timeout=5)
+        try:
+            c.process.wait(timeout=5)
+        finally:
+            c.close()
         c.reader.join(timeout=2)
         self.assertEqual(c.process.returncode, 0, c.output[-3000:])
         self.assertNotIn(b"runtime error:", c.output)
@@ -64,20 +110,22 @@ class BanMasks(unittest.TestCase):
         self.step += 1
         self.client.barrier(f"{what}-{self.step}")
 
-    def join_as_op(self, members):
-        """Be an operator of #c with members, a list of (nick, user, host)."""
+    def join_as_op(self, members, channel="#c", listed=b""):
+        """Be an operator of channel with members, (nick, user, host),
+        and the NAMES and WHO replies in listed."""
         c = self.client
-        c.send(b":bxreview!x@y JOIN #c\r\n")
+        c.send(f":bxreview!x@y JOIN {channel}\r\n".encode() + listed)
         for nick, user, host in members:
-            c.send(f":{nick}!{user}@{host} JOIN #c\r\n".encode())
+            c.send(f":{nick}!{user}@{host} JOIN {channel}\r\n".encode())
         # The automatic bans want to see the operator status in WHO.
-        c.send(b":s MODE #c +o bxreview\r\n"
-               b":s 352 bxreview #c x y s bxreview H@ :0 review\r\n"
-               b":s 315 bxreview #c :End of WHO\r\n")
+        c.send(f":s MODE {channel} +o bxreview\r\n"
+               f":s 352 bxreview {channel} x y s bxreview H@ :0 review\r\n"
+               f":s 315 bxreview {channel} :End of WHO\r\n".encode())
         self.barrier("joined")
 
-    def sent(self, commands, server_lines=b""):
-        """Run commands; return (lines sent, output) for them."""
+    def sent(self, commands, server_lines=b"", max_changes=None):
+        """Run commands; return (lines sent, output) for them.  Every MODE
+        line is checked, and kept in self.changes."""
         c = self.client
         mark, out = len(c.received), len(c.output)
         for command in commands:
@@ -88,18 +136,48 @@ class BanMasks(unittest.TestCase):
         self.barrier("sent")
         lines = [line for line in c.received[mark:]
                  if not line.startswith((b"PING ", b"PONG "))]
+        self.changes = []
         for line in lines:
             self.assertLessEqual(len(line), MAX_LINE, line)
+            if line.startswith(b"MODE "):
+                found = changes(line)
+                if max_changes:
+                    self.assertLessEqual(len([f for f in found if f[1] in b"be"]),
+                                         max_changes, line)
+                self.changes.extend(found)
         return lines, bytes(c.output[out:])
 
-    def assert_whole(self, lines, masks):
-        """Each MODE line holds only masks from masks; all of them appear."""
-        found = []
-        for line in lines:
-            if line.startswith(b"MODE #c"):
-                words = line.split()
-                found.extend(w for w in words[3:] if b"!" in w)
-        self.assertEqual(sorted(found), sorted(m.encode() for m in masks), lines)
+    def assert_bans(self, expected, sign=b"+", mode=b"b"):
+        """The ban changes sent are exactly expected (masks)."""
+        found = sorted(arg for s, m, arg in self.changes if m in b"be")
+        self.assertEqual(found, sorted(m.encode() for m in expected), self.changes)
+        for s, m, arg in self.changes:
+            if m in b"be":
+                self.assertEqual((s, m), (sign, mode), self.changes)
+
+    @staticmethod
+    def kicks(lines):
+        return [l.split(b" ")[2] for l in lines if l.startswith(b"KICK ")]
+
+
+class BanMasks(Fixture, unittest.TestCase):
+    def setUp(self):
+        self.setup(Client())
+        # Replies are matched to USERHOST requests in order; the client's
+        # own request from connecting comes first.
+        self.assertIn(b"USERHOST bxreview", self.client.received)
+        self.client.send(b":s 302 bxreview :bxreview=+x@y\r\n")
+        self.barrier("own-userhost")
+
+    def test_mode_line_parser(self):
+        # The checks above must catch a line whose modes and masks
+        # disagree, as one with two masks and one "b".
+        for bad in (b"MODE #c +b *!*@a *!*@b", b"MODE #c +bb *!*@a",
+                    b"MODE #c b *!*@a"):
+            with self.subTest(line=bad):
+                self.assertRaises(AssertionError, changes, bad)
+        self.assertEqual(changes(b"MODE #c --b-e x y"),
+                         [(b"-", b"b", b"x"), (b"-", b"e", b"y")])
 
     def test_every_ban_type_refuses_hostile_parts(self):
         c = self.client
@@ -116,9 +194,9 @@ class BanMasks(unittest.TestCase):
                 modes = [line for line in lines if line.startswith(b"MODE #c")]
                 # Only the good member is banned, with the whole mask.
                 self.assertEqual(len(modes), 1, modes)
-                self.assertTrue(modes[0].startswith(b"MODE #c -o+b ok "), modes)
+                self.assertEqual(self.changes[0], (b"-", b"o", b"ok"))
                 if mask:
-                    self.assertEqual(modes[0].split()[-1], mask.encode())
+                    self.assertEqual(self.changes[1], (b"+", b"b", mask.encode()))
                 refused = output.count(UNUSABLE) + output.count(TOO_LONG)
                 self.assertEqual(refused, len(bad), output[-2000:])
 
@@ -136,29 +214,44 @@ class BanMasks(unittest.TestCase):
         # Long, valid hosts: more of their masks than fit in one line.
         long_ok = [(f"v{n}", "i", f"x.{n}{'d' * 100}.com") for n in range(6)]
         self.join_as_op(HOSTILE + [("lu", "u" * 600, "h.example.com")] + long_ok)
-        lines, output = self.sent(["/mb"])
-        masks = [f"*!*i@*.{n}{'d' * 100}.com" for n in range(6)]
+        lines, output = self.sent(["/mb"], max_changes=4)
         self.assertEqual(len([l for l in lines if l.startswith(b"MODE #c +")]), 2, lines)
-        self.assert_whole(lines, masks)
+        self.assert_bans([f"*!*i@*.{n}{'d' * 100}.com" for n in range(6)])
         refused = output.count(UNUSABLE) + output.count(TOO_LONG)
         self.assertEqual(refused, len(HOSTILE) + 1, output[-2000:])
 
+    def test_mass_ban_keeps_to_num_banmodes(self):
+        self.join_as_op([(f"s{n}", "i", f"h.example{n}.org") for n in range(9)])
+        for limit in (4, 1, 3):
+            with self.subTest(limit=limit):
+                self.client.command(f"/set NUM_BANMODES {limit}")
+                lines, output = self.sent(["/mb"], max_changes=limit)
+                self.assert_bans([f"*!*i@*.example{n}.org" for n in range(9)])
+                self.assertEqual(len(lines), -(-9 // limit), lines)
+
     def test_kickban_with_a_long_reason(self):
         # The kick and the ban went out as one line, cut in the ban mask.
-        self.join_as_op([GOOD, ("cu", "a,b", "h.example.com")])
+        # The parser drops a JOIN from a nick with a comma; NAMES and WHO
+        # can still list one.
+        self.join_as_op([GOOD, ("cu", "a,b", "h.example.com")], listed=
+                        b":s 353 bxreview = #c :alice,bob\r\n:s 366 bxreview #c :End\r\n"
+                        b":s 352 bxreview #c i h.example.com s alice,bob H :0 r\r\n")
         for command in ("kb", "bk"):
             with self.subTest(command=command):
                 lines, output = self.sent([f"/{command} ok " + "r" * 470])
-                self.assert_whole(lines, ["*!*i@*.example.com"])
-                self.assertEqual(len([l for l in lines if l.startswith(b"KICK #c ok :r")]), 1)
+                self.assert_bans(["*!*i@*.example.com"])
+                self.assertEqual(self.kicks(lines), [b"ok"])
         # Without a usable mask the kick still goes, the ban does not.
         lines, output = self.sent(["/kb cu go away"])
-        self.assert_whole(lines, [])
+        self.assert_bans([])
         self.assertEqual([l for l in lines if l.startswith(b"KICK")], [b"KICK #c cu :go away"])
         self.assertIn(UNUSABLE, output)
+        # A nick that is a list of nicks is neither kicked nor banned.
+        lines, output = self.sent(["/kb *bob go away"])
+        self.assertEqual([l for l in lines if l.startswith((b"KICK", b"MODE"))], [])
+        self.assertIn(NOT_KICKED, output)
 
     def test_ban_from_userhost_reply(self):
-        c = self.client
         self.join_as_op([])
         for user, host, mask in (("i", "h.example.com", "*!*i@*.example.com"),
                                  ("a,b", "h.example.com", None),
@@ -167,39 +260,47 @@ class BanMasks(unittest.TestCase):
             with self.subTest(user=user, host=host[:20]):
                 lines, output = self.sent(
                     ["/ban away"], f":s 302 x :away=+{user}@{host}\r\n".encode())
-                self.assert_whole(lines, [mask] if mask else [])
+                self.assert_bans([mask] if mask else [])
                 if not mask:
                     self.assertTrue(UNUSABLE in output or TOO_LONG in output, output)
 
-    def test_unban_sends_no_cut_mask(self):
+    def test_unban_splits_and_retries(self):
         c = self.client
         self.join_as_op([])
         bans = [f"*!*i@{n}{'b' * 180}.example.com" for n in range(4)]
-        c.send(b"".join(f":s MODE #c +b {ban}\r\n".encode() for ban in bans))
+        huge = "*!*@" + "z" * 500
+        c.send(b"".join(f":s MODE #c +b {ban}\r\n".encode() for ban in bans + [huge]))
         self.barrier("banned")
-        # Four bans in one line would be cut: the line is dropped instead.
-        lines, output = self.sent(["/unban *"])
-        self.assert_whole(lines, [])
-        self.assertIn(DROPPED, output)
-        # One per line fits.
-        c.send(b"".join(f":s MODE #c +b {ban}\r\n".encode() for ban in bans))
-        self.barrier("banned-again")
-        c.command("/set NUM_BANMODES 1")
-        lines, output = self.sent(["/unban *"])
-        self.assert_whole(lines, bans)
+        # Four of these do not fit one line: they go out in several.
+        # The one that does not fit even alone is refused, and stays
+        # on the list to be tried again: it is still on the server.
+        for attempt in range(2):
+            lines, output = self.sent(["/unban *"], max_changes=4)
+            self.assert_bans(bans if attempt == 0 else [], b"-")
+            self.assertEqual(output.count(DROPPED_CHANGE), 1, output[-1500:])
         # /unban <nick> finds the bans that match the user's address.
-        c.command("/set NUM_BANMODES 4")
-        bans = [f"*!*@*{'b' * 180}*{n}*" for n in range(4)]
+        bans = [f"*!*@*{'c' * 180}*{n}*" for n in range(4)]
         c.send(b"".join(f":s MODE #c +b {ban}\r\n".encode() for ban in bans))
         self.barrier("banned-by-pattern")
-        lines, output = self.sent(["/unban v"], f":s 302 x :v=+i@{'b' * 180}0123\r\n".encode())
-        self.assert_whole(lines, [])
-        self.assertIn(DROPPED, output)
-        c.command("/set NUM_BANMODES 2")
+        lines, output = self.sent(["/unban v"], f":s 302 x :v=+i@{'c' * 180}0123\r\n".encode(),
+                                  max_changes=4)
+        self.assert_bans(bans, b"-")
+
+    def test_send_hook_during_a_batch(self):
+        # A SEND_TO_SERVER hook runs commands while the batched MODE
+        # lines are sent; /op adds to the batch and flushes it.
+        c = self.client
+        self.join_as_op([("v", "i", "h.example.com")])
+        bans = [f"*!*@b{n}.example.com" for n in range(4)]
         c.send(b"".join(f":s MODE #c +b {ban}\r\n".encode() for ban in bans))
-        self.barrier("banned-by-pattern-again")
-        lines, output = self.sent(["/unban v"], f":s 302 x :v=+i@{'b' * 180}0123\r\n".encode())
-        self.assert_whole(lines, bans)
+        self.barrier("banned")
+        c.command("/set NUM_BANMODES 1")
+        c.command("/on -send_to_server * {if (!hooked) {@hooked=1;op v}}")
+        lines, output = self.sent(["/unban *"])
+        self.assertEqual([l for l in lines if l.startswith(b"MODE")],
+                         # The hook runs before the line it is called for.
+                         [b"MODE #c +o v"]
+                         + [b"MODE #c -b " + b.encode() for b in bans])
 
     def test_auto_bans(self):
         c = self.client
@@ -209,23 +310,252 @@ class BanMasks(unittest.TestCase):
         c.command("/cset #c ANNOY_KICK ON")
         c.command("/cset #c LAMEIDENT ON")
         self.barrier("protecting")
-        for user, host, mask in (("i", "h.example.com", "*!*i@*.example.com"),
-                                 ("a,b", "h.example.com", None),
-                                 ("i", "x,y.example.com", None),
-                                 ("i", "h" * 400, None)):
-            with self.subTest(path="zmodem", user=user, host=host[:20]):
-                lines, output = self.sent([], f":z!{user}@{host} JOIN #c\r\n"
-                                              f":z!{user}@{host} PRIVMSG #c :0000027fed\r\n"
-                                              f":z!{user}@{host} PART #c\r\n".encode())
-                self.assert_whole(lines, [mask] if mask else [])
-                self.assertEqual(len([l for l in lines if l.startswith(b"KICK #c z ")]), 1)
-        for host, mask in (("h.example.com", "*!*@*.example.com"),
+        for nick, user, host, mask in (
+                ("z", "i", "h.example.com", "*!*i@*.example.com"),
+                ("z", "a,b", "h.example.com", None),
+                ("z", "i", "x,y.example.com", None),
+                ("z", "i", "h" * 400, None),
+                ("y*z", "i", "h.example.com", None)):
+            with self.subTest(path="zmodem", nick=nick, user=user, host=host[:20]):
+                lines, output = self.sent([], f":{nick}!{user}@{host} JOIN #c\r\n"
+                                              f":{nick}!{user}@{host} PRIVMSG #c :0000027fed\r\n"
+                                              f":{nick}!{user}@{host} PART #c\r\n".encode())
+                self.assert_bans([mask] if mask else [])
+                self.assertEqual(self.kicks(lines), [nick.encode()] if nick == "z" else [])
+                if nick != "z":
+                    self.assertIn(NOT_KICKED, output)
+        for nick, host, mask in (("l", "h.example.com", "*!*@*.example.com"),
+                                 ("l", "x,y.example.com", None), ("l", "h" * 400, None),
+                                 ("k*l", "h.example.com", None)):
+            with self.subTest(path="lame ident", nick=nick, host=host[:20]):
+                lines, output = self.sent([], f":{nick}!i\x02d@{host} JOIN #c\r\n"
+                                              f":{nick}!i\x02d@{host} PART #c\r\n".encode())
+                self.assert_bans([mask] if mask else [])
+                self.assertEqual(self.kicks(lines), [nick.encode()] if nick == "l" else [])
+                if nick != "l":
+                    self.assertIn(NOT_KICKED, output)
+
+    def test_ctcp_flood(self):
+        c = self.client
+        for setting in ("FLOOD_PROTECTION ON", "CTCP_FLOOD_PROTECTION ON",
+                        "CTCP_FLOOD_AFTER 2", "CTCP_FLOOD_RATE 100",
+                        "IGNORE_TIME 600", "FLOOD_KICK ON", "NO_CTCP_FLOOD OFF"):
+            c.command(f"/set {setting}")
+        # (The parser drops a PRIVMSG from a nick with a comma.)
+        self.join_as_op([("f", "u", "h.example.com"), ("g", "*", "*"),
+                         ("w", "u", "x,y.example.com")])
+        for nick, user, host, mask, ignore in (
+                ("f", "u", "h.example.com", "*!*u@*.example.com", "*!*u@h.example.com"),
+                ("g", "*", "*", None, None),
+                ("w", "u", "x,y.example.com", None, None)):
+            with self.subTest(nick=nick):
+                flood = f":{nick}!{user}@{host} PRIVMSG #c :\x01VERSION\x01\r\n" * 6
+                lines, output = self.sent([], flood.encode())
+                self.assert_bans([mask] if mask else [])
+                self.assertEqual(self.kicks(lines), [nick.encode()])
+                c.command("/eval echo $toupper(igmask) <$igmask(*)>")
+                self.barrier("listed")
+                found = re.findall(rb"IGMASK <([^>]*)>", bytes(c.output))[-1]
+                if ignore:
+                    self.assertEqual(found, ignore.encode())
+                    c.command("/eval ignore $igmask(*) none")
+                else:
+                    self.assertEqual(found, b"")
+                    self.assertIn(NOT_IGNORED, output)
+
+    def test_join_flood(self):
+        c = self.client
+        c.command("/set FLOOD_PROTECTION ON")
+        self.join_as_op([])
+        for nick, host, mask in (("j", "h.example.com", "*!*j@*.example.com"),
+                                 ("k", "x,y.example.com", None),
+                                 ("m*n", "h.example.com", None)):
+            with self.subTest(nick=nick, host=host):
+                who = f":{nick}!{nick}@{host}"
+                c.send(f"{who} JOIN #c\r\n".encode())
+                lines, output = self.sent([], f"{who} PART #c\r\n{who} JOIN #c\r\n".encode() * 6)
+                self.assert_bans([mask] if mask else [])
+                kicked = self.kicks(lines)
+                self.assertTrue(set(kicked) <= {nick.encode()}, lines)
+                if "*" in nick:
+                    self.assertEqual(kicked, [])
+                    self.assertIn(UNUSABLE, output)
+                else:
+                    self.assertTrue(kicked, lines)
+
+
+class SavedLists(Fixture, unittest.TestCase):
+    def test_protected_user_ban(self):
+        self.setup(SavedClient(b"ADDUSER prot!*@prot.example.com * PBAN\n"))
+        c = self.client
+        c.op_channel(b"#c")
+        c.send(b":prot!p@prot.example.com JOIN #c\r\n")
+        self.barrier("protected")
+        for host, mask in (("h.example.com", "*!*u@*.example.com"),
                            ("x,y.example.com", None), ("h" * 400, None)):
-            with self.subTest(path="lame ident", host=host[:20]):
-                lines, output = self.sent([], f":l!i\x02d@{host} JOIN #c\r\n"
-                                              f":l!i\x02d@{host} PART #c\r\n".encode())
-                self.assert_whole(lines, [mask] if mask else [])
-                self.assertEqual(len([l for l in lines if l.startswith(b"KICK #c l ")]), 1)
+            with self.subTest(host=host[:20]):
+                lines, output = self.sent([], f":k!u@{host} JOIN #c\r\n"
+                                              f":k!u@{host} KICK #c prot :bye\r\n"
+                                              f":prot!p@prot.example.com JOIN #c\r\n"
+                                              f":k!u@{host} PART #c\r\n".encode())
+                self.assert_bans([mask] if mask else [])
+
+    def test_auto_shitlist(self):
+        self.setup(SavedClient(b""))
+        c = self.client
+        c.op_channel(b"#c")
+        long_user = "u" * 600
+        c.send(f":s1!i@h.example.com JOIN #c\r\n:s2!{long_user}@h.example.com JOIN #c\r\n".encode())
+        self.barrier("joined")
+        lines, output = self.sent(["/fuck s1 bye", "/fuck s2 bye", "/shitlist"])
+        # Both get the "better" ban; only the first mask fits a MODE line
+        # as a shitlist entry.
+        # The new shitlist entry bans s1 at once, with its own mask.
+        self.assert_bans(["*!*i@*.example.com", "*!*uuuuuuuuu@*.example.com",
+                          "s1!*i@h.example.com"])
+        self.assertIn(b"s1!*i@h.example.com", output)
+        self.assertNotIn(b"s2!*", output)
+        self.assertIn(NO_FIT, output)
+
+
+
+class PtyClient:
+    """The client on a terminal, for what dumb mode cannot do: there a
+    line read from stdin is always a command, and /TBAN asks a question.
+    It offers what Fixture uses of network_regression.Client."""
+    def __init__(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="bitchx-pty-")
+        self.path = home = self.temp.name
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(1)
+        self.listener.settimeout(10)
+        port = self.listener.getsockname()[1]
+        self.master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("IRC") and k not in ("DISPLAY", "STY")}
+        env.update(HOME=home, IRCLIB=home, IRCPATH=home, TERM="xterm",
+                   LC_ALL=utf8_locale())
+        self.process = subprocess.Popen(
+            [network_regression.BINARY, "-A", "-q", "-n", "bxreview",
+             f"127.0.0.1:{port}"], cwd=home, env=env, stdin=slave,
+            stdout=slave, stderr=slave, start_new_session=True)
+        os.close(slave)
+        self.output = bytearray()
+        self.received = []
+        self.lines = queue.Queue()
+        self.connection = None
+        self.done = False
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+        try:
+            self.connection, _ = self.listener.accept()
+            self.connection.settimeout(0.2)
+            threading.Thread(target=self._read_wire, daemon=True).start()
+            self.wait_wire(lambda line: line.startswith(b"USER "))
+            self.send(b":s 001 bxreview :Welcome\r\n:s 376 bxreview :End\r\n"
+                      b":s 302 bxreview :bxreview=+x@y\r\n")
+            self.command("/set AUTO_RECONNECT OFF")
+            self.barrier("ready")
+        except BaseException:
+            self.close()
+            raise
+
+    def _read(self):
+        while not self.done:
+            if select.select([self.master], [], [], 0.1)[0]:
+                try:
+                    data = os.read(self.master, 65536)
+                except OSError:
+                    return
+                if not data:
+                    return
+                self.output.extend(data)
+
+    def _read_wire(self):
+        pending = b""
+        while True:
+            try:
+                data = self.connection.recv(65536)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if not data:
+                return
+            pending += data
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                line = line.rstrip(b"\r")
+                self.received.append(line)
+                self.lines.put(line)
+
+    def send(self, data):
+        self.connection.sendall(data)
+
+    def command(self, line):
+        os.write(self.master, line.encode() + b"\r")
+
+    def wait_wire(self, predicate, timeout=8):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.process.poll() is not None:
+                raise AssertionError(f"client exited {self.process.returncode}")
+            try:
+                line = self.lines.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if predicate(line):
+                return line
+        raise AssertionError("missing IRC response")
+
+    def barrier(self, marker):
+        self.command("/quote PING :" + marker)
+        self.wait_wire(lambda line: line == b"PING :" + marker.encode())
+        self.send(b"PING :" + marker.encode() + b"\r\n")
+        self.wait_wire(lambda line: line.startswith(b"PONG ") and marker.encode() in line)
+
+    def close(self):
+        if self.process.poll() is None:
+            try:
+                self.command("/quit regression complete")
+                self.process.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                self.process.kill()
+                self.process.wait(timeout=5)
+        self.done = True
+        self.reader.join(timeout=2)
+        if self.connection:
+            self.connection.close()
+        self.listener.close()
+        os.close(self.master)
+        self.temp.cleanup()
+
+
+class OnTerminal(Fixture, unittest.TestCase):
+    def test_tban_removes_bans_and_exemptions(self):
+        self.setup(PtyClient())
+        c = self.client
+        self.join_as_op([])
+        huge = "*!*@" + "z" * 500
+        c.send(b":s MODE #c +b *!*@one.example.com\r\n"
+               b":s MODE #c +b " + huge.encode() + b"\r\n"
+               b":s MODE #c +e *!*@ex1.example.com\r\n"
+               b":s MODE #c +e *!*@ex2.example.com\r\n")
+        self.barrier("listed")
+        # /TBAN numbers the bans, then the exemptions, and asks which to
+        # remove.  The one too long for a MODE line is refused.
+        lines, output = self.sent(["/tban", "1-2"], max_changes=4)
+        self.assert_bans(["*!*@one.example.com"], b"-")
+        self.assertIn(DROPPED_CHANGE, output)
+        # The refused ban is still listed, as number 1; the sent one is
+        # not.  Exemptions are removed with -e.
+        lines, output = self.sent(["/tban", "2-3"], max_changes=4)
+        self.assert_bans(["*!*@ex1.example.com", "*!*@ex2.example.com"], b"-", b"e")
+        lines, output = self.sent(["/tban", "1"])
+        self.assert_bans([])
+        self.assertIn(DROPPED_CHANGE, output)
 
 
 if __name__ == "__main__":

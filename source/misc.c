@@ -704,13 +704,15 @@ int t = 0;
 				t1 = LOCAL_COPY(nick->host);
 				host = strchr(t1, '@');
 				*host++ = 0;
-				/* A mask that cannot be sent whole is not; the kick still is */
+				/* A mask that cannot be sent whole is not; the kick still is, to a whole nick */
 				if ((banstr = ban_it(nick->nick, t1, host, nick->ip)) &&
 				    ban_line(line, chan->channel, nick->nick, 1, banstr))
 					send_to_server("%s", line);
 				else
 					banstr = NULL;
-				send_to_server("KICK %s %s :\002Join flood\002 (%d joins in %dsecs of %dsecs)", chan->channel, nick->nick, get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET), t, get_cset_int_var(chan->csets, JOINFLOOD_TIME_CSET));
+				/* ban_it() has said so when the nick is not one whole nick */
+				if (ban_nick_ok(nick->nick))
+					send_to_server("KICK %s %s :\002Join flood\002 (%d joins in %dsecs of %dsecs)", chan->channel, nick->nick, get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET), t, get_cset_int_var(chan->csets, JOINFLOOD_TIME_CSET));
 				if (banstr && get_int_var(AUTO_UNBAN_VAR))
 					add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, chan->channel, banstr), NULL, current_window->refnum, "join-flood");
 			}
