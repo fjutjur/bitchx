@@ -1475,8 +1475,6 @@ void 	remove_from_server_list (int i)
 	if (i < 0 || i >= number_of_servers)
 		return;
 
-	say("Deleting server [%d]", i);
-
 	clean_server_queues(i);
 
 	new_free(&server_list[i].name);
@@ -1573,6 +1571,8 @@ void 	remove_from_server_list (int i)
 	while ((traverse_all_windows(&tmp)))
 		if (tmp->server > i)
 			tmp->server--;
+	/* Last: a hook on the message may delete servers in turn. */
+	say("Deleting server [%d]", i);
 }
 
 
