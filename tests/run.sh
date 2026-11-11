@@ -112,6 +112,8 @@ run() {
     esac
 }
 for test in private_file download_file display-boundaries identd-request test_sasl; do
+run() { printf '\nRunning %s\n' "$*"; timeout 240 "$@"; }
+for test in private_file download_file display-boundaries identd-request test_sasl checkpass; do
     run sh "tests/$test.sh"
 done
 run python3 tests/network_regression.py "$client"
@@ -130,6 +132,7 @@ if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
         run python3 tests/nonblocking_runtime.py "$client" --without-ssl
     fi
 fi
+run python3 tests/checkpass_ctcp.py "$client"
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"
