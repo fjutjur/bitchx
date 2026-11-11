@@ -1,6 +1,20 @@
 /* The resolver helpers of network.c under the sanitizers.  Only numeric
  * addresses are looked up, so nothing is sent to a name server. */
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netdb.h>
+
+/* network.c is compiled against these, so that a result no real resolver
+ * gives (an address too large for the caller) can be handed to it and the
+ * release of every result can be counted. */
+static int test_getaddrinfo(const char *, const char *, const struct addrinfo *,
+			    struct addrinfo **);
+static void test_freeaddrinfo(struct addrinfo *);
+#define getaddrinfo test_getaddrinfo
+#define freeaddrinfo test_freeaddrinfo
 #include "../source/network.c"
+#undef getaddrinfo
+#undef freeaddrinfo
 #include <assert.h>
 
 char hostname[NAME_LEN + 1];
@@ -9,6 +23,37 @@ char empty_string[] = "";
 int use_socks;
 static Function_ptr functions[1000];
 Function_ptr *global = functions;
+
+static struct addrinfo oversized;
+static char oversized_address[sizeof(struct sockaddr_foobar) + 8];
+static int given, released;
+
+static int test_getaddrinfo(const char *node, const char *service,
+			    const struct addrinfo *hints, struct addrinfo **res)
+{
+	int rc;
+
+	if (node && !strcmp(node, "oversized.test"))
+	{
+		memset(&oversized, 0, sizeof oversized);
+		oversized.ai_family = AF_UNSPEC;
+		oversized.ai_addrlen = sizeof oversized_address;
+		oversized.ai_addr = (struct sockaddr *)oversized_address;
+		*res = &oversized;
+		given++;
+		return 0;
+	}
+	if (!(rc = getaddrinfo(node, service, hints, res)))
+		given++;
+	return rc;
+}
+
+static void test_freeaddrinfo(struct addrinfo *res)
+{
+	released++;
+	if (res != &oversized)
+		freeaddrinfo(res);
+}
 
 int main(void)
 {
@@ -41,6 +86,15 @@ int main(void)
 	*nothing = 0;
 	assert(*BX_one_to_another(nothing) == 0);
 	free(nothing);
+
+#ifdef IPV6
+	/* A result that does not fit is refused and still released; so far
+	 * every result handed out has been. */
+	assert(given == released);
+	assert(lame_resolv("oversized.test", &buffer) == -1);
+	assert(BX_lookup_host("oversized.test") == NULL);
+	assert(given == released);
+#endif
 
 	puts("resolver helpers stay inside their buffers: PASS");
 	return 0;
