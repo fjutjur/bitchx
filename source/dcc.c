@@ -685,6 +685,53 @@ static void dcc_tls_handshake(int s)
 }
 #endif
 
+/*
+ * May this DCC be written to?  Not while its TLS handshake is running:
+ * the peer would get plaintext in the middle of it.  dcc_write() asks,
+ * and every write to a DCC CHAT or BOT socket goes through dcc_write().
+ */
+int dcc_may_write(int fd)
+{
+#ifdef HAVE_LIBSSL
+	SocketList *sl;
+
+	if (check_socket(fd) && (sl = get_socket(fd))->ssl_fd)
+		return !dcc_tls_pending(sl) && SSL_is_init_finished(sl->ssl_fd);
+#endif
+	return 1;
+}
+
+/*
+ * Write to a DCC socket, through TLS if it has it, else with send().
+ * Returns what send() or SSL_write() does, or -1.  A TLS write that
+ * fails cannot be finished later with other data (OpenSSL keeps the
+ * record that did not go out), so the connection is shut down and the
+ * read callback then closes the DCC as for a peer that hung up.  Nothing
+ * is closed or printed here: callers walk the socket list and may use
+ * this socket again after us.
+ */
+int dcc_write(int fd, const char *buf, int len)
+{
+#ifdef HAVE_LIBSSL
+	SocketList *sl;
+
+	if (check_socket(fd) && (sl = get_socket(fd))->ssl_fd)
+	{
+		if (!dcc_may_write(fd))
+			return -1;
+		if (len <= 0)
+			return 0;
+		ERR_clear_error();
+		if (SSL_write(sl->ssl_fd, buf, len) == len)
+			return len;
+		ERR_clear_error();
+		shutdown(fd, SHUT_RDWR);
+		return -1;
+	}
+#endif
+	return send(fd, buf, len, 0);
+}
+
 DCC_int *BX_dcc_create(char *nick, char *filename, char *passwd, unsigned long filesize, int port, int type, unsigned long flags, void (*func)(int))
 {
 
@@ -1287,18 +1334,15 @@ char		thing = 0;
 		{
 			int fd = s->is_read;
 
-			ERR_clear_error();
-			if (SSL_write(s->ssl_fd, tmp, len) != len)
+			if (dcc_write(fd, tmp, len) != len)
 			{
 				/*
-				 * The socket is non-blocking.  A record that did not
-				 * go out whole cannot be finished with another line,
-				 * so the chat cannot go on: close it, then say so.
+				 * The chat cannot go on (see dcc_write()): close it
+				 * now, then say so.
 				 */
 				erase_dcc_info(fd, 0, NULL);
 				close_socketread(fd);
 				put_it("%s", convert_output_format("$G %RDCC%n $0 to $1 not sent: write failed, connection closed", "%s %s", dcc_types[type]->name, user));
-				SSL_show_errors();
 				return;
 			}
 		}

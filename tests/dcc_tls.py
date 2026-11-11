@@ -478,6 +478,114 @@ def teardown_frees():
         finish(c)
 
 
+def offer_and_connect(c, kind, nick):
+    """/dcc <kind> <nick> without TLS; return a socket connected to it."""
+    c.command(f"/dcc {kind} {nick}")
+    offer = c.wait_wire(lambda l: l.startswith(f"PRIVMSG {nick} :\x01DCC ".encode()))
+    port = int(offer.rstrip(b"\x01").split()[-1])
+    return socket.create_connection(("127.0.0.1", port), timeout=5)
+
+
+def read_until(sock, marker, got=b""):
+    sock.settimeout(5)
+    while marker not in got:
+        block = sock.recv(65536)
+        assert block, (marker, got)
+        got += block
+    return got
+
+
+def silent(sock, seconds=1.0):
+    """Nothing arrives on sock for a while (and it is not closed)."""
+    sock.settimeout(seconds)
+    try:
+        data = sock.recv(65536)
+    except socket.timeout:
+        return True
+    raise AssertionError(f"received {data!r}")
+
+
+def pending_writers():
+    """Nothing is written to a CHAT or BOT whose TLS handshake is running:
+    not a /msg, not /csay, not the "whom" that a partyline user's .whom
+    sends to every bot."""
+    c = start_client()
+    socks = []
+    try:
+        c.command("/dcc bot -ssl peerbot")
+        offer = c.wait_wire(lambda l: l.startswith(b"PRIVMSG peerbot :\x01DCC "))
+        port = int(offer.rstrip(b"\x01").split()[-1])
+        bot = socket.create_connection(("127.0.0.1", port), timeout=5)
+        socks.append(bot)
+        chat = we_offer(c)
+        socks.append(chat)
+        c.barrier("both-pending")
+        party = offer_and_connect(c, "chat", "peerc")
+        socks.append(party)
+        party.sendall(b".chat\n")
+        read_until(party, b"TwilightZone")
+        party.sendall(b".whom\n")
+        read_until(party, b"peerc")
+        c.command("/msg =peer early-line")
+        c.command("/csay early-csay")
+        c.barrier("writes-tried")
+        silent(bot)
+        silent(chat)
+        print("PASS nothing written to a CHAT or BOT while its handshake runs", flush=True)
+    finally:
+        for sock in socks:
+            sock.close()
+        finish(c)
+
+
+def established_writers():
+    """Bot-link and partyline output to a TLS BOT or CHAT goes through TLS.
+    The peers decrypt everything they get; a plaintext line in the stream
+    would fail."""
+    c = start_client({"OPENSSL_CONF": str(openssl_conf())})
+    socks = []
+    try:
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+        c.send(f":peerbot!u@h PRIVMSG bxreview :\x01DCC BOT chat 2130706433 {port}\x01\r\n".encode())
+        c.barrier("bot-offer-seen")
+        c.command("/dcc bot -ssl peerbot")
+        conn, _ = listener.accept()
+        listener.close()
+        socks.append(conn)
+        conn.settimeout(5)
+        bot = TLSPeer(conn, adh_context())
+        wait_output(c, b"DCC-CONNECTED peerbot BOT")
+
+        conn2 = we_accept(c)
+        socks.append(conn2)
+        conn2.settimeout(5)
+        chat = TLSPeer(conn2, adh_context())
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        chat.call(chat.tls.write, b".chat\n")
+        assert b"TwilightZone" in chat.read_until(b"TwilightZone")
+        assert b"join bxreview peer 0" in bot.read_until(b"join bxreview peer 0")
+
+        party = offer_and_connect(c, "chat", "peerc")
+        socks.append(party)
+        party.sendall(b".chat\n")
+        read_until(party, b"TwilightZone")
+        assert b"peerc" in chat.read_until(b"peerc")      # chanout_but()
+        party.sendall(b".whom\n")
+        assert b"whom" in bot.read_until(b"whom ")       # dcc_printf()
+        c.command("/csay csay-text")
+        assert b"csay-text" in bot.read_until(b"csay-text")
+        assert b"csay-text" in chat.read_until(b"csay-text")
+        print("PASS bot-link and partyline output to TLS links is encrypted", flush=True)
+    finally:
+        for sock in socks:
+            sock.close()
+        finish(c)
+
+
 def high_descriptor():
     """The connected socket's descriptor is too high for select(): the
     socket cannot be registered, so TLS must not be started on it."""
@@ -526,6 +634,8 @@ CASES = {
     "high-descriptor": high_descriptor,
     "late-flight": late_flight,
     "teardown-frees": teardown_frees,
+    "pending-writers": pending_writers,
+    "established-writers": established_writers,
 }
 
 try:
