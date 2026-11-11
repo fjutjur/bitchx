@@ -1044,7 +1044,8 @@ int 		text_to_process (int proc_index, const char *text, int show)
 	my_buffer = alloca(strlen(text) + 2);
 	strcpy(my_buffer, text);
 	strcat(my_buffer, "\n");
-	write(proc->p_stdin, my_buffer, strlen(my_buffer));
+	if (write(proc->p_stdin, my_buffer, strlen(my_buffer)) == -1)
+		say("Unable to write to process %d: %s", proc_index, strerror(errno));
 	set_prompt_by_refnum(proc->refnum, empty_string);
 
 	return (0);
