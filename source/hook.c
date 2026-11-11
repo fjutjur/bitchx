@@ -54,7 +54,7 @@ typedef struct numericlist_stru
 {
 struct	numericlist_stru *next;
 	int	numeric;
-	char	name[4];
+	char	name[12];
 	Hook	*list;
 	char	*filename;
 } NumericList;
@@ -761,12 +761,10 @@ static int show_numeric_list (int numeric)
 {
 	NumericList *tmp;
 	Hook	*list;
-	char	buf[4];
 	int	cnt = 0;
 
 	if (numeric)
 	{
-		sprintf(buf, "%3.3d", numeric);
 		if ((tmp = find_numeric_list(numeric)))
 		{
 			for (list = tmp->list; list; list = list->next, cnt++)
