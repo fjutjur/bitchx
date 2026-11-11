@@ -232,6 +232,9 @@ void	BX_close_server (int cs_index, char *message)
 	/* fjutjur (FJU-57): free it even when the socket is already closed */
 	tls_drop(cs_index);
 #endif
+#ifdef NON_BLOCKING_CONNECTS
+	connect_alt_free(&server_list[cs_index].connect_alt);
+#endif
 	if (server_list[cs_index].write > -1)
 		new_close(server_list[cs_index].write);
 	if (server_list[cs_index].read > -1)
@@ -324,6 +327,10 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 			deadline.tv_sec += get_int_var(CONNECT_TIMEOUT_VAR);
 			if (time_cmp(wake_time, &deadline) > 0)
 				*wake_time = deadline;
+			/* Earlier, if another address is waiting for its turn. */
+			if (server_list[i].connect_alt &&
+			    time_cmp(wake_time, &server_list[i].connect_alt_time) > 0)
+				*wake_time = server_list[i].connect_alt_time;
 		}
 #endif
 		if (is_server_connected(i))
@@ -494,6 +501,72 @@ static void reconnect_server(int servernum)
 	try_connect(servernum, server_list[servernum].old_server);
 }
 
+/* Record the local address of a server's socket. */
+static void server_local_address(int server, int des)
+{
+	struct sockaddr_foobar *localaddr = &server_list[server].local_sockname;
+	socklen_t address_len = sizeof(struct sockaddr_foobar);
+
+	memset(localaddr, 0, sizeof(*localaddr));
+	getsockname(des, (struct sockaddr *) localaddr, &address_len);
+	if ((server_list[server].local_addr.sf_family = localaddr->sf_family) == AF_INET)
+		memcpy(&server_list[server].local_addr.sf_addr, &localaddr->sf_addr, sizeof(struct in_addr));
+#ifdef IPV6
+	else
+		memcpy(&server_list[server].local_addr.sf_addr6, &localaddr->sf_addr6, sizeof(struct in6_addr));
+#endif
+}
+
+#ifdef NON_BLOCKING_CONNECTS
+/*
+ * While other addresses of a pending connect are waiting, the current one
+ * gets an equal share of what is left of CONNECT_TIMEOUT, at least a
+ * second, so that an address that never answers cannot use all of it.
+ */
+static void server_address_deadline(int i)
+{
+	int timeout = get_int_var(CONNECT_TIMEOUT_VAR);
+	double share;
+
+	get_time(&server_list[i].connect_alt_time);
+	if (timeout <= 0 || !server_list[i].connect_alt)
+		return;
+	share = (timeout - time_since(&server_list[i].connect_time)) /
+		(connect_alt_left(server_list[i].connect_alt) + 1);
+	server_list[i].connect_alt_time.tv_sec += share < 1 ? 1 : (long)share;
+}
+
+/*
+ * The pending TCP connect of server i failed, or used up its share of the
+ * time.  Go on to the next address its name resolved to, if there is one.
+ * The entry, its name and its descriptor number stay the same, so a TLS
+ * certificate is still checked against the name the user asked for.
+ * Returns 0 when nothing new was started.
+ */
+static int server_next_address(int i)
+{
+	int des = server_list[i].write;
+
+	if (!server_list[i].connect_alt)
+		return 0;
+	/* Only a TCP connect that is still pending can be replaced. */
+	if (!server_list[i].connect_wait || des < 0 || server_list[i].read != des
+#ifdef HAVE_LIBSSL
+	    || server_list[i].ssl_fd
+#endif
+	   )
+	{
+		connect_alt_free(&server_list[i].connect_alt);
+		return 0;
+	}
+	if (connect_next_address(des, &server_list[i].connect_alt) < 0)
+		return 0;
+	server_local_address(i, des);
+	server_address_deadline(i);
+	return 1;
+}
+#endif
+
 /* Check for a nonblocking connection that has been around
  * for more than CONNECT_TIMEOUT_VAR seconds without connecting
  */
@@ -508,6 +581,11 @@ static void scan_nonblocking(void)
 	
 	for (i = 0; i < number_of_servers; i++)
 	{
+		/* An address that has had its share gives way to the next. */
+		if (server_list[i].connect_alt &&
+		    time_since(&server_list[i].connect_time) < connect_timeout &&
+		    time_since(&server_list[i].connect_alt_time) >= 0)
+			server_next_address(i);
 		if (((server_list[i].read > -1) ||
 		     (server_list[i].write > -1)) &&
 		    !(server_list[i].login_flags & SF_LOGGED_IN) &&
@@ -515,6 +593,7 @@ static void scan_nonblocking(void)
 #ifdef HAVE_LIBSSL
 			tls_drop(i);	/* fjutjur (FJU-57): don't reuse a stale handshake */
 #endif
+			connect_alt_free(&server_list[i].connect_alt);
 			if (server_list[i].read > -1)
 				new_close(server_list[i].read);
 			if (server_list[i].write > -1)
@@ -652,6 +731,9 @@ static int finish_tls_connect(int refnum)
  */
 static int finalize_server_connect(int refnum, int c_server)
 {
+#ifdef NON_BLOCKING_CONNECTS
+	connect_alt_free(&server_list[refnum].connect_alt);
+#endif
 	if (serv_open_func)
 		(*serv_open_func)(refnum, server_list[refnum].local_addr, server_list[refnum].port);
 	if ((c_server > -1) && (c_server != refnum))
@@ -880,6 +962,9 @@ void	do_server (fd_set *rd, fd_set *wr)
 			 * leaves it in the fd set forever; SO_ERROR completes the check. */
 			if (getsockopt(des, SOL_SOCKET, SO_ERROR, &socket_error, &error_len) < 0)
 				socket_error = errno;
+			/* Not a failure yet if the name has another address. */
+			if (socket_error && server_next_address(i))
+				continue;
 			if (socket_error)
 			{
 				int try_once = server_list[i].try_once;
@@ -1685,8 +1770,10 @@ static	int	connect_to_server_direct (char *server_name, int port, unsigned long 
 {
 	int		new_des, refnum;
 	struct sockaddr_foobar	*localaddr;
-	socklen_t	address_len;
 	unsigned short	this_sucks;
+#ifdef NON_BLOCKING_CONNECTS
+	struct connect_alt *alt = NULL;
+#endif
 
 
 #ifdef WDIDENT
@@ -1739,7 +1826,7 @@ noidentwd:
 #endif
 
 #ifdef NON_BLOCKING_CONNECTS
-	new_des = connect_by_number(server_name, &this_sucks, SERVICE_CLIENT, PROTOCOL_TCP, 1);
+	new_des = connect_by_number_alt(server_name, &this_sucks, SERVICE_CLIENT, PROTOCOL_TCP, 1, &alt);
 #else
 	new_des = connect_by_number(server_name, &this_sucks, SERVICE_CLIENT, PROTOCOL_TCP, 0);
 #endif
@@ -1766,6 +1853,9 @@ noidentwd:
 	if ((refnum = find_server_slot(stamp)) < 0)
 	{
 		close(new_des);
+#ifdef NON_BLOCKING_CONNECTS
+		connect_alt_free(&alt);
+#endif
 #ifdef WDIDENT
 		if(candofilestuff)
 			remove(lockfile);
@@ -1777,16 +1867,7 @@ noidentwd:
 	memset(localaddr, 0, sizeof(*localaddr));
 
 	if (*server_name != '/')
-	{
-		address_len = sizeof(struct sockaddr_foobar);
-		getsockname(new_des, (struct sockaddr *) localaddr, &address_len);
-		if ((server_list[from_server].local_addr.sf_family = localaddr->sf_family) == AF_INET)
-			memcpy(&server_list[from_server].local_addr.sf_addr, &localaddr->sf_addr, sizeof(struct in_addr));
-#ifdef IPV6
-		else
-			memcpy(&server_list[from_server].local_addr.sf_addr6, &localaddr->sf_addr6, sizeof(struct in6_addr));
-#endif
-       	}
+		server_local_address(from_server, new_des);
 #ifdef WDIDENT
 	if(candofilestuff && (fp = fopen(lockfile, "w")) )
 	{
@@ -1804,6 +1885,10 @@ noidentwd:
 	server_match_exact = 1;
 	add_to_server_list(server_name, port, NULL, NULL, NULL, 0, 1);
 	server_match_exact = 0;
+#ifdef NON_BLOCKING_CONNECTS
+	connect_alt_free(&server_list[from_server].connect_alt);
+	server_list[from_server].connect_alt = alt;
+#endif
 
 	server_list[from_server].closing = 0;
 	if (port)
@@ -1895,6 +1980,7 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 
 		get_time(&server_list[refnum].connect_time);
 #ifdef NON_BLOCKING_CONNECTS
+		server_address_deadline(refnum);
 		server_list[refnum].connect_wait = 1;
 		server_list[refnum].c_server = c_server;
 		server_list[refnum].from_server = from_server;
