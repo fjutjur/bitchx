@@ -90,9 +90,12 @@ Differences you may notice
    "2001:db8:0:1:*", the way 10.20.30.40 gets "10.20.30.*". The mask is
    cut from the address as the server wrote it and does not match the
    same network written another way (with leading zeros, for one). Where
-   "::" stands for any of the first four groups, and for loopback and
-   link-local addresses, the mask is the whole address. Masks for names
-   with dots and for IPv4 addresses are unchanged.
+   "::" stands for any of the first four groups, and for link-local
+   addresses and addresses whose first four groups are all zero (which
+   includes loopback), the mask is the whole address. An IPv6 address
+   that ends in a dotted IPv4 address is treated like an IPv4 address
+   and loses its last number. Masks for names with dots and for IPv4
+   addresses are unchanged.
 
 
 Pending server connections
