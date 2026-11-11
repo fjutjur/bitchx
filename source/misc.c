@@ -53,7 +53,6 @@ CVS_REVISION(misc_c)
 #include "timer.h"
 #include "userlist.h"
 #include "misc.h"
-#include "cdns.h"
 #include "flood.h"
 #include "parse.h"
 #include "whowas.h"
