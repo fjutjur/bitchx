@@ -1,11 +1,147 @@
 Releases of the FJUTJUR fork of BitchX 1.2.1
 ============================================
 
-Upstream history up to eaf6456 (2019-12-28) is in Changelog, which this
-fork leaves unchanged. doc/fjutjur.txt describes current behavior in full.
+Upstream history up to eaf6456 (2019-12-28) is in Changelog, unchanged.
 
 Version numbers: patch = fixes only, minor = new or changed behavior,
-major = breaks scripts or settings.
+major = breaks scripts or settings.  See doc/fjutjur.txt for current
+behavior.
+
+
+FJUTJUR-2.2.0 (unreleased)
+--------------------------
+ Security fixes.  "Default" says whether the problem could be reached
+ without changing any setting.
+
+ - Stack overflow in /IG, /IGH, /IGT, /IGHT, /UNIG and /UNIGH.  The user
+   and host from a USERHOST reply or cached channel member were formatted
+   into a 2049-byte buffer with sprintf(); a user of about 2000 bytes
+   overran it.  Default: yes, when you run one of these commands on a nick
+   whose reply the server controls.  Masks that do not fit are refused,
+   leaving the ignore list unchanged.  Timed ignore command lines are
+   sized to fit; previously they could lose NONE and never expire.
+ - Ignore masks that matched everyone.  A user or host from the server
+   was used unchanged, and the ignore code splits masks at commas:
+   the reply "v=+,u@a" to /IG v made the masks "*" and "u@*a".
+   Default: yes, same condition.  A user or host that is empty or contains
+   a space, control byte, comma, '!', '@', '*', '?', '%' or '\' is refused.
+ - Ban, ignore and userlist masks that matched every host.  cluster()
+   returned "*" for a host without a dot that ends in a digit, which
+   includes most IPv6 addresses, and "*host" for other hosts without a
+   dot.  /BAN and /MB gave "*!*ident@*", the lame-ident ban "+b *!*@*",
+   /ADDUSER -PPP "ident@*", /IGH "*!*@*".  Default: yes, whenever a
+   server shows such a host.  Hosts without a dot are now kept whole.
+   IPv6 addresses get a /64 mask (see below).  Numeric hosts with 128 or
+   more dots also gave "*" or "192.*", because dots were counted in a
+   char.  The result is now marked as cut and refused by ignore commands.
+ - A userlist password could be replaced by a sender who gave the wrong
+   old password: "/msg <you> PASS wrong new" from a matching user@host
+   stored "new" and reported success.  Default: no.  Requires a userlist
+   entry with a password and a matching user@host; the userlist is empty
+   by default.
+ - Crash in password checks when crypt() fails.  checkpass() passed
+   crypt()'s NULL to strcmp(), and read one byte past a stored password
+   shorter than two bytes.  A stored field rejected by crypt() (an old
+   or hand-edited save file entry) made a CTCP IDENT, INVITE or XLINK
+   with a password crash the client.  Default: no, same condition as
+   above.  When crypt() cannot hash, cryptit() stores "*" instead of
+   removing the password.  No password matches "*".
+ - Terminal title escape injection.  With XTERM_TITLE on, the nick, the
+   server's name for itself and the channel name were written unfiltered
+   inside a terminal escape sequence.  A BEL, ESC or 8-bit control byte
+   in a name ended it; the rest was read as terminal commands.
+   Default: no (XTERM_TITLE is off).  Control bytes and CSI sequences
+   are removed after the /SET TRANSLATION table is applied.
+ - The message log, /LASTLOG -FILE, the URL list (/URL SAVE) and /CDCC
+   SAVE used fopen(): they followed a final symlink and took their mode
+   from the umask.  The CDCC file holds pack passwords.
+   Default: the message log is on; the others are commands you run.
+   All four require a local attacker who can place a file or symlink at
+   the path.  They now use the same checks as other private files:
+   an owned regular file with one link, mode 0600.
+ - Bot link handlers (/DCC BOT) built "name@nick" in an uncleared stack
+   buffer, sending stack contents to other linked bots.  Several handlers
+   also passed a missing word to printf as NULL.  A linked bot sending
+   "who x other 0" got six bytes of a pointer forwarded.
+   Default: no; requires an established bot link.  Short lines are now
+   dropped or filled in with empty words.
+ - The /EXEC child, compressed-file child and wserv launcher now exit
+   if setgid() or setuid() fails.  They previously ignored the failure.
+   Default: no; only a set-id installation can fail there.
+
+ Fixes.
+
+ - DCC CHAT and FTP downloads reported success after a failed write.
+   With DCC_FAST on, a DCC CHAT line was shown as sent when the socket
+   did not take the whole line because the peer stopped reading.
+   An FTP download lost data on a short write or full disk and was
+   reported complete.  Both failures are now reported; see below.
+ - /EHELP: with HELP_PAGER off, nothing was shown and the pager prompted
+   forever; in dumb mode this exhausted the stack and crashed.
+   In dumb mode a long help file also crashed with the pager on.
+   A help line starting with a NUL byte made show_help() read before its
+   buffer.  /EHELP now returns to its starting directory or reports an
+   error.  If it cannot enter the help directory, it no longer offers
+   files from the current directory as topics.
+ - wserv relays whole buffers.  A short or interrupted write dropped the
+   rest of the block.  The helper must be installed with the client;
+   see doc/fjutjur.txt.
+ - /EXEC: a failed write prints "Unable to write to process N".
+   The message and sent-text echo no longer read the process record
+   after output that can run a WINDOW hook.  A hook using /WAIT %proc
+   could free the record, causing a use after free.
+ - /IG, /IGH and the other ignore commands built the USERHOST request
+   from an uninitialised array when given an unknown option.
+ - DCC SEND, $fexist(), $fsize() and $ftime() check getcwd() before
+   using it to build a path.
+ - A failed read of /dev/urandom no longer returns an uninitialised
+   number from randd(); it falls back to randm().
+ - /CDCC LOAD no longer parses the previous line as the rest of a pack
+   when the save file ends in the middle of a record.
+ - Key binding names are sized for any META_STATES value; /SAVE wrote the
+   wrong key for a state above 999.
+
+ Changes in behavior.
+
+ - The ignore commands stop silently at an unknown option ("/IG +bogus
+   nick").  An unusable mask prints "The user@host of <nick>
+   cannot be used in an ignore mask; ignore list not changed", or "...
+   is too long for an ignore mask; ignore list not changed".  /UNIG and
+   /UNIGH remove every matching entry, including entries longer than the
+   old command buffer.
+ - Generated host masks (/BAN, /MB, the lame-ident ban, /ADDUSER -PPP,
+   /IG, /IGH, $cluster()) keep a host without a dot whole: "localhost"
+   stays "localhost".  An IPv6 address whose first four groups are
+   written out gets a /64 mask, such as "2001:db8:0:1:*".  It does not
+   match the same network written another way.  Loopback, link-local and
+   addresses with an all-zero prefix keep the whole address, as do
+   addresses with "::" in the first four groups.  Masks for dotted names
+   and IPv4 addresses are unchanged.
+ - Password changes by CTCP or message require the right old password.
+   A password can be created this way only when none is stored.  An entry
+   whose stored field matches no password ("*", or a field that is not a
+   hash) can be changed only by its owner, with /ADDUSER.
+ - If the message log cannot be opened, BitchX prints "Couldn't open
+   logfile <file>: <reason>" and turns MSGLOG off.  Previously it turned
+   MSGLOG off silently.  Existing logs, lastlog files, URL lists and CDCC
+   files are set to mode 0600; files that are not owned regular files
+   are refused.
+ - A DCC CHAT line that cannot be written prints "DCC CHAT to <user>
+   not sent: write failed"; the byte count and "sent" echo are skipped.
+   A failed FTP download prints "FTP write to local file failed" and
+   closes the data connection.
+ - With HELP_PAGER off, /EHELP shows the whole file.
+ - With XTERM_TITLE on, terminal titles show names with control bytes
+   removed; valid UTF-8 is kept.
+ - Build: configure tries each compiler and linker hardening flag and
+   passes those accepted.  Non-x86_64 and older compilers no longer fail
+   on the fixed list.  --disable-hardening builds without these flags.
+   _FORTIFY_SOURCE is passed as 3 where the compiler and glibc allow it,
+   else 2, and not at all when CFLAGS does not optimise.
+ - Tests: "make check" runs the regression suite and works from a build
+   directory.  The suite no longer needs systemd-run or GNU tools, reports
+   every skipped or reduced check at the end, and fails on them with
+   BX_TEST_STRICT=1.  See tests/README.
 
 
 FJUTJUR-2.1.0 (2026-11-10)
