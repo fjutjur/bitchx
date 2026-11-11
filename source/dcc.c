@@ -1562,11 +1562,12 @@ static int parse_offer_params(const struct dcc_offer *offer,
 	*p_addr = strtoul(offer->address, NULL, 10);
 	*p_port = (unsigned short)strtoul(offer->port, NULL, 10);
 
-	if (*p_addr == 0 || *p_port < 1024)
+	/* 0.0.0.0 would connect to this host, 255.255.255.255 is broadcast. */
+	if (*p_addr == 0 || *p_addr == 0xffffffffUL || *p_port < 1024)
 	{
 		struct in_addr in;
 		in.s_addr = htonl(*p_addr);
-		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because of privileged port or zero address [$0:$1]", "%s %d", inet_ntoa(in), *p_port));
+		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because of privileged port or zero or broadcast address [$0:$1]", "%s %d", inet_ntoa(in), *p_port));
 		return 0;
 	}
 
