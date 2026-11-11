@@ -117,6 +117,11 @@ done
 run sh tests/socks_io.sh
 run python3 tests/network_regression.py "$client"
 run python3 tests/server_hook_identity.py "$client"
+run sh tests/resolver_bounds.sh
+# The reader of /proc/net/if_inet6 exists in IPv6 builds only.
+if grep -q '^#define IPV6 1' "$defs"; then
+    run sh tests/proc_net_addresses.sh
+fi
 run python3 tests/exec_write_hook.py "$client"
 run python3 tests/botlink_args.py "$client"
 run python3 tests/format_args.py "$client"

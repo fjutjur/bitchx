@@ -856,9 +856,13 @@ int	lame_resolv (const char *hostname, struct sockaddr_foobar *buffer)
 {
 #ifdef IPV6
 	struct addrinfo *res;
-	if (getaddrinfo(hostname, NULL, NULL, &res) || !res || 
-		res->ai_addrlen > sizeof *buffer)
+	if (getaddrinfo(hostname, NULL, NULL, &res) || !res)
 		return -1;
+	if (res->ai_addrlen > sizeof *buffer)
+	{
+		freeaddrinfo(res);
+		return -1;
+	}
 
 	memmove(buffer, res->ai_addr, res->ai_addrlen);
 	freeaddrinfo(res);
@@ -884,7 +888,14 @@ extern struct sockaddr_foobar *BX_lookup_host (const char *host)
 	
 	if (!getaddrinfo(host, NULL, NULL, &res) && res)
 	{
-		memcpy(&sf, res->ai_addr, sizeof(struct sockaddr_foobar));
+		/* An IPv4 result is shorter than sf: copy what is there. */
+		if (res->ai_addrlen > sizeof sf)
+		{
+			freeaddrinfo(res);
+			return NULL;
+		}
+		memset(&sf, 0, sizeof sf);
+		memcpy(&sf, res->ai_addr, res->ai_addrlen);
 		freeaddrinfo(res);
 
 		return &sf;
@@ -935,7 +946,9 @@ extern char *BX_ip_to_host (const char *ip)
 
 extern char *BX_one_to_another (const char *what)
 {
-	if (isdigit(what[strlen(what)-1]) || strchr(what, ':'))
+	if (!*what)
+		return empty_string;
+	if (isdigit((unsigned char)what[strlen(what)-1]) || strchr(what, ':'))
 		return ip_to_host (what);
 	else
 		return host_to_ip (what);
@@ -989,6 +1002,8 @@ extern char *BX_ip_to_host (const char *ip)
 extern char *BX_one_to_another (const char *what)
 {
 
+	if (!*what)
+		return empty_string;
 	if (!isdigit((unsigned char)what[strlen(what)-1]))
 		return host_to_ip (what);
 	else
