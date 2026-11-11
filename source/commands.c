@@ -2748,6 +2748,7 @@ void add_addrs_proc_net(Virtuals **vhost_list, int norev)
     }
 
 
+    memset(&sin6, 0, sizeof sin6);
     while (fgets(proc_net_line, sizeof proc_net_line, fptr))
     {
         /* Copy the address, adding : as necessary */
@@ -2764,7 +2765,7 @@ void add_addrs_proc_net(Virtuals **vhost_list, int norev)
         *p = '\0';
 
         /* We rely on inet_pton to catch any bogus addresses here */
-   		if (inet_pton(AF_INET6, p, &sin6.sin6_addr) > 0)
+   		if (inet_pton(AF_INET6, address, &sin6.sin6_addr) > 0)
         {
             sin6.sin6_family = AF_INET6;
 

@@ -116,6 +116,7 @@ for test in private_file download_file display-boundaries identd-request test_sa
 done
 run python3 tests/network_regression.py "$client"
 run python3 tests/server_hook_identity.py "$client"
+run sh tests/resolver_bounds.sh
 run python3 tests/exec_write_hook.py "$client"
 run python3 tests/botlink_args.py "$client"
 run python3 tests/format_args.py "$client"
