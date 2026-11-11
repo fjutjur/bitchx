@@ -28,6 +28,7 @@ for test in private_file download_file display-boundaries identd-request test_sa
 done
 run python3 tests/network_regression.py "$client"
 run python3 tests/server_hook_identity.py "$client"
+run python3 tests/botlink_args.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
