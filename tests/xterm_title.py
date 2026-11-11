@@ -20,9 +20,12 @@ import tempfile
 import termios
 import time
 
-from compat import report
+from compat import report, utf8_locale
 
 binary = str(Path(sys.argv[1]).resolve())
+# C.UTF-8 where it exists, else en_US.UTF-8.  The other locale used, C,
+# is never a UTF-8 one.
+UTF8_LOCALE = utf8_locale()
 OPENER = b'\x1b]'
 # BEL would close the title; what follows it would then be read by the
 # terminal as a second title and a device status report request, given as
@@ -40,7 +43,7 @@ RAW_ST = b'#st\x9c\x1b\\x\x9d0;t\x9c'
 
 class Session:
     def __init__(self, locale, server_name):
-        self.utf8 = locale == 'C.UTF-8'
+        self.utf8 = locale == UTF8_LOCALE
         self.temp = tempfile.TemporaryDirectory(prefix='bx-title-')
         home = self.temp.name
         self.listener = socket.socket()
@@ -192,8 +195,8 @@ def expect(found, ending):
     assert found[-1].endswith(ending), (found[-1], ending)
 
 
-for locale in ('C.UTF-8', 'C'):
-    utf8 = locale == 'C.UTF-8'
+for locale in (UTF8_LOCALE, 'C'):
+    utf8 = locale == UTF8_LOCALE
 
     def c1_free(name):
         """What a name keeps when this locale is not UTF-8."""
@@ -274,7 +277,7 @@ with tempfile.TemporaryDirectory(prefix='bx-title-') as home:
     env = {k: v for k, v in os.environ.items()
            if not k.startswith('IRC') and k != 'DISPLAY'}
     env.update(HOME=home, IRCLIB=home, IRCPATH=home, TERM='xterm',
-               LC_ALL='C.UTF-8', STY='bitchx-regression')
+               LC_ALL=UTF8_LOCALE, STY='bitchx-regression')
     result = subprocess.run(
         [binary, '-d', '-N', '-q', '-n', 'bxreview', '127.0.0.1:1'], cwd=home,
         env=env, input=b'/set XTERM_TITLE ON\n/window refnum 1\n/nick bxother\n'
