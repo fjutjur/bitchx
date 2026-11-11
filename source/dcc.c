@@ -59,7 +59,6 @@ CVS_REVISION(dcc_c)
 #include "tcl_bx.h"
 #include "userlist.h"
 #include "hash2.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 

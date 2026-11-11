@@ -36,7 +36,6 @@ CVS_REVISION(screen_c)
 #include "misc.h"
 #include "cset.h"
 #include "tcl_bx.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 
