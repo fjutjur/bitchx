@@ -39,8 +39,21 @@ Differences you may notice
    or starting with your command character) are not offered by nick
    completion, ^R or ^].
  - /mop and the other mode commands drop a batch whose MODE line would
-   not fit in a buffer (only possible with nicks far longer than any
-   server allows); nicks in the same batch are then not changed either.
+   not fit in a buffer or be longer than the 510 bytes a line may have
+   (only possible with nicks or bans far longer than any server allows);
+   nicks or bans in the same batch are then not changed either, and
+   BitchX says so.  /unban and /tban batch their bans the same way.
+ - Ban masks made from what the server says about a user (/ban, /kb and
+   its siblings, /mb, the automatic bans for floods, protected users,
+   lame idents and zmodem) are sent whole or not at all.  BitchX says
+   when it does not ban: when the nick, user or host holds a space, a
+   control character, a comma, '!', '@', a wildcard ('*', '?', and in
+   the user or host '%' or '\'), when the mask would be too long, or
+   when its MODE line would be longer than 510 bytes.  Until now such a
+   mask was cut to fit, and a mask cut before its host banned the user
+   from every host.  A kick that goes with an automatic ban, or with
+   /kb, is still sent.  /mb splits its bans over as many lines as they
+   need.
  - Wildcard patterns with \[ \] groups have a work limit: a pattern whose
    alternatives would need more than 4096 sub-matches stops matching.
    Ordinary patterns are far below it.

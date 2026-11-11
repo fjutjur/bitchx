@@ -370,12 +370,15 @@ ChannelList *chan = NULL;
 			if ((!nick_isop(Nick) || get_cset_int_var(chan->csets, KICK_OPS_CSET)) && HAS_USERHOST(Nick->host))
 			{
 				char *ban, *u, *h;
+				char line[BAN_LINE_SIZE];
 				u = LOCAL_COPY(Nick->host);
 				h = strchr(u, '@');
 				*h++ = 0;
+				/* ban_it() and ban_line() refuse a mask that cannot be sent whole */
 				ban = ban_it(Nick->nick, u, h, Nick->ip);
-				if (!ban_is_on_channel(ban, chan) && !eban_is_on_channel(ban, chan))
-					send_to_server("MODE %s +b %s", chan->channel, ban);
+				if (ban && !ban_is_on_channel(ban, chan) && !eban_is_on_channel(ban, chan) &&
+				    ban_line(line, chan->channel, Nick->nick, 0, ban))
+					send_to_server("%s", line);
 			}
 		}
 	}

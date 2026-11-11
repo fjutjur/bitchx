@@ -89,10 +89,15 @@ void putlog(int type, const char *chname, const char *format, ...);
 	int	delay_flush_all (void *, char *);
 	char	*clear_server_flags (char *);
 	char	*ban_it (char *, char *, char *, char *);
+	char	*cluster_ban (char *, char *);
+	int	ban_line (char *, const char *, const char *, int, const char *);
+/* A MODE line as ban_line() makes it: what the server code sends whole */
+#define BAN_LINE_SIZE (MAX_PROTOCOL_SIZE + 1)
 
 	void	log_toggle (int, ChannelList *);
 
 	char	*cluster (char *);
+extern	int	cluster_cut;
 
 	void    do_reconnect (char *);
 

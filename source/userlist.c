@@ -1283,13 +1283,19 @@ int check_prot(char *from, char *person, ChannelList *chan, BanList *thisban, Ni
 					send_to_server("MODE %s -o %s", chan->channel, from);
 				else 
 				{
-					char *h, *u;
+					char *h, *u, *mask;
+					char line[BAN_LINE_SIZE];
 					u = LOCAL_COPY(kicker->host);
 					h = strchr(u, '@');
 					*h++ = 0;
-					send_to_server("MODE %s -o+b %s %s", chan->channel, kicker->nick, ban_it(kicker->nick, u, h, kicker->ip));
-					if (get_int_var(AUTO_UNBAN_VAR))
-						add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, chan->channel, ban_it(kicker->nick, u, h, kicker->ip)), NULL, -1, "auto-unban");
+					/* ban_it() and ban_line() refuse a mask that cannot be sent whole */
+					if ((mask = ban_it(kicker->nick, u, h, kicker->ip)) &&
+					    ban_line(line, chan->channel, kicker->nick, 1, mask))
+					{
+						send_to_server("%s", line);
+						if (get_int_var(AUTO_UNBAN_VAR))
+							add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, chan->channel, mask), NULL, -1, "auto-unban");
+					}
 				}
 			}
 			if (user->flags & PROT_KICK)

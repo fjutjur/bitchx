@@ -45,12 +45,18 @@ static char plus_mode[20] = "\0";
  * fjutjur (FJU-57): format the batched MODE line.  The nicks come from
  * the server and have no length limit; a line that does not fit is
  * dropped (cut, it would lose its CRLF and run into the next command).
+ * So is one longer than the protocol allows: the server code would cut
+ * it, and a ban mask at its end with it, and a cut mask is a different
+ * one.
  */
 static int mode_line(char *buffer, size_t size, const char *channel)
 {
 	int n = snprintf(buffer, size, "MODE %s %s%s %s\r\n", channel, plus_mode, mode_str, user);
 
-	return n > 0 && (size_t)n < size;
+	if (n > 0 && (size_t)n < size && n - 2 <= MAX_PROTOCOL_SIZE)
+		return 1;
+	say("Dropped a MODE line for %s that would not fit", channel);
+	return 0;
 }
 
 void add_mode_buffer(char *buffer, int mode_str_len)
@@ -61,9 +67,23 @@ void add_mode_buffer(char *buffer, int mode_str_len)
 
 void flush_mode(ChannelList *chan)
 {
-	
-	if (mode_buf)
-		my_send_to_server(chan?chan->server:from_server, "%s", mode_buf);
+	char *line, *next;
+
+	/*
+	 * One line at a time: the server code cuts what it sends at the
+	 * protocol limit, and mode_buf can hold several lines.
+	 */
+	for (line = mode_buf; line && *line; line = next)
+	{
+		if ((next = strstr(line, "\r\n")))
+		{
+			*next = 0;
+			next += 2;
+		}
+		else
+			next = line + strlen(line);
+		my_send_to_server(chan?chan->server:from_server, "%s", line);
+	}
 	new_free(&mode_buf);
 	mode_len = 0;
 }
@@ -268,11 +288,45 @@ static char *screw(char *user)
 	return user;
 }
 
+/*
+ * A ban mask is made of the nick, user and host the server gave.  They
+ * are as long as the server likes and may hold any byte but NUL, CR and
+ * LF.  A mask that is cut short is a different mask: cut before its
+ * host, it bans the user from every host.  A space ends a MODE argument,
+ * a comma, '!' or '@' changes what the mask says, and '*' and '?' widen
+ * it.  The user and host must not hold '%' or '\' either: the same mask
+ * can become an ignore, and those are wildcards there.  Such a mask is
+ * not made; the caller sends no ban, and the user is told.
+ */
+#define BAN_NICK_RESERVED	",!@*?"
+#define BAN_USERHOST_RESERVED	",!@*?%\\"
+
+static int ban_part_ok(const char *part, const char *reserved)
+{
+	for (; *part; part++)
+		if ((unsigned char)*part <= ' ' || strchr(reserved, *part))
+			return 0;
+	return 1;
+}
+
+/*
+ * Returns the mask, or NULL when none can be made.  Callers pass "*" as
+ * the nick for a mask that is not about one nick.
+ */
 char * ban_it(char *nick, char *user, char *host, char *ip)
 {
 	char *t = user, *t1 = user, *tmp;
 	static char banstr[BIG_BUFFER_SIZE/4+1];
+	int n;
 	
+	if (!*host || !ban_part_ok(host, BAN_USERHOST_RESERVED) ||
+	    !ban_part_ok(user, BAN_USERHOST_RESERVED) ||
+	    (ip && (!*ip || !ban_part_ok(ip, BAN_USERHOST_RESERVED))) ||
+	    (strcmp(nick, "*") && (!*nick || !ban_part_ok(nick, BAN_NICK_RESERVED))))
+	{
+		say("The user@host of %s cannot be used in a ban mask; no ban set", nick);
+		return NULL;
+	}
 	while (strlen(t1)>9)
 		t1++;
 	t1 = clear_server_flags(t1);
@@ -281,42 +335,126 @@ char * ban_it(char *nick, char *user, char *host, char *ip)
 		case 7:
 			if (ip)
 			{
-				snprintf(banstr, sizeof banstr, "*!*@%s",
-					cluster(ip));
+				if (!(tmp = cluster(ip)) || cluster_cut)
+					goto too_long;
+				n = snprintf(banstr, sizeof banstr, "*!*@%s",
+					tmp);
 				break;
 			}
 		case 2: /* Better 	*/
-			snprintf(banstr, sizeof banstr, "*!*%s@%s", t1, 
-				cluster(host));
+			if (!(tmp = cluster(host)) || cluster_cut)
+				goto too_long;
+			n = snprintf(banstr, sizeof banstr, "*!*%s@%s", t1, 
+				tmp);
 			break;
 		case 3: /* Host 	*/
-			snprintf(banstr, sizeof banstr, "*!*@%s", host);
+			n = snprintf(banstr, sizeof banstr, "*!*@%s", host);
 			break;
 		case 4: /* Domain	*/
 			tmp = strrchr(host, '.');
 			if (tmp) {
-				snprintf(banstr, sizeof banstr, "*!*@*%s",
+				n = snprintf(banstr, sizeof banstr, "*!*@*%s",
 					tmp);
 			} else {
-				snprintf(banstr, sizeof banstr, "*!*@%s", 
+				n = snprintf(banstr, sizeof banstr, "*!*@%s", 
 					host);
 			}
 			break;	
 		case 5: /* User		*/
-			snprintf(banstr, sizeof banstr, "*!%s@%s", t, 
-				cluster(host));
+			if (!(tmp = cluster(host)) || cluster_cut)
+				goto too_long;
+			n = snprintf(banstr, sizeof banstr, "*!%s@%s", t, 
+				tmp);
 			break;
 		case 6: /* Screw 	*/
-			snprintf(banstr, sizeof banstr, "*!*%s@%s", t1, host);
-			screw(banstr);
+			n = snprintf(banstr, sizeof banstr, "*!*%s@%s", t1, host);
+			if (n > 0 && (size_t)n < sizeof banstr)
+				screw(banstr);
 			break;
 		case 1:	/* Normal 	*/
 		default:
-			snprintf(banstr, sizeof banstr, "%s!*%s@%s", nick, t1,
+			n = snprintf(banstr, sizeof banstr, "%s!*%s@%s", nick, t1,
 				host);
 			break;
 	}
-	return banstr;
+	if (n > 0 && (size_t)n < sizeof banstr)
+		return banstr;
+too_long:
+	say("The user@host of %s is too long for a ban mask; no ban set", nick);
+	return NULL;
+}
+
+/*
+ * "*!*" and cluster(userhost), where userhost is user@host or a host, as
+ * a ban mask; NULL, with the user told, when none can be made (see
+ * ban_it()).
+ */
+char *cluster_ban(char *nick, char *userhost)
+{
+	static char banstr[BIG_BUFFER_SIZE/4+1];
+	char *copy = LOCAL_COPY(userhost), *host, *tmp;
+	int n;
+
+	if ((host = strchr(copy, '@')))
+		*host++ = 0;
+	if (!host)
+		host = copy;
+	else if (!ban_part_ok(copy, BAN_USERHOST_RESERVED))
+		host = empty_string;
+	if (!*host || !ban_part_ok(host, BAN_USERHOST_RESERVED))
+	{
+		say("The user@host of %s cannot be used in a ban mask; no ban set", nick);
+		return NULL;
+	}
+	if ((tmp = cluster(userhost)) && !cluster_cut)
+	{
+		n = snprintf(banstr, sizeof banstr, "*!*%s%s", host == copy ? "@" : "", tmp);
+		if (n > 0 && (size_t)n < sizeof banstr)
+			return banstr;
+	}
+	say("The user@host of %s is too long for a ban mask; no ban set", nick);
+	return NULL;
+}
+
+/*
+ * The MODE line that sets mask, taking the op from nick first when deop
+ * is set, in line (BAN_LINE_SIZE bytes).  The server code cuts a longer
+ * line, and the mask at its end with it: refuse that, and tell the user.
+ */
+int ban_line(char *line, const char *channel, const char *nick, int deop, const char *mask)
+{
+	int n;
+
+	if (deop)
+		n = snprintf(line, BAN_LINE_SIZE, "MODE %s -o+b %s %s", channel, nick, mask);
+	else
+		n = snprintf(line, BAN_LINE_SIZE, "MODE %s +b %s", channel, mask);
+	if (n > 0 && n < BAN_LINE_SIZE)
+		return 1;
+	say("The ban for %s on %s does not fit in a MODE line; no ban set", nick, channel);
+	return 0;
+}
+
+/*
+ * Shitlist nick!*user@host, which ban_it() has just accepted, on channel.
+ * The shitlist sets that mask as a ban when the user comes back: it must
+ * fit in a MODE line as well.
+ */
+static void auto_shit(char *channel, char *nick, char *user, char *host)
+{
+#ifdef WANT_USERLIST
+	char line[BAN_LINE_SIZE];
+	char *mask = m_sprintf("%s!*%s@%s", nick, user, host);
+
+	if (ban_line(line, channel, nick, 1, mask))
+	{
+		char *str = m_sprintf("%s %s 3 Auto-Shit", mask, channel);
+
+		add_shit(NULL, str, NULL, NULL);
+		new_free(&str);
+	}
+	new_free(&mask);
+#endif
 }
 
 /* userhost_unban()
@@ -405,7 +543,8 @@ void userhost_ban(UserhostItem *stuff, char *nick1, char *args)
 	ChannelList *c = NULL;
 	NickList *n = NULL;
 	WhowasList *whowas = NULL;
-	char *channel, *nick, *user, *host, *b = "+b", *ob = "-o+b", *str = NULL;
+	char *channel, *nick, *user, *host, *mask;
+	char line[BAN_LINE_SIZE];
 	int fuck, set_ignore, on_chan = 0;
 	
 	channel = next_arg(args, &args);
@@ -448,16 +587,17 @@ void userhost_ban(UserhostItem *stuff, char *nick1, char *args)
 	c = lookup_channel(channel, from_server, 0);
 	if (c && !n)
 		n = find_nicklist_in_channellist(nick, c, 0);
-	send_to_server("MODE %s %s %s %s", channel, on_chan ? ob : b, on_chan?nick:empty_string, ban_it(nick, user, host, n ? n->ip : NULL));
-	if (fuck)
+	if (!(mask = ban_it(nick, user, host, n ? n->ip : NULL)) ||
+	    !ban_line(line, channel, nick, on_chan, mask))
 	{
-		malloc_sprintf(&str, "%s!*%s@%s %s 3 Auto-Shit", nick, user, host, channel);
-#ifdef WANT_USERLIST
-		add_shit(NULL, str, NULL, NULL);
-#endif
-		new_free(&str);
-	} else if (set_ignore)
-		ignore_nickname(ban_it("*", user, host, NULL)	, IGNORE_ALL, 0);
+		new_free(&user);
+		return;
+	}
+	send_to_server("%s", line);
+	if (fuck)
+		auto_shit(channel, nick, user, host);
+	else if (set_ignore && (mask = ban_it("*", user, host, NULL)))
+		ignore_nickname(mask, IGNORE_ALL, 0);
 	new_free(&user);
 }
 
@@ -879,9 +1019,19 @@ BUILT_IN_COMMAND(massban)
 			ShitList *new;
 
 			*p++ = 0;
-			new = (ShitList *)new_malloc(sizeof(ShitList));
-			malloc_sprintf(&new->filter, "*!*%s@%s ", q, cluster(p));
-			add_to_list((List **)&massban_list, (List *)new);
+			/* The checks of ban_it(), for this mask of its own */
+			if (!*p || !ban_part_ok(q, BAN_USERHOST_RESERVED) ||
+			    !ban_part_ok(p, BAN_USERHOST_RESERVED))
+				say("The user@host of %s cannot be used in a ban mask; no ban set", nicks->nick);
+			else if (!(p = cluster(p)) || cluster_cut ||
+				 strlen(chan->channel) + strlen(q) + strlen(p) + 14 > MAX_PROTOCOL_SIZE)
+				say("The user@host of %s is too long for a ban mask; no ban set", nicks->nick);
+			else
+			{
+				new = (ShitList *)new_malloc(sizeof(ShitList));
+				malloc_sprintf(&new->filter, "*!*%s@%s ", q, p);
+				add_to_list((List **)&massban_list, (List *)new);
+			}
 		}
 		new_free(&buffer);
 	}
@@ -893,6 +1043,18 @@ BUILT_IN_COMMAND(massban)
 		bitchsay("Performing Mass Bans on %s", chan->channel);
 		for (tmp = massban_list; tmp; tmp = tmp->next)
 		{
+			/*
+			 * Send what there is first when this mask would not
+			 * fit in the line: the server code cuts a longer one.
+			 */
+			if (buffer && strlen(chan->channel) + i + strlen(buffer) +
+			    strlen(tmp->filter) + 9 > MAX_PROTOCOL_SIZE)
+			{
+				modestr[i] = '\0';
+				my_send_to_server(server, "MODE %s +%s %s", chan->channel, modestr, buffer);
+				i = 0;
+				new_free(&buffer);
+			}
 			malloc_strcat(&buffer, tmp->filter);
 			modestr[i] = 'b';
 			i++;
@@ -944,6 +1106,10 @@ BUILT_IN_COMMAND(unban)
 		return;
 	}
 
+	/*
+	 * The bans are as long as the server made them.  add_mode() drops
+	 * a MODE line that would be cut; a cut mask is a different one.
+	 */
 	if (count)
 	{
 		int tmp = 1;
@@ -953,7 +1119,7 @@ BUILT_IN_COMMAND(unban)
 			{
 				if (bans->sent_unban == 0)
 				{
-					my_send_to_server(server, "MODE %s -b %s", chan->channel, bans->ban);
+					add_mode(chan, "b", 0, bans->ban, NULL, 1);
 					bans->sent_unban++;
 					tmp = 0;
 					break;
@@ -966,31 +1132,20 @@ BUILT_IN_COMMAND(unban)
 	} 
 	else 
 	{
-		char *banstring = NULL;
-		int num = 0;
 		for (bans = chan->bans; bans; bans = bans->next)
 		{
 			if (wild_match(bans->ban, spec) || wild_match(spec, bans->ban))
 			{
 				if (bans->sent_unban == 0)
 				{
-					m_s3cat(&banstring, space, bans->ban);
+					add_mode(chan, "b", 0, bans->ban, NULL, get_int_var(NUM_BANMODES_VAR));
 					bans->sent_unban++;
 					count++;
-					num++;
 				}
 			}
-			if (count && (count % get_int_var(NUM_BANMODES_VAR) == 0))
-			{
-				my_send_to_server(server, "MODE %s -%s %s", chan->channel, strfill('b', num), banstring);
-				new_free(&banstring);
-				num = 0;
-			}
 		}
-		if (banstring && num)
-			my_send_to_server(server, "MODE %s -%s %s", chan->channel, strfill('b', num), banstring);
-		new_free(&banstring);
 	}
+	flush_mode_all(chan);
 	if (!count)
 		bitchsay("No ban matching %s found", spec);
 	reset_display_target();
@@ -1080,7 +1235,8 @@ BUILT_IN_COMMAND(kickban)
 		exact = strchr(tnick, '*') ? 0 : 1;
 		for (nicks = next_nicklist(chan, NULL); nicks; nicks = next_nicklist(chan, nicks))
 		{
-			char *p, *user, *host;
+			char *p, *user, *host, *mask, *reason;
+			char line[BAN_LINE_SIZE];
 			if (isme(nicks->nick))
 				continue;
 			if (exact && my_stricmp(nicks->nick, tnick))
@@ -1093,29 +1249,33 @@ BUILT_IN_COMMAND(kickban)
 			user = clear_server_flags(p);
 			host = strchr(user, '@');
 			*host++ = 0;
+			/*
+			 * Sent as separate lines: the server code cuts one
+			 * longer than the protocol allows, and with a long
+			 * kick reason that cut fell in the ban mask.  Without
+			 * a usable mask the kick still goes.
+			 */
+			if ((mask = ban_it(nicks->nick, user, host, nicks->ip)) &&
+			    !ban_line(line, chan->channel, nicks->nick, !kick_first, mask))
+				mask = NULL;
+			reason = rest ? rest : get_kick_reason(nicks->nick, get_server_nickname(server));
 			if (kick_first)
-				my_send_to_server(server, "KICK %s %s :%s\r\nMODE %s +b %s", 
-					chan->channel, nicks->nick, rest ? rest : get_kick_reason(nicks->nick, get_server_nickname(server)),
-					chan->channel, ban_it(nicks->nick, user, host, nicks->ip));
-			else
-				my_send_to_server(server, "MODE %s -o+b %s %s\r\nKICK %s %s :%s", 
-					chan->channel, nicks->nick, ban_it(nicks->nick, user, host, nicks->ip),
-					chan->channel, nicks->nick, rest ? rest : get_kick_reason(nicks->nick, get_server_nickname(server)));
+				my_send_to_server(server, "KICK %s %s :%s", chan->channel, nicks->nick, reason);
+			if (mask)
+				my_send_to_server(server, "%s", line);
+			if (!kick_first)
+				my_send_to_server(server, "KICK %s %s :%s", chan->channel, nicks->nick, reason);
 			count++;
+			if (!mask)
+				continue;
 			if (time >= 0)
 				add_timer(0, empty_string, time * 1000.0, 1, timer_unban, 
-					m_sprintf("%d %s %s", from_server, chan->channel, ban_it(nicks->nick, user, host, nicks->ip)),
+					m_sprintf("%d %s %s", from_server, chan->channel, mask),
 					NULL, -1, "timed-unban");
 			else if (command && !my_stricmp(command, "FUCK"))
-			{
-				char *temp = NULL;
-				malloc_sprintf(&temp, "%s!*%s@%s %s 3 Auto-Shit", nicks->nick, user, host, chan->channel);
-#ifdef WANT_USERLIST
-				add_shit(NULL, temp, NULL, NULL);
-#endif
-				new_free(&temp);
-			} else if (set_ignore)
-				ignore_nickname(ban_it("*", user, host, NULL), IGNORE_ALL, 0);
+				auto_shit(chan->channel, nicks->nick, user, host);
+			else if (set_ignore && (mask = ban_it("*", user, host, NULL)))
+				ignore_nickname(mask, IGNORE_ALL, 0);
 		}
 	}
 	if (!count && !isme(spec))
@@ -1151,9 +1311,12 @@ BUILT_IN_COMMAND(ban)
 		if (!my_stricmp(spec, nicks->nick) && HAS_USERHOST(nicks->host))
 		{
 			char *t = LOCAL_COPY(nicks->host), *user = clear_server_flags(t), *host = strchr(user, '@');
+			char line[BAN_LINE_SIZE], *mask;
 
 			*host++ = 0;
-			my_send_to_server(server, "MODE %s -o+b %s %s", chan->channel, nicks->nick, ban_it(nicks->nick, user, host, nicks->ip));
+			if ((mask = ban_it(nicks->nick, user, host, nicks->ip)) &&
+			    ban_line(line, chan->channel, nicks->nick, 1, mask))
+				my_send_to_server(server, "%s", line);
 			found++;
 		}
 	}
@@ -1230,8 +1393,7 @@ void remove_bans(char *stuff, char *line)
 {
 	ChannelList *chan;
 	BanList *tmpc, *next;
-	char *banstring = NULL;
-	int count = 1, num = 0, server;
+	int count = 1, server;
 	
 	if (stuff && (chan = prepare_command(&server, stuff, NEED_OP)))
 	{
@@ -1242,45 +1404,26 @@ void remove_bans(char *stuff, char *line)
 			return;
 		}
 
+		/* As in unban: add_mode() sends no cut mask */
 		for (tmpc = chan->bans; tmpc; tmpc = tmpc->next, count++)
 			if (!tmpc->sent_unban && (matchmcommand(line, count)))
 			{
-				malloc_strcat(&banstring, tmpc->ban);
-				malloc_strcat(&banstring, space);
-				num++;
+				add_mode(chan, "b", 0, tmpc->ban, NULL, get_int_var(NUM_BANMODES_VAR));
 				tmpc->sent_unban++;
-				if (num % get_int_var(NUM_BANMODES_VAR) == 0)
-				{
-					my_send_to_server(server, "MODE %s -%s %s", stuff, strfill('b', num), banstring);
-					new_free(&banstring);
-					num = 0;
-				}
 				done++;
 			}
-		if (banstring && num)
-			my_send_to_server(server, "MODE %s -%s %s", stuff, strfill('b', num), banstring);
-		new_free(&banstring);
-		num = 0;
+		flush_mode_all(chan);
 		if (!done)
 		{
 			for (tmpc = chan->exemptbans; tmpc; tmpc = tmpc->next, count++)
 				if (!tmpc->sent_unban && (matchmcommand(line, count)))
 				{
-					malloc_strcat(&banstring, tmpc->ban);
-					malloc_strcat(&banstring, space);
-					num++;
+					add_mode(chan, "e", 0, tmpc->ban, NULL, get_int_var(NUM_BANMODES_VAR));
 					tmpc->sent_unban++;
-					if (num % get_int_var(NUM_BANMODES_VAR) == 0)
-					{
-						my_send_to_server(server, "MODE %s -%s %s", stuff, strfill('e', num), banstring);
-						new_free(&banstring);
-						num = 0;
-					}
 					done++;
 				}
+			flush_mode_all(chan);
 		}
-		if (banstring && num)
-			my_send_to_server(server, "MODE %s -%s %s", stuff, strfill('b', num), banstring);
 		for (tmpc = chan->bans; tmpc; tmpc = next)
 		{
 			next = tmpc->next;
@@ -1309,7 +1452,6 @@ void remove_bans(char *stuff, char *line)
 				}
 			}
 		}
-		new_free(&banstring);
 	}	
 }
 
