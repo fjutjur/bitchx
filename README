@@ -19,7 +19,10 @@ Changes since upstream
 Build
 -----
  A C compiler, make, ncurses/termcap and OpenSSL development files are needed.
- The current hardening flags target Linux x86_64 with GCC 12 or later.
+ configure tries each compiler and linker hardening flag and passes the ones
+ the compiler and linker accept; --disable-hardening builds without them.
+ Linux x86_64 with GCC and glibc is the only platform built and tested so
+ far.
 
      ./configure --with-ssl
      make

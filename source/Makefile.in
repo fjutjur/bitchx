@@ -55,15 +55,15 @@ CFLAGS = @CFLAGS@
 # Set this to -s if you want the binary to be stripped.
 LDFLAGS = @LDFLAGS@
 
-# fjutjur (FJU-57): compiler hardening for BitchX and wserv.
+# Compiler and linker hardening for BitchX and wserv.
 # Kept out of CFLAGS/LDFLAGS because the top-level make passes those on
 # the command line, and because plugins (dll/) must not be built as PIE.
-# For x86_64 with gcc >= 12 (FORTIFY 3, -fcf-protection); build with
+# configure tries each flag and keeps the ones this compiler and linker
+# accept (./configure --disable-hardening for none); build with
 #   make HARDEN_CFLAGS= HARDEN_LDFLAGS=
-# to turn it off.
-HARDEN_CFLAGS = -fPIE -fstack-protector-strong -fstack-clash-protection \
-	-fcf-protection -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3
-HARDEN_LDFLAGS = -pie -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack
+# to turn it off for one build.
+HARDEN_CFLAGS = @HARDEN_CFLAGS@
+HARDEN_LDFLAGS = @HARDEN_LDFLAGS@
 
 # These are for the cd device player.
 CD_SRCS = @CD_SRCS@

@@ -11,11 +11,22 @@ Building
 
  - ./configure --with-ssl && make.  TLS needs OpenSSL 1.1.0h or later;
    --without-ssl builds without TLS.
- - The hardening flags (PIE, full RELRO, FORTIFY, stack protector, ...)
-   are set unconditionally in source/Makefile.in (HARDEN_CFLAGS and
-   HARDEN_LDFLAGS) and assume x86_64 and gcc 12 or later.  On another
-   platform or compiler, empty those two variables to build.
-
+ - configure tries each hardening flag (PIE, full RELRO, FORTIFY, stack
+   protector, stack clash protection, -fcf-protection, non-executable
+   stack) with the compiler and linker in use and puts the accepted ones
+   in source/Makefile as HARDEN_CFLAGS and HARDEN_LDFLAGS; the "checking
+   whether ... accepts" lines show the outcome.  A flag that only
+   draws a warning is left out.  -D_FORTIFY_SOURCE is passed as 3 if
+   the compiler takes it, otherwise 2, and not at all when CFLAGS does
+   not optimise.  Whether it does anything is up to the C library:
+   glibc reports the level in effect and configure does not pass a
+   level glibc would lower; for other C libraries configure cannot
+   tell and says so on that line.  On Linux x86_64 with glibc and gcc
+   12 or later all of the flags are used.
+   ./configure --disable-hardening, or make HARDEN_CFLAGS=
+   HARDEN_LDFLAGS=, builds without them.
+ - Built and tested on Linux x86_64 with gcc only.  Other platforms
+   and compilers have not been tried.
 
 Differences you may notice
 --------------------------
