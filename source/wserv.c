@@ -127,6 +127,12 @@ static int write_all(int fd, const char *buf, int len)
 				continue;
 			return -1;
 		}
+		/* no progress is a failure, not a reason to try forever */
+		if (n == 0)
+		{
+			errno = EIO;
+			return -1;
+		}
 		buf += n;
 		len -= n;
 	}
