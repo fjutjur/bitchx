@@ -2047,6 +2047,47 @@ void do_screens (fd_set *rd)
 } 
 
 
+#if !defined(GUI) && !defined(WINNT)
+/*
+ * The title is written to the terminal inside an OSC sequence.  The nick,
+ * channel and server names in it come from the network: a BEL or ESC there
+ * ends the sequence early and the rest is read as terminal commands, and a
+ * C1 byte (0x80-0x9f) does the same on an 8-bit terminal.  Remove colour
+ * sequences left by the format, then every control byte.  A C1-range byte
+ * is kept only inside a well-formed UTF-8 character at or above U+00A0,
+ * which utf8_char() accepts only in a UTF-8 locale.
+ */
+static void clean_xterm_title(char *str)
+{
+	unsigned char *in = (unsigned char *)str, *out = (unsigned char *)str;
+	int len, width;
+
+	while (*in)
+	{
+		if (in[0] == 0x1b && in[1] == '[')
+		{
+			for (in += 2; *in >= 0x20 && *in <= 0x3f; in++)
+				;
+			if (*in >= 0x40 && *in <= 0x7e)
+				in++;
+		}
+		else if ((len = utf8_char((char *)in, &width)))
+		{
+			if (len > 2 || in[0] > 0xc2 || in[1] >= 0xa0)
+				while (len--)
+					*out++ = *in++;
+			else
+				in += len;
+		}
+		else if (*in < 0x20 || (*in >= 0x7f && *in <= 0x9f))
+			in++;
+		else
+			*out++ = *in++;
+	}
+	*out = 0;
+}
+#endif
+
 /*
  * Change xterm's title to reflect current connection status.
  */
@@ -2110,11 +2151,20 @@ void BX_xterm_settitle(void)
 				t = attach_ttyname;
 			if ((o = convert_output_format(s, "%s %s %s", t, nickname, c ? c : empty_string)))
 				chop(o, 4);
-			snprintf(titlestring, sizeof titlestring, "\033]2;%s:  %s", irc_version, o);
+			snprintf(titlestring, sizeof titlestring, "%s:  %s", irc_version, o);
 		} else
-			snprintf(titlestring, sizeof titlestring, "\033]2;%s:  %s on %s:%s", irc_version, is_server_connected(current_window->server) ?get_server_nickname(current_window->server):nickname,
+			snprintf(titlestring, sizeof titlestring, "%s:  %s on %s:%s", irc_version, is_server_connected(current_window->server) ?get_server_nickname(current_window->server):nickname,
 					 is_server_connected(current_window->server) ?get_server_itsname(current_window->server):"<not connected>", c);
-        	tputs_x(titlestring);
+		clean_xterm_title(titlestring);
+		/*
+		 * Not tputs_x() for the text: tputs() reads "$<n>" in it as
+		 * a padding delay.  The terminator is sent separately so a
+		 * truncated title cannot leave the sequence open.
+		 */
+		tputs_x("\033]2;");
+		for (t = titlestring; *t; t++)
+			putchar_x((unsigned char)*t);
+		tputs_x("\007");
 		term_flush();
 	}
 #endif
