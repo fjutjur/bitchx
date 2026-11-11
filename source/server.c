@@ -58,6 +58,21 @@ static const char umodes[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX
 
 /* number_of_servers: in the server list */
 static	int	number_of_servers = 0;
+
+#ifdef NON_BLOCKING_CONNECTS
+/*
+ * For each server_list slot: the addresses of a pending connect that have
+ * not been tried yet, and when the current one has had its share of
+ * CONNECT_TIMEOUT.  This is kept beside the list, not in Server: loaded
+ * modules index the list with the Server they were compiled with, so its
+ * size must not change.  Resized and shifted together with server_list.
+ */
+typedef struct {
+	struct connect_alt *alt;
+	struct timeval time;
+} ServerAlt;
+static	ServerAlt *server_alt = NULL;
+#endif
 /* A diagnostic hook may close, delete or replace the server at a refnum. */
 static unsigned long server_slot_change = 0;
 
@@ -233,7 +248,7 @@ void	BX_close_server (int cs_index, char *message)
 	tls_drop(cs_index);
 #endif
 #ifdef NON_BLOCKING_CONNECTS
-	connect_alt_free(&server_list[cs_index].connect_alt);
+	connect_alt_free(&server_alt[cs_index].alt);
 #endif
 	if (server_list[cs_index].write > -1)
 		new_close(server_list[cs_index].write);
@@ -328,9 +343,9 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 			if (time_cmp(wake_time, &deadline) > 0)
 				*wake_time = deadline;
 			/* Earlier, if another address is waiting for its turn. */
-			if (server_list[i].connect_alt &&
-			    time_cmp(wake_time, &server_list[i].connect_alt_time) > 0)
-				*wake_time = server_list[i].connect_alt_time;
+			if (server_alt[i].alt &&
+			    time_cmp(wake_time, &server_alt[i].time) > 0)
+				*wake_time = server_alt[i].time;
 		}
 #endif
 		if (is_server_connected(i))
@@ -528,12 +543,12 @@ static void server_address_deadline(int i)
 	int timeout = get_int_var(CONNECT_TIMEOUT_VAR);
 	double share;
 
-	get_time(&server_list[i].connect_alt_time);
-	if (timeout <= 0 || !server_list[i].connect_alt)
+	get_time(&server_alt[i].time);
+	if (timeout <= 0 || !server_alt[i].alt)
 		return;
 	share = (timeout - time_since(&server_list[i].connect_time)) /
-		(connect_alt_left(server_list[i].connect_alt) + 1);
-	server_list[i].connect_alt_time.tv_sec += share < 1 ? 1 : (long)share;
+		(connect_alt_left(server_alt[i].alt) + 1);
+	server_alt[i].time.tv_sec += share < 1 ? 1 : (long)share;
 }
 
 /*
@@ -547,7 +562,7 @@ static int server_next_address(int i)
 {
 	int des = server_list[i].write;
 
-	if (!server_list[i].connect_alt)
+	if (!server_alt[i].alt)
 		return 0;
 	/* Only a TCP connect that is still pending can be replaced. */
 	if (!server_list[i].connect_wait || des < 0 || server_list[i].read != des
@@ -556,10 +571,10 @@ static int server_next_address(int i)
 #endif
 	   )
 	{
-		connect_alt_free(&server_list[i].connect_alt);
+		connect_alt_free(&server_alt[i].alt);
 		return 0;
 	}
-	if (connect_next_address(des, &server_list[i].connect_alt) < 0)
+	if (connect_next_address(des, &server_alt[i].alt) < 0)
 		return 0;
 	server_local_address(i, des);
 	server_address_deadline(i);
@@ -582,9 +597,9 @@ static void scan_nonblocking(void)
 	for (i = 0; i < number_of_servers; i++)
 	{
 		/* An address that has had its share gives way to the next. */
-		if (server_list[i].connect_alt &&
+		if (server_alt[i].alt &&
 		    time_since(&server_list[i].connect_time) < connect_timeout &&
-		    time_since(&server_list[i].connect_alt_time) >= 0)
+		    time_since(&server_alt[i].time) >= 0)
 			server_next_address(i);
 		if (((server_list[i].read > -1) ||
 		     (server_list[i].write > -1)) &&
@@ -593,7 +608,7 @@ static void scan_nonblocking(void)
 #ifdef HAVE_LIBSSL
 			tls_drop(i);	/* fjutjur (FJU-57): don't reuse a stale handshake */
 #endif
-			connect_alt_free(&server_list[i].connect_alt);
+			connect_alt_free(&server_alt[i].alt);
 			if (server_list[i].read > -1)
 				new_close(server_list[i].read);
 			if (server_list[i].write > -1)
@@ -732,7 +747,7 @@ static int finish_tls_connect(int refnum)
 static int finalize_server_connect(int refnum, int c_server)
 {
 #ifdef NON_BLOCKING_CONNECTS
-	connect_alt_free(&server_list[refnum].connect_alt);
+	connect_alt_free(&server_alt[refnum].alt);
 #endif
 	if (serv_open_func)
 		(*serv_open_func)(refnum, server_list[refnum].local_addr, server_list[refnum].port);
@@ -1320,6 +1335,10 @@ extern int default_swatch;
 		from_server = number_of_servers++;
 		RESIZE(server_list, Server, number_of_servers+1);
 		memset(&server_list[from_server], 0, sizeof(Server));		
+#ifdef NON_BLOCKING_CONNECTS
+		RESIZE(server_alt, ServerAlt, number_of_servers+1);
+		memset(&server_alt[from_server], 0, sizeof(ServerAlt));
+#endif
 		server_list[from_server].tls_slot_change = ++server_slot_change;
 		server_list[from_server].name = m_strdup(server);
 		if (snetwork)
@@ -1416,8 +1435,15 @@ void 	remove_from_server_list (int i)
 	}
 
 	memmove(&server_list[i], &server_list[i + 1], (number_of_servers - i - 1) * sizeof(Server));
+#ifdef NON_BLOCKING_CONNECTS
+	connect_alt_free(&server_alt[i].alt);
+	memmove(&server_alt[i], &server_alt[i + 1], (number_of_servers - i - 1) * sizeof(ServerAlt));
+#endif
 	number_of_servers--;
 	RESIZE(server_list, Server, number_of_servers);
+#ifdef NON_BLOCKING_CONNECTS
+	RESIZE(server_alt, ServerAlt, number_of_servers);
+#endif
 	if (parsing_server_index == i)
 		parsing_server_index = -1;
 	else if (parsing_server_index > i)
@@ -1886,8 +1912,8 @@ noidentwd:
 	add_to_server_list(server_name, port, NULL, NULL, NULL, 0, 1);
 	server_match_exact = 0;
 #ifdef NON_BLOCKING_CONNECTS
-	connect_alt_free(&server_list[from_server].connect_alt);
-	server_list[from_server].connect_alt = alt;
+	connect_alt_free(&server_alt[from_server].alt);
+	server_alt[from_server].alt = alt;
 #endif
 
 	server_list[from_server].closing = 0;

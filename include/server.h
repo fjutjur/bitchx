@@ -176,10 +176,6 @@ typedef	struct
 	int tls_refused;
 	unsigned long tls_refusal_seq;	/* which refusal that was, see tls_user_command() */
 	unsigned long tls_slot_change; /* distinguish a server replaced by a diagnostic hook */
-#ifdef NON_BLOCKING_CONNECTS
-	struct connect_alt *connect_alt;	/* other addresses of a pending connect */
-	struct timeval connect_alt_time;	/* when to give up on the current one */
-#endif
 }	Server;
 
 void	tls_user_command(int);

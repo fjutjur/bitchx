@@ -235,6 +235,24 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
     silent.close()
     print("PASS silent ::1 gets a share of CONNECT_TIMEOUT, then 127.0.0.1 is tried")
 
+    if not args.blocking:
+        # The untried addresses belong to a server list entry.  Deleting an
+        # entry before it moves the pending one down a slot; its addresses
+        # must move with it.
+        peer, silent = peer_with_silent_ipv6()
+        c = Client(root / "shifted", preload)
+        c.send("/set connect_timeout 6")
+        c.send(f"/server fallback.test:{peer.port}")
+        c.wait(f"Connecting to port {peer.port}")
+        c.send("/server -DELETE 0")
+        c.echo("deleted")
+        assert peer.registered.wait(5), c.text()
+        assert b"Unable to connect" not in c.output, c.text()
+        c.close()
+        peer.close()
+        silent.close()
+        print("PASS untried addresses follow their server when the list shifts")
+
     # Nothing answers on either address: one failure, reported once.
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
