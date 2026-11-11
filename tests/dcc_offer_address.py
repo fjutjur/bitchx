@@ -129,10 +129,20 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     wait_for(lambda: len(server.requests("peer")) == 2, description="repeated DCC CHAT request")
     client.send(f"/dcc send other {payload}")
     wait_for(lambda: len(server.requests("other")) == 1, description="DCC SEND request")
+    client.send(f"/dcc send other {payload}")
+    wait_for(lambda: len(server.requests("other")) == 2, description="repeated DCC SEND request")
     for kind, _, address, _ in server.requests("peer") + server.requests("other"):
         assert int(address) == 0x7f000001, (kind, address)
-    client.close()
     print("PASS IPv4 server connection: DCC offers its local address")
+
+    # A repeated request names the port of the first, and that port is
+    # the one the client listens on.
+    for nick in ("peer", "other"):
+        first, repeat = (int(request[3]) for request in server.requests(nick))
+        assert first == repeat, (nick, first, repeat)
+        socket.create_connection(("127.0.0.1", repeat), timeout=5).close()
+    client.close()
+    print("PASS a repeated DCC request carries the listening port of the first")
 
     try:
         with socket.socket(socket.AF_INET6) as probe:

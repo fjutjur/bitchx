@@ -2068,7 +2068,7 @@ void dcc_chat(char *command, char *args)
 					send_ctcp_booster(nick,
 						dcc_types[DCC_CHAT]->name, "chat",
 						address,
-						htons(s->port), new->filesize);
+						s->port, new->filesize);
 					add_sockettimeout(s->is_read, 120, NULL);
 				}
 			}
@@ -2480,7 +2480,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 
 					if (dcc_offer_address(nick, &address))
 					{
-						send_ctcp_booster(nick, dcc_types[type]->name, filebuf, address, htons(s->port), new->filesize);
+						send_ctcp_booster(nick, dcc_types[type]->name, filebuf, address, s->port, new->filesize);
 						add_sockettimeout(s->is_read, 120, NULL);
 					}
 				}
@@ -2528,7 +2528,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 
 			if (dcc_offer_address(nick, &address))
 			{
-				send_ctcp_booster(nick, dcc_types[type]->name, FileBuf, address, htons(s->port), new->filesize);
+				send_ctcp_booster(nick, dcc_types[type]->name, FileBuf, address, s->port, new->filesize);
 				add_sockettimeout(s->is_read, 120, NULL);
 			}
 		}
