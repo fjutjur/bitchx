@@ -2234,7 +2234,11 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 #endif
 	else
 	{
-		getcwd(FileBuf, BIG_BUFFER_SIZE);
+		if (!getcwd(FileBuf, BIG_BUFFER_SIZE))
+		{
+			put_it("%s", convert_output_format("$G %RDCC%n Unable to access $0", "%s", filename));
+			return;
+		}
 		strlcat(FileBuf, "/", BIG_BUFFER_SIZE);
 		strlcat(FileBuf, filename, BIG_BUFFER_SIZE);
 	}

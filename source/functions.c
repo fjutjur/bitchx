@@ -4055,7 +4055,8 @@ BUILT_IN_FUNCTION(function_fexist, words)
 #endif
 		else 
 		{
-			getcwd(FileBuf, sizeof FileBuf);
+			if (!getcwd(FileBuf, sizeof FileBuf))
+				RETURN_INT(-1);
 			strlcat(FileBuf, "/", sizeof FileBuf);
 			strlcat(FileBuf, filename, sizeof FileBuf);
 		}
@@ -4104,7 +4105,8 @@ BUILT_IN_FUNCTION(function_fsize, words)
 #endif
 		else 
 		{
-			getcwd(FileBuf, sizeof FileBuf);
+			if (!getcwd(FileBuf, sizeof FileBuf))
+				RETURN_INT(-1);
 			strlcat(FileBuf, "/", sizeof FileBuf);
 			strlcat(FileBuf, filename, sizeof FileBuf);
 		}
@@ -5423,7 +5425,8 @@ BUILT_IN_FUNCTION(function_ftime, words)
 #endif
 		else 
 		{
-			getcwd(FileBuf, sizeof FileBuf);
+			if (!getcwd(FileBuf, sizeof FileBuf))
+				RETURN_EMPTY;
 			strlcat(FileBuf, "/", sizeof FileBuf);
 			strlcat(FileBuf, filename, sizeof FileBuf);
 		}
