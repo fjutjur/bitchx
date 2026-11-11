@@ -1965,6 +1965,15 @@ noidentwd:
 
 	port = this_sucks;
 
+	/* select() and new_open() take only descriptors below FD_SETSIZE. */
+	if (new_des >= FD_SETSIZE)
+	{
+#ifdef NON_BLOCKING_CONNECTS
+		connect_alt_free(&alt);
+#endif
+		close(new_des), errno = EMFILE, new_des = -1;
+	}
+
 	if (new_des < 0)
 	{
 		if (x_debug)
