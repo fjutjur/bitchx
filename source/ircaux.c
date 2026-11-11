@@ -2876,21 +2876,29 @@ char salt[3];
 
 int checkpass(const char *password, const char *old)
 {
-	char seed[3], *p;
+	char *p;
+#if !defined(WINNT)
+	char seed[3];
+#endif
+
+	/* cryptit() stores "*" when it cannot hash: a locked entry */
+	if (!strcmp(old, "*"))
+		return 1;
+#if !defined(WINNT)
 	/* A stored password too short to hold a salt matches nothing */
 	if (!old[0] || !old[1])
 		return 1;
 	seed[0] = old[0];
 	seed[1] = old[1];
 	seed[2] = 0;
-#if !defined(WINNT)
 	p = crypt(password, seed);
-#else
-	p = password;
-#endif
 	/* crypt() returns NULL for a salt it does not accept */
 	if (!p)
 		return 1;
+#else
+	/* Stored in plain text here: there is no salt to check */
+	p = password;
+#endif
 	return strcmp(p, old);
 }
 
