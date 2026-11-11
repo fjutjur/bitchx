@@ -1782,40 +1782,6 @@ static NumericList *remove_numeric_list (int numeric)
 }
 
 #ifdef WANT_DLL
-#if 0
-static NumericList *remove_numeric_dll_list(int numeric)
-{
-	NumericList *tmp, *last = NULL;
-
-	for (tmp = numeric_list; tmp; last = tmp, tmp = tmp->next)
-	{
-		if (tmp->numeric == numeric)
-			break;
-	}
-
-	if (last)
-		last->next = tmp->next;
-	else
-		numeric_list = numeric_list->next;
-
-	return tmp;
-}
-
-static Hook *remove_dll_hook_list(Hook **entry)
-{
-	Hook *tmp, *last = NULL;
-
-	for (tmp = *list; tmp; last = tmp, tmp = tmp->next)
-	{
-		if (last)
-			last->next = tmp->next;
-		else
-			*list = tmp->next;
-		return tmp;
-	}
-	return NULL;
-}
-#endif
 
 int remove_dll_hook(char *package)
 {

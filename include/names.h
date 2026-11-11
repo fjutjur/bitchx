@@ -55,9 +55,6 @@ int		BX_is_halfop (char *, char *);
 char		*is_chanoper (char *, char *);
 ChannelList	*BX_lookup_channel (const char *, int, int);
 char		*BX_get_channel_mode (char *, int);
-#ifdef	INCLUDE_UNUSED_FUNCTIONS
-void		set_channel_mode (char *, int, char *);
-#endif /* INCLUDE_UNUSED_FUNCTIONS */
 ChannelList *	BX_add_channel (char *, int, int);
 ChannelList *	BX_add_to_channel (char *, char *, int, int, int, char *, char *, char *, int, int);
 void BX_remove_channel (const char *);

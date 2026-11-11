@@ -49,9 +49,6 @@
 #include "debug.h"
 
 /* XXX in expr.c */
-#if 0
-static char *alias_special_char(char **, char *, const char *, char *, int *);
-#endif
 
 #define STACKSZ 	100
 #define TOKENCOUNT	256
@@ -540,23 +537,6 @@ static inline  NUMBER	getnval (expr_info *c, TOKEN s)
 	return retval; 
 }
 
-#ifdef notused
-static inline  BooL	getbval (expr_info *c, TOKEN s)
-{
-	char	*t;
-	long	retval;
-
-	if (c->noeval)
-		return 0;
-
-	if (!(t = getsval(c, s)))
-		return 0;
-
-	retval = check_val(t);
-	new_free(&t);
-	return retval;
-}
-#endif
 
 
 /* ******************** ASSIGNING TO VARIABLES ************************** */

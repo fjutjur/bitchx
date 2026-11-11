@@ -11,9 +11,6 @@
  * connection has been made.
  */
 
-#if 0
-static	char	rcsid[] = "@(#)$Id$";
-#endif
 
 #include "defs.h"
 #include "config.h"

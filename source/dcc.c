@@ -268,42 +268,6 @@ static int doing_multi = 0;	/*
 				 * the amount of output.
 				 */
 
-#if 0
-int add_dcc_command(char *name, char *help, void (*func)(char *, char *))
-{
-int count = 0;
-	if (!dcc_dllcommands) /* ooh first time. need to init. make it double*/
-		dcc_dllcommands = new_malloc(sizeof(DCC_commands) * 2);
-	else
-	{
-		for ( ; dcc_dllcommands[count].name; count++) ;
-		RESIZE(dcc_dllcommands, DCC_commands, count + 2);
-	}
-	malloc_strcpy(&dcc_dllcommands[count].name, name);
-	malloc_strcpy(&dcc_dllcommands[count].help, help);
-	dcc_dllcommands[count].function = func;
-	return count + 1;
-}
-
-int remove_dcc_hook(char *name)
-{
-int i, count = 0;
-int done = 0;
-	for ( ; dcc_dllcommands[count].name; count++) ;
-	for (i = 0; i < count; i++)
-	{
-		if (dcc_dllcommands[i].name && !my_stricmp(dcc_dllcommands[i].name, name))
-		{
-			new_free(&dcc_dllcommands[i].name);
-			new_free(&dcc_dllcommands[i].help);
-			dcc_dllcommands[i].function = NULL;
-			done++;
-			break;
-		}
-	}
-	return done;
-}
-#endif
 
 /* get_dcc_type()
  *
@@ -784,19 +748,6 @@ DCC_List		*new_i;
 				new->filename = m_strdup("_bxglobal");
 		}
 		new->filesize = filesize;
-#if 0
-		if (use_socks && get_string_var(SOCKS_HOST_VAR))
-		{
-			struct hostent *hp;
-			struct sockaddr_in socks;
-			unsigned long addr;
-			hp = gethostbyname(get_string_var(SOCKS_HOST_VAR));
-			memcpy(&socks, hp->h_addr, sizeof(hp->h_length));
-			addr = inet_addr(inet_ntoa(socks.sin_addr));
-			send_ctcp_booster(nick, Type, file, addr, portnum, filesize);
-		}
-		else
-#endif
 			send_ctcp_booster(nick, Type, file, ntohl(myip.sf_addr.s_addr), portnum, filesize);
 		if (!doing_multi && !dcc_quiet)
 		{
@@ -1475,15 +1426,6 @@ static void dcc_bot_offer(const struct dcc_offer *offer, int server)
 	if (do_hook(DCC_REQUEST_LIST, "%s %s %s 0", n->user, dcc_types[Ctype]->name, n->filename))
 	{
 		show_dcc_offer(n, dcc_types[Ctype]->name);
-#if 0
-		if (p = get_string_var(BOT_PASSWORD_VAR))
-		{
-			if (encrypt && !strcmp(p, encrypt))
-				;/* do it */
-			message_from(NULL, LOG_CRAP);
-			return;
-		}
-#endif
 	}
 
 	n->dccnum = ++dcc_count;
@@ -2926,26 +2868,6 @@ register int type;
 	return active;
 }
 
-#if 0
-void dcc_renumber_active(void)
-{
-register int i;
-SocketList *s;
-DCC_int *n;
-int j = 1;
-
-	for (i = 0; i < get_max_fd() + 1; i++)
-	{
-		if (check_dcc_socket(i))
-		{
-			s = get_socket(i);
-			n = (DCC_int *)s->info;
-			n->dccnum = j++;
-		}
-	}
-	dcc_count = j;
-}
-#endif
 
 int check_dcc_list (char *name)
 {
@@ -3012,10 +2934,6 @@ register int		i = 0;
 
 			}		
 			strmopencat(transfer_buffer, BIG_BUFFER_SIZE, ltoa((int)perc), "% ", NULL);
-#if 0
-			sprintf(temp_str,"%d%% ",(int) perc);
-			strcat(transfer_buffer,temp_str);
-#endif
 		}
 		if (count++ > 9)
 			break;
@@ -3053,13 +2971,6 @@ register int		i = 0;
 static char * strip_path(char *str)
 {
 	char	*ptr;
-#if 0
-	char	*q;
-
-	q = str;
-	while ((q = strchr(q, ' ')))
-		*q = '_';
-#endif
 	if (dcc_paths)
 		return str;
 	ptr = strrchr(str,'/');
@@ -4601,102 +4512,6 @@ void dcc_raw_transmit (char *user, char *text, unsigned stxt_flags)
 	return;
 }
 
-#if 0
-/*
- * Usage: $listen(<port>)
- */
-char	*dcc_raw_listen (unsigned short port)
-{
-	DCC_list	*Client;
-	char		*PortName;
-
-	set_display_target(NULL, LOG_DCC);
-
-	if (port && port < 1025)
-	{
-		say("May not bind to a privileged port");
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-	PortName = ltoa(port);
-	Client = dcc_searchlist("raw_listen", PortName, 
-					DCC_RAW_LISTEN, 1, NULL, -1);
-
-	if (Client->flags & DCC_ACTIVE)
-	{
-		say("A previous DCC RAW_LISTEN on %s exists", PortName);
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	if ((Client->read = connect_by_number(NULL, &port, SERVICE_SERVER, PROTOCOL_TCP)) < 0)
-	{
-		say("Couldnt establish listening socket: [%d] %s", Client->read, strerror(errno));
-		Client->flags |= DCC_DELETE; 
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	new_open(Client->read);
-	get_time(&Client->starttime);
-	Client->local_port = port;
-	Client->flags |= DCC_ACTIVE;
-	Client->user = m_strdup(ltoa(Client->local_port));
-	set_display_target(NULL, LOG_CURRENT);
-
-	return m_strdup(Client->user);
-}
-
-
-/*
- * Usage: $connect(<hostname> <portnum>)
- */
-char	*dcc_raw_connect(char *host, u_short port)
-{
-	DCC_list	*Client;
-	char	*PortName;
-	struct	in_addr	address;
-	struct	hostent	*hp;
-
-	set_display_target(NULL, LOG_DCC);
-	if ((address.s_addr = inet_addr(host)) == (unsigned) -1)
-	{
-		if (!(hp = gethostbyname(host)))
-		{
-			say("Unknown host: %s", host);
-			set_display_target(NULL, LOG_CURRENT);
-			return m_strdup(empty_string);
-		}
-		memmove(&address, hp->h_addr, sizeof(address));
-	}
-	Client = dcc_searchlist(host, ltoa(port), DCC_RAW, 1, NULL, -1);
-	if (Client->flags & DCC_ACTIVE)
-	{
-		say("A previous DCC RAW to %s on %s exists", host, ltoa(port));
-		set_display_target(NULL, LOG_CURRENT);
-		return m_strdup(empty_string);
-	}
-
-	/* Sorry. The missing 'htons' call here broke $connect() */
-	Client->remport = htons(port);
-	memmove((char *)&Client->remote, (char *)&address, sizeof(address));
-	Client->flags = DCC_THEIR_OFFER | DCC_RAW;
-	if (!dcc_open(Client))
-	{
-		set_display_target(NULL, LOG_CURRENT);
-		return m_strdup(empty_string);
-	}
-
-	PortName = ltoa(Client->read);
-	Client->user = m_strdup(PortName);
-	if (do_hook(DCC_RAW_LIST, "%s %s E %d", PortName, host, port))
-            if (do_hook(DCC_CONNECT_LIST,"%s RAW %s %d",PortName, host, port))
-		say("DCC RAW connection to %s on %s via %d established", host, PortName, port);
-
-	set_display_target(NULL, LOG_CURRENT);
-	return m_strdup(PortName);
-}
-#endif
 
 char *dcc_raw_connect(char *host, u_short port)
 {
@@ -4705,48 +4520,6 @@ char *dcc_raw_connect(char *host, u_short port)
 
 char *dcc_raw_listen(int port)
 {
-#if 0
-	SocketList	*Client;
-	char		*PortName;
-
-	set_display_target(NULL, LOG_DCC);
-
-	if (port && port < 1025)
-	{
-		say("May not bind to a privileged port");
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	PortName = ltoa(port);
-	Client = find_dcc(PortName, NULL, "raw_listen", DCC_RAW_LISTEN, 1, 0, -1);	
-	Client = dcc_searchlist("raw_listen", PortName, 
-					DCC_RAW_LISTEN, 1, NULL, -1);
-
-	if (Client->flags & DCC_ACTIVE)
-	{
-		say("A previous DCC RAW_LISTEN on %s exists", PortName);
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	if ((Client->read = connect_by_number(NULL, &port, SERVICE_SERVER, PROTOCOL_TCP)) < 0)
-	{
-		say("Couldnt establish listening socket: [%d] %s", Client->read, strerror(errno));
-		Client->flags |= DCC_DELETE; 
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	new_open(Client->read);
-	get_time(&Client->starttime);
-	Client->local_port = port;
-	Client->flags |= DCC_ACTIVE;
-	Client->user = m_strdup(ltoa(Client->local_port));
-	set_display_target(NULL, LOG_CURRENT);
-
-	return m_strdup(Client->user);
-#endif
 	return m_strdup("-1");
 }
 

@@ -386,9 +386,6 @@ static		char *	function_winlevel	(char *, char *);
 static		char *	function_stripc		(char *, char *);
 static		char *	function_topic		(char *, char *);
 static		char *	function_stripcrap	(char *, char *);
-#if 0	
-static		char *	function_parse_and_return (char *, char *);
-#endif
 static		char *	function_dccitem	(char *, char *);
 static		char *	function_winitem	(char *, char *);
 static  	char *  function_servgroup      (char *, char *);
@@ -629,9 +626,6 @@ static BuiltInFunctions built_in_functions[] =
 #endif
 	{ "OVSERVER",		function_ovserver	},
 	{ "PAD",		function_pad		},
-#if 0
-	{ "PARSE",		function_parse_and_return},
-#endif
 	{ "PASS",		function_pass		},
 	{ "PATTERN",            function_pattern 	},
 	{ "PID",		function_pid 		},
@@ -904,14 +898,6 @@ static BuiltInFunctions new;
 		}
 	}
 	return NULL;
-#if 0
-	while (built_in_functions[i].func && i <= NUMBER_OF_FUNCTIONS)
-	{
-		if (!my_stricmp(name, built_in_functions[i].name))
-			return &built_in_functions[i];
-		i++;
-	}
-#endif
 	return NULL;
 }
 
@@ -1032,11 +1018,6 @@ extern	char	*check_tcl_alias (char *command, char *args);
 	}
 	if (debug_copy && alias_debug)
 	{
-#if 0
-		if (!alias_debug)
-			debugyell("Function %s(%s) returned %s", name, debug_copy, result);
-		else
-#endif
 		debugyell("%3d %s(%s) -> %s", debug_count++, name, debug_copy, result);
 	}
 	new_free(&tmp);
@@ -3852,13 +3833,6 @@ BUILT_IN_FUNCTION(function_stripansi, input)
 	RETURN_STR(input);
 }
 
-#if 0
-BUILT_IN_FUNCTION(function_stripansicodes, inPut)
-{
-	RETURN_IF_EMPTY(input);
-	RETURN_STR(stripansicodes(input));
-}
-#endif
 
 BUILT_IN_FUNCTION(function_stripc, input)
 {
@@ -5993,11 +5967,7 @@ BUILT_IN_FUNCTION(function_remws, word)
 
 BUILT_IN_FUNCTION(function_stripansicodes, input)
 {
-#if 0
-	return strip_ansi(input);
-#else
 	RETURN_STR(stripansicodes(input));
-#endif
 }
 
 BUILT_IN_FUNCTION(function_igtype, input)
@@ -6301,43 +6271,6 @@ BUILT_IN_FUNCTION(function_stripcrap, input)
 
 
 
-#if 0
-BUILT_IN_FUNCTION(function_parse_and_return, str)
-{
-unsigned char buffer[3*BIG_BUFFER_SIZE+1];
-register unsigned char *s;
-char *copy = NULL;
-char *tmpc = NULL;
-int arg_flags;
-
-	if (!str)
-		return m_strdup(empty_string);
-
-	memset(buffer, 0, BIG_BUFFER_SIZE);
-	copy = tmpc = str;
-        s = buffer;
-	while (*tmpc)
-	{
-		if (*tmpc == '$')
-		{
-			char *new_str = NULL;
-			tmpc++;
-			in_cparse++;
-			tmpc = alias_special_char(&new_str, tmpc, copy, NULL, &arg_flags);
-			in_cparse--;
-			if (new_str)
-				strcat(s, new_str);
-			new_free(&new_str);
-			if (!tmpc) break;
-			continue;
-		} else
-			*s = *tmpc;
-		tmpc++; s++;
-	}
-	*s = 0;
-	return m_strdup(buffer);
-}
-#endif
 
 BUILT_IN_FUNCTION(function_long_to_comma, word)
 {

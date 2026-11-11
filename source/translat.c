@@ -220,10 +220,6 @@ void set_translation(Window *win, char *tablename, int unused)
 			transToClient[c] = temp_table[c];
 			transFromClient[c] = temp_table[c | 256];
 		}
-#if 0
-		for (c = 0; c <= 255; c++)
-			transToClient[c] = c;
-#endif
 
 		translation = 1;
 	}

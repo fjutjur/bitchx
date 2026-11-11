@@ -23,9 +23,6 @@
  * because there is to much to keep track of - phone, jan 1993.
  */
 
-#if 0
-static char rcsid[] = "@(#)$Id$";
-#endif
 
 #include "irc.h"
 static char cvsrevision[] = "$Id$";
@@ -157,9 +154,6 @@ static	void	help_prompt (char *name, char *line)
 	if (line && toupper(*line) == 'Q')
 	{
 		finished_help_paging = 1;
-#if 0
-		help_paused_lines = 0;		/* Thanks robo */
-#endif
 		fclose(help_fp);
 		help_fp = NULL;
 		set_help_screen((Screen *) 0);

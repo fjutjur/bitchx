@@ -2566,11 +2566,6 @@ char *BX_strip_ansi(const char *str)
 		     */
 		    if (!ansi && this_char() == 0)
 		    {
-#if 0
-			output[pos++] = REV_TOG;
-			output[pos++] = '[';
-			output[pos++] = REV_TOG;
-#endif
 			continue;
 		    }
 

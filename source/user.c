@@ -79,33 +79,11 @@ long hvalue;
 		add_userlist_to_tier_1(uptr, hvalue);
 		return;
 	}
-#if 0
-	if (!strchr(uptr->channels, '*'))
-	{
-		char *channel, *ptr;
-		channel = LOCAL_COPY(uptr->channels);
-		while ((ptr = next_in_comma_list(channel, &channel)))
-		{
-			if (!*ptr)
-				return;
-			hvalue = hash_name(ptr, USERCHAN_HASHSIZE);
-			add_userlist_to_tier_2(uptr, hvalue);
-			if (channel && *channel)
-			{
-				UserList *newptr;
-				newptr = new_malloc(sizeof(UserList));
-				memcpy(newptr, uptr, sizeof(UserList));
-				uptr = newptr;
-			}
-		}
-	}
-#else
 	if ((hvalue = hash_name(uptr->channels, USERCHAN_HASHSIZE)) != -1)
 	{
 		add_userlist_to_tier_2(uptr, hvalue);
 		return;
 	}
-#endif
 	add_userlist_to_tier_3(uptr);
 }
 
@@ -281,83 +259,6 @@ UserList *t;
 	}
 }
 
-#if 0
-UserHist *next_userlist(UserList *uptr, int *size)
-{
-	long hvalue = -1;
-	static HashEntry *location = NULL;
-	
-	if (!uptr)
-	{
-		location = &UserListByHost_Table[0];
-		*size = USERHOST_HASHSIZE;
-		hvalue = 0;
-		while(((UserList *)location[hvalue].list) == NULL)
-		{
-			hvalue++;
-			if (hvalue == USERHOST_HASHSIZE && *size == USERHOST_HASHSIZE)
-			{
-				location = &UserListByChannel_Table[0];
-				hvalue = 0;
-				*size = USERCHAN_HASHSIZE;
-			}
-			else if (hvalue == USERCHAN_HASHSIZE && *size == USERCHAN_HASHSIZE)
-			{
-				hvalue = -1;
-				break;
-			}
-		}		
-		if (hvalue != -1 && location[hvalue].list != NULL)
-			return ((UserHist *)location[hvalue].list);
-		location = NULL;		
-		*size = -1;
-		return (user_list);
-	}
-	if (uptr->next)
-		return uptr->next;
-	else if (location && !uptr->next)
-	{
-		if (*size > -1 && location)
-		{
-			if (*size == USERHOST_HASHSIZE)
-				hvalue = hash_name(strrchr(uptr->host, '@'), *size);
-			else if (*size == USERCHAN_HASHSIZE)
-				hvalue = hash_name(uptr->channels, *size);
-			if (hvalue == -1)
-			{
-				location = NULL;
-				*size = -1;
-				return user_list;
-			}
-			hvalue++;
-			if (*size == USERHOST_HASHSIZE && hvalue >= USERHOST_HASHSIZE)
-			{
-				/* end of current list */
-				location = &UserListByChannel_Table[0];
-				*size = USERCHAN_HASHSIZE;
-			}
-			while (((UserList *)location[hvalue].list) == NULL)
-			{
-				hvalue++;
-				if (hvalue >= USERHOST_HASHSIZE)
-				{
-					location = &UserListByChannel_Table[0];
-					hvalue = 0;
-					*size = USERCHAN_HASHSIZE;
-				}
-				else if (*size == USERCHAN_HASHSIZE && hvalue == USERCHAN_HASHSIZE)
-					break;
-			}
-			if (location[hvalue].list != NULL)
-				return ((UserList *)location[hvalue].list);
-			location = NULL;		
-			*size = -1;
-			return user_list;
-		}
-	}	
-	return NULL;
-}
-#endif
 
 static inline int check_best_passwd(const char *passwd, const char *test)
 {

@@ -243,39 +243,6 @@ void save_banwords(FILE *outfile)
 		bitchsay("Saved %d Banned Words List", count);
 }
 
-#if 0
-static char *recreate_saymode(ChannelList *chan)
-{
-static char mode_str[] = "iklmnpsta";
-static char buffer[BIG_BUFFER_SIZE/4+1];
-int mode_pos = 0;
-int mode;
-char *s;
-
-	
-        buffer[0] = '\0';
-        s = buffer;
-        mode = chan->modelock_val;
-	while (mode)
-	{
-		if (mode % 2)
-			*s++ = mode_str[mode_pos];
-		mode /= 2;
-		mode_pos++;
-	}
-	if (chan->key && *chan->key)
-	{
-		*s++ = ' ';
-		strcpy(s, chan->key);
-		s += strlen(chan->key);
-	}
-	if (chan->limit)
-		sprintf(s, " %d", chan->limit);
-	else
-		*s = '\0';
-	return buffer;
-}
-#endif
 
 int check_mode_lock(char *channel, char *mode_list, int server)
 {
@@ -1158,74 +1125,6 @@ BUILT_IN_COMMAND(traceserv)
         send_to_server("TRACE %s", server);
 }
 
-#if 0
-BUILT_IN_COMMAND(ftp)
-{
-Window *window, *tmp;
-char name[40];
-char *pgm = NULL;
-int direct = 0;
-
-	
-	sprintf(name, "%%%s", command);
-	if (command && !my_stricmp(command, "shell"))
-	{
-		pgm = get_string_var(SHELL_VAR);
-		direct = 1;
-	}
-	else
-		pgm = command;
-		
-	if (!args || !*args)
-	{
-		if (!is_window_name_unique(name+1))
-		{
-			int logic = -1;
-			if ((tmp = get_window_by_name(name+1)))
-			{
-				delete_window(tmp);
-				if ((logic = logical_to_index(name+1)) > -1)
-					kill_process(logic, 15);
-				else bitchsay("No such process [%s]", name+1);
-			}
-			recalculate_windows(tmp->screen);
-			update_all_windows();
-			return;
-		}
-	}
-	if ((tmp = new_window(current_window->screen)))
-	{
-		int refnum;
-		char *p = NULL;
-		window = tmp;
-		if (is_window_name_unique(name+1))
-		{
-			malloc_strcpy(&window->name, name+1);
-			window->update |= UPDATE_STATUS;
-		}
-
-		window->screen = main_screen;
-		set_screens_current_window(window->screen, window);
-		recalculate_windows(tmp->screen);
-		hide_window(window);
-		refnum = window->refnum;
-		
-/*		update_all_windows();*/
-		malloc_sprintf(&p, "-NAME %s %s %s", name, pgm, args);
-/*		start_process(p, name+1, NULL, NULL, refnum, direct);*/
-		execcmd(NULL, p, NULL, NULL);
-		if (is_valid_process(name))
-		{
-			NickList *tmp_nick = NULL;
-			malloc_strcpy(&window->query_nick, name);
-			tmp_nick = (NickList *)new_malloc(sizeof(NickList));
-			malloc_strcpy(&tmp_nick->nick, name);
-			add_to_list((List **)&window->nicks, (List *)tmp_nick);
-		}
-		new_free(&p);
-	} else bitchsay("Unable to create a new window");	
-}
-#endif
 
 BUILT_IN_COMMAND(lkw)
 {
@@ -1864,11 +1763,7 @@ BUILT_IN_COMMAND(pastecmd)
 	int topic = 0;
 
 	int start_line = 1, end_line = 1, count;
-#if 0
-	Lastlog *start_pos;
-#else
 	Display *start_pos;
-#endif        
 	if ((line_range = next_arg(args, &args)))
 		get_range(line_range, &start_line, &end_line);
 	if (!args || !*args)
@@ -1907,45 +1802,8 @@ BUILT_IN_COMMAND(pastecmd)
 		return;
 	}
 
-#if 0
-	if (!(end_line - start_line))
-		line = end_line;
-	else
-		line = end_line - start_line + 1;
-#endif
 	line = end_line;
 	
-#if 0
-	if (line < 1 || line > win->lastlog_size)
-	{
-		bitchsay("Try a realistic number within your scrollbuffer");
-		return;
-	}
-	for (start_pos = get_input_hold(win) ? get_input_hold(win):win->lastlog_head; line; start_pos = start_pos->next)
-		line--;
-
-	if (!start_pos)
-		start_pos = win->lastlog_tail;
-	else
-		start_pos = start_pos->prev;
-	count = end_line - start_line + 1;
-	if (count == 1 && topic && start_pos)
-	{
-		send_to_server("TOPIC %s :%s", channel, start_pos->msg);
-		return;
-	}
-	while (count)
-	{
-		line++;
-		if (start_pos && start_pos->msg)
-		{
-			if (do_hook(PASTE_LIST, "%s %s", channel, start_pos->msg))
-				send_text(channel, convert_output_format(fget_string_var(FORMAT_PASTE_FSET),"%s %d %s", channel, line, start_pos->msg), NULL, 1, 0);
-			start_pos = start_pos->prev;
-		}
-		count--;
-	}
-#else
 	if (line < 1 || line > win->display_buffer_size)
 	{
 		bitchsay("Try a realistic number within your scrollbuffer");
@@ -1976,7 +1834,6 @@ BUILT_IN_COMMAND(pastecmd)
 		}
 		count--;
 	}
-#endif
 }
 
 

@@ -401,10 +401,6 @@ static void	snew_key (int meta, unsigned chr, char *what)
 
 	if ((j = lookup_function(what, &i)) == 1)
 		new_key(meta, chr, i, 0, NULL);
-#if 0
-	else
-		ircpanic("Something bogus passed to snew_key");
-#endif
 }
 
 static void snew_key_from_str(const char *string, char *what)
@@ -980,11 +976,6 @@ static int parse_key(const char *sequence, char *term)
 	*term = last_character;
 	return return_meta;
 
-#if 0
-	/* The rest of this isn't finished, hence is unsupported */
-	say("The bind cannot occur because the character sequence to bind contains a leading substring that is bound to something else.");
-	return -1;
-#endif
 }
 
 /*

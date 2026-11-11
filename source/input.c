@@ -1028,24 +1028,6 @@ BUILT_IN_KEYBINDING(input_msgreply)
 
 BUILT_IN_KEYBINDING(input_msgreplyback)
 {
-#if 0
-char *tmp = NULL;
-char *cmdchar;
-	tmp = gettabkey(-1, 0, NULL);
-	if (tmp && *tmp)
-	{
-		char *tmp1 = NULL;
-		input_clear_line('\0', NULL);
-		if (!(cmdchar = get_string_var(CMDCHARS_VAR))) 
-			cmdchar = DEFAULT_CMDCHARS;
-		if (fget_string_var(FORMAT_NICK_MSG_FSET))
-			malloc_strcpy(&tmp1, stripansicodes(convert_output_format(fget_string_var(FORMAT_NICK_MSG_FSET), "%cmsg %s", *cmdchar, tmp)));
-		else
-			malloc_sprintf(&tmp1, "%cmsg %s ", *cmdchar, tmp);
-		set_input(tmp1);
-		new_free(&tmp1);
-	}
-#endif
 }
 
 /*
@@ -1127,24 +1109,6 @@ char *line = NULL;
 
 BUILT_IN_KEYBINDING(input_autoreplyback)
 {
-#if 0
-char *tmp = NULL;
-	tmp = gettabkey(-1, 1, NULL);
-	if (tmp && *tmp)
-	{
-		char *tmp1 = NULL;
-		input_clear_line('\0', NULL);
-		if ((do_hook(AR_REPLY_LIST, "%s", tmp)))
-		{
-			if (fget_int_var(FORMAT_NICK_AUTO_FSET))
-				malloc_strcpy(&tmp1, stripansicodes(convert_output_format(fget_string_var(FORMAT_NICK_AUTO_FSET), "%s", tmp)));
-			else
-				malloc_sprintf(&tmp1, "%s\002:\002", tmp);
-			set_input(tmp1);
-			new_free(&tmp1);
-		}
-	}
-#endif
 }
 
 NickList *BX_lookup_nickcompletion(ChannelList *chan, char *possible)
@@ -2376,9 +2340,6 @@ int globtype = GLOB_MARK, i;
 				path = m_sprintf("%s*", possible);
 			else
 				path = m_sprintf("~/%s*", possible); 
-#if 0
-				path = m_sprintf("%s%s%s", possible, strrchr(possible, '/') ? empty_string: "/", strchr(possible, '*')?empty_string:"*");
-#endif
 			break;
 		}
 		default:

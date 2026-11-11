@@ -149,18 +149,10 @@ extern void set_waiting_channel (int i)
 	while ((traverse_all_windows(&tmp)))
 		if (tmp->server == i && tmp->current_channel)
 		{
-#if 0
-			if (tmp->bind_channel)
-				tmp->waiting_channel = tmp->current_channel;
-			else
-				new_free(&tmp->current_channel);
-			tmp->current_channel = NULL;
-#else
 			if (tmp->waiting_channel)
 				continue;
 			tmp->waiting_channel = tmp->current_channel;
 			tmp->current_channel = NULL;
-#endif
 		}
 }
 

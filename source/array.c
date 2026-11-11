@@ -366,9 +366,6 @@ void delete_all_arrays(void)
         char **ptr;
         long index;
         an_array *array;
-#if 0
-m_s3cat(&result, space, array_info.item[array_info.index[index]]);
-#endif	
         for (index = 0; index < array_info.size; index++)
         {
         	array = &array_array[index];

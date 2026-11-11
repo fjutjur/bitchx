@@ -131,11 +131,6 @@ Window	*BX_new_window(Screen *screen)
 		new->server = primary_server;
 
 
-#if 0
-	if (!current_window)
-		new->window_level = LOG_ALL;
-	else
-#endif
 		new->window_level = LOG_NONE;
 	
 	new->lastlog_level = real_lastlog_level();
@@ -751,25 +746,6 @@ void BX_resize_window(int how, Window *window, int offset)
 	window_size = window->display_size + offset;
 	other_size = other->display_size - offset;
 
-#if 0
-	if (how == RESIZE_REL)
-	{
-		window_size = window->display_size + offset;
-		other_size = other->display_size - offset;
-	}
-	else /* absolute size */
-	{
-		/* 
-		 * How much its growing/shrinking by.  if
-		 * offset > display_size, then window_size < 0.
-		 * and other window is shrinking.  If offset < display_size,
-		 * the window_size > 0, and other_window is growing.
-		 */
-		window_size = offset;
-		offset -= window->display_size;
-		other_size = other->display_size - offset;
-	}
-#endif
 
 	if ((window_size < 0) || (other_size < 0))
 	{
@@ -1376,10 +1352,6 @@ void BX_update_all_status(Window *win, char *unused, int unused1)
 		return;
 	while (traverse_all_windows(&window))
 	{
-#if 0
-		if (window->update & UPDATE_STATUS)
-			continue;
-#endif
 		if (!window->visible)
 			break;
 		make_status(window);
@@ -1496,55 +1468,6 @@ unsigned long level = 0;
 	return NULL;
 }
 
-#if 0
-/* set_query_nick: sets the query nick for the current channel to nick */
-void set_query_nick(char *nick, char *host, char *cmd)
-{
-	NickList *tmp;
-	char	*old_nick;
-	if (!nick && !host && cmd)
-	{
-		malloc_strcpy(&current_window->query_cmd, cmd);
-		return;
-	}
-	if ((old_nick = current_window->query_nick))
-	{
-		char	*n;
-		while ((n = next_in_comma_list(old_nick, &old_nick)))
-		{
-			if (!*n)
-				break;
-			if ((tmp = (NickList *) remove_from_list((List **) &(current_window->nicks), n)) != NULL)
-			{
-				new_free(&tmp->nick);
-				new_free(&tmp->host);
-				new_free((char **)&tmp);
-			}
-		}
-		new_free(&current_window->query_nick);
-		new_free(&current_window->query_host);
-		new_free(&current_window->query_cmd);
-	}
-	if (nick)
-	{
-		malloc_strcpy(&current_window->query_nick, nick);
-		malloc_strcpy(&current_window->query_host, host);
-		if (cmd)
-			malloc_strcpy(&current_window->query_cmd, cmd);
-		current_window->update |= UPDATE_STATUS;
-		while ((old_nick = next_in_comma_list(nick, &nick)))
-		{
-			if (!*old_nick)
-				break;
-			tmp = (NickList *) new_malloc(sizeof(NickList));
-			malloc_strcpy(&tmp->nick, old_nick);
-			malloc_strcpy(&tmp->host, host);
-			add_to_list((List **) &(current_window->nicks), (List *) tmp);
-		}
-	}
-	update_window_status(current_window, 0);
-}
-#endif
 /*
  * is_current_channel: Returns true is channel is a current channel for any
  * winDow.  If the delete flag is not 0, then unset channel as the current
@@ -1927,56 +1850,6 @@ void BX_message_to(unsigned long refnum)
 	target_window = (refnum) ? get_window_by_refnum(refnum) : NULL;
 }
 
-#if 0
-/*
- * save_message_from: this is used to save (for later restoration) the
- * who_from variable.  This comes in handy very often when a routine might
- * call another routine that might change who_from. 
- */
-void save_message_from(char **saved_who_from, unsigned long *saved_who_level)
-{
-	*saved_who_from = who_from;
-	*saved_who_level = who_level;
-}
-
-/* restore_message_from: restores a previously saved who_from variable */
-void restore_message_from (char *saved_who_from, unsigned long saved_who_level)
-{
-	who_from = saved_who_from;
-	who_level = saved_who_level;
-}
-
-/*
- * message_from: With this you can the who_from variable and the who_level
- * variable, used by the display routines to decide which window messages
- * should go to.  
- */
-void message_from(char *who, unsigned long level)
-{
-	static unsigned long saved_lastlog_level = LOG_ALL;
-
-	if (level == LOG_CURRENT)
-		set_lastlog_msg_level(saved_lastlog_level);
-	else
-		saved_lastlog_level = set_lastlog_msg_level(level);
-	who_from = who;
-	who_level = level;
-}
-
-/*
- * message_from_level: Like set_lastlog_msg_level, except for message_from.
- * this is needed by XECHO, because we could want to output things in moRe
- * than one level.
- */
-int message_from_level(unsigned long level)
-{
-	int	temp;
-
-	temp = who_level;
-	who_level = level;
-	return temp;
-}
-#else
 
 /*
  * save_message_from: this is used to save (for later restoration) the
@@ -2268,7 +2141,6 @@ void	set_display_target_by_winref (unsigned int refnum)
 		target_window = w;
 }
 
-#endif
 
 
 /*
@@ -2746,20 +2618,6 @@ static Window *window_bind (Window *window, char **args, char *usage)
 			return window;
 		}
                 
-#if 0
-		/*
-		 * You must either bind the current channel to a window, or
-		 * you must be binding to a window without a current channel
-		 */
-		if (window->current_channel)
-		{
-			if (!my_stricmp(window->current_channel, channel))
-				m_s3cat(&window->bind_channel, comma, channel);
-			else
-				say("You may only /WINDOW BIND the current channel for this window");
-			return window;
-		}
-#endif
 
 		/*
 		 * So we know this window doesn't have a current channel.

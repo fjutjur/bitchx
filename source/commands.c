@@ -2955,14 +2955,6 @@ char *nick;
 	if (!my_stricmp(command, "WHOWAS"))
 	{
 		char *word_one = next_arg (args, &args);
-#if 0
-		if (args && *args)
-			malloc_sprintf(&stuff, "%s %s", word_one, args);
-		else if (word_one && *word_one)
-			malloc_sprintf(&stuff, "%s %d", word_one, get_int_var(NUM_OF_WHOWAS_VAR));
-		else
-			malloc_sprintf(&stuff, "%s %d", get_server_nickname(from_server), get_int_var(NUM_OF_WHOWAS_VAR));
-#endif
 		send_to_server("WHOWAS %s %s", (word_one && *word_one) ? 
 			word_one : get_server_nickname(from_server), 
 			(args && *args) ? args : ltoa(get_int_var(NUM_OF_WHOWAS_VAR)));
@@ -3129,11 +3121,6 @@ BUILT_IN_COMMAND(away)
 	update_all_status(current_window, NULL, 0);
 }
 
-#if 0
-#ifndef RAND_MAX
-#define RAND_MAX 213234444
-#endif
-#endif
 
 static void real_quit (char *dummy, char *ptr)
 {

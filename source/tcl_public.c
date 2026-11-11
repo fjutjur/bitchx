@@ -1213,36 +1213,10 @@ int msg_die(int idx, char *par)
 	return TCL_OK;
 }
 
-#if 0
-int tcl_make_safe STDVAR
-{
-char *tmp = NULL, *s;
-char buff[BIG_BUFFER_SIZE+1];
-int i;
-	if (argc == 1)
-	{
-		Tcl_AppendResult(irp, " ?args?", NULL);
-		return TCL_ERROR;
-	}
-	for (i = 1; i < argc; i++)
-		m_s3cat(&tmp, space, argv[i]);
-	strcpy(buff, tmp);
-	s = double_quote(tmp, "[]{}", buff);
-	Tcl_AppendResult(irp, s, NULL);
-	new_free(&tmp);
-	return TCL_OK;
-}
-#endif
 
 
 
 
-#if 0
-void init_ircii_vars(Tcl_Interp *intp)
-{
-	for (
-}
-#endif
 
 void init_public_tcl(Tcl_Interp *intp)
 {
@@ -1509,15 +1483,6 @@ int check_tcl_dcc(char *cmd, char *nick, char *host, int idx)
 	info = get_socketinfo(idx);
 	if (info->ul)
 		atr = info->ul->flags;
-#if 0		
-	if ((n = lookup_userlevelc("*", host, "*", NULL)))
-	{
-		DCC_int *info;
-		info = get_socketinfo(idx);
-		atr = n->flags;
-		info->ul = n;
-	}
-#endif
 	/* fjutjur (FJU-57): a DCC CHAT line of "." and spaces left c NULL; restore from_server */
 	if (!cmd || !*cmd || !(c = next_arg(cmd, &cmd)))
 	{

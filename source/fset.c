@@ -1006,13 +1006,6 @@ int i = 0;
 				(char *)&fset_array[i].string : 
 				(char *)&fset_array[i].integer,
 			type_of);
-#if 0
-		if (fset_array[i].type == STR_TYPE_VAR)
-		{
-			Tcl_TraceVar(irp, varname, TCL_TRACE_WRITES,
-				(Tcl_VarTraceProc *)fset_rem_str, (ClientData)&fset_array[i]);
-		}
-#endif
 	}
 }
 #endif

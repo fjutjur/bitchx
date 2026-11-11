@@ -829,80 +829,6 @@ static char newline1[BIG_BUFFER_SIZE+1];
  */
  
 
-#if 0
-char *mircansi(unsigned char *line)
-{
-/* mconv v1.00 (c) copyright 1996 Ananda, all rights reserved.	*/
-/* -----------------------------------------------------------	*/
-/* mIRC->ansi color code convertor:	12.26.96		*/
-/* map of mIRC color values to ansi color codes			*/
-/* format: ansi fg color	ansi bg color			*/
-/* modified Colten Edwards 					*/
-struct {
-	char *fg, *bg;
-} codes[16] = {
-
-	{ "[1;37m",   "[47m"        },      /* white                */
-	{ "[0;30m",   "[40m"        },      /* black (grey for us)  */
-	{ "[0;34m",   "[44m"        },      /* blue                 */
-	{ "[0;32m",   "[42m"        },      /* green                */
-	{ "[0;31m",   "[41m"        },      /* red                  */
-	{ "[0;33m",   "[43m"        },      /* brown                */
-
-	{ "[0;35m",   "[45m"        },      /* magenta              */
-	{ "[1;31m",   "[41m"        },      /* bright red           */
-	{ "[1;33m",   "[43m"        },      /* yellow               */
-
-	{ "[1;32m",   "[42m"            },      /* bright green         */
-	{ "[0;36m",   "[46m"            },      /* cyan                 */
-	{ "[1;36m",   "[46m"            },      /* bright cyan          */
-	{ "[1;34m",   "[44m"            },      /* bright blue          */
-	{ "[1;35m",   "[45m"            },      /* bright magenta       */
-	{ "[1;30m",   "[40m"            },      /* dark grey            */
-	{ "[0;37m",   "[47m"            }       /* grey                 */
-};
-	register unsigned char *sptr = line, *dptr = newline1;
-	short code;
-	
-	if (!*line)
-		return empty_string;
-	*newline1 = 0;
-	while (*sptr) {
-		if (*sptr == '' && isdigit(sptr[1])) 
-		{
-			sptr++;
-			code = atoi(sptr);
-			if (code > 15 || code <= 0) 
-				continue;
-			while (isdigit(*sptr)) 
-				sptr++;
-			strcpy(dptr, codes[code].fg);
-			while (*dptr) dptr++;
-			if (*sptr == ',') 
-			{
-				sptr++;
-				code = atoi(sptr);
-				if (code >= 0 && code <= 15)
-				{
-					strcpy(dptr, codes[code].bg);
-					while (*dptr) dptr++;
-				}
-				while (isdigit(*sptr)) 
-					sptr++;
-			}
-		} 
-		else if (*sptr == '')
-		{
-			strcpy(dptr, "[0m");
-			while(*dptr) dptr++;
-			sptr++;
-		}
-		else *dptr++ = *sptr++;
-	}
-	*dptr = 0;
-	return (char *)newline1;
-}
-#else
 char *mircansi(const char *line)
 {
 /* mconv v1.00 (c) copyright 1996 Ananda, all rights reserved.	*/
@@ -994,7 +920,6 @@ char *mircansi(const char *line)
 
 	return newline1;
 }
-#endif
 
 /* Borrowed with permission from FLiER */
 char *stripansicodes(const char *line)
@@ -1841,44 +1766,6 @@ void print_ns_fail(struct reslist *rptr)
 			bitchsay("nslookup of host %s failed.", rptr->host);
 	}
 }
-#ifdef THREAD
-
-/* Threaded generic callback to convert from Sheik's
- * return format to the one that is already used in
- * BitchX to maintain threaded and non-threaded
- * compatibility.
- */
-void cdns_generic_callback(DNS_QUEUE *dns)
-{
-	struct reslist *info = dns->callinfo;
-
-	if(!info)
-		return;
-
-    if(dns->hostentr)
-		memcpy(&info->re_he, dns->hostentr, sizeof(struct hent));
-
-	if(info->func)
-		info->func(info);
-	else if(dns->out)
-		print_ns_succeed(info);
-	else
-		print_ns_fail(info);
-
-	new_free(&info->nick);
-	new_free(&info->user);
-	new_free(&info->host);
-	new_free(&info->channel);
-	new_free(&info->command);
-	new_free(&info);
-}
-
-/* Not entirely sure how to handle this at the moment */
-void ar_rename_nick(char *old_nick, char *new_nick, int server)
-{
-}
-
-#else
 
 
 /*
@@ -2888,28 +2775,20 @@ getres_err:
 static int ar_seq = 0;
 static int ar_lookup = 0;
 
-#endif /* THREAD */
 #endif /* WANT_NSLOOKUP */
 
 void set_nslookupfd(fd_set *rd)
 {
 #ifdef WANT_NSLOOKUP
-#ifdef THREAD
-	set_dns_output_fd(rd);
-#else
 int s;
 	if ((s = ar_init(0)) != -1)
 		FD_SET(s, rd);
-#endif /* THREAD */
 #endif /* WANT_NSLOOKUP */
 }
 
 long print_nslookup(fd_set *rd)
 {
 #ifdef WANT_NSLOOKUP
-#ifdef THREAD
-	dns_check(rd);
-#else
 struct hostent *hp = NULL;
 int ar_del = 0;
 int s;
@@ -2947,7 +2826,6 @@ int s;
 			new_free(&hp->h_addr_list);
 		}
 	}
-#endif /* THREAD */
 #endif /* WANT_NSLOOKUP */
 	return -1;
 }
@@ -2955,20 +2833,6 @@ int s;
 char *do_nslookup(char *host, char *nick, char *user, char *chan, int server, void (*func)(), char *command)
 {
 #ifdef WANT_NSLOOKUP
-#ifdef THREAD
-	struct reslist *info = new_malloc(sizeof(struct reslist));
-
-    info->host = m_strdup(host);
-	info->nick = m_strdup(nick);
-	info->user = m_strdup(user);
-	info->channel = m_strdup(chan);
-    if(command)
-		info->command = m_strdup(command);
-    info->server = server;
-    info->func = func;
-
-	add_to_dns_queue(host, cdns_generic_callback, NULL, info, DNS_URGENT);
-#else
 struct in_addr temp1;
 
 	if (!host)
@@ -2989,7 +2853,6 @@ struct in_addr temp1;
 		ar_seq++;
 		ar_gethostbyname(host, (char *)&ar_seq, sizeof(ar_seq), nick, user, host, chan, server, func, command);
 	}
-#endif /* THREAD */
 #endif /* WANT_NSLOOKUP */
 	return NULL;
 }

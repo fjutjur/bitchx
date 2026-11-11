@@ -78,12 +78,6 @@ const	char	*BX_set_current_channel_by_refnum	(unsigned, char *);
 	void	BX_set_level_by_refnum		(unsigned, unsigned long);
 	void	BX_message_to			(unsigned long);
 
-#if 0
-	void	save_message_from		(char **, unsigned long *);
-	void	restore_message_from		(char *, unsigned long);
-	void	message_from			(char *, unsigned long);
-	int	message_from_level		(unsigned long);
-#endif
 	void	BX_set_display_target		(const char *, unsigned long);
 	void	set_display_target_by_winref	(unsigned int);
 	void	BX_set_display_target_by_desc	(char *);
