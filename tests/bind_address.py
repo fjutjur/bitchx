@@ -6,10 +6,13 @@ The server is a loopback listener.  No case may reach it from an address
 other than the one that was asked for.
 """
 import argparse
+import atexit
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -21,6 +24,15 @@ parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
 parser.add_argument("--ipv6", action="store_true")
 args = parser.parse_args()
+
+
+def interrupted(signum, frame):
+    """Leave through the atexit handlers, so that no client outlives the test."""
+    sys.exit(128 + signum)
+
+
+for caught in (signal.SIGTERM, signal.SIGHUP):
+    signal.signal(caught, interrupted)
 
 # A label of more than 63 bytes is refused before any query is sent.
 UNRESOLVABLE = "a" * 70 + ".invalid"
@@ -66,10 +78,17 @@ class Client:
         self.proc = subprocess.Popen([args.binary, "-d", "-N", "-A", "-q", "review",
                                       "127.0.0.1:1"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
+        # A client left behind has lost its stdin; it does not exit by itself.
+        atexit.register(self.reap)
         threading.Thread(target=self.read, daemon=True).start()
         self.send("/set auto_reconnect off")
         self.send("/set connect_timeout 5")
         self.echo("ready")
+
+    def reap(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+        self.proc.wait()
 
     def read(self):
         while chunk := os.read(self.proc.stdout.fileno(), 4096):
