@@ -286,11 +286,35 @@ BUILT_IN_DLL(xmms_cmd)
 			{
 				char message[512];
 				char putbuf[IRCD_BUFFER_SIZE];
+				int n, over, len;
 
 				title = xmms_title(pl_pos);
-				snprintf(message, sizeof message,
-				        "[XMMS Playing: %s]", 
-				        title);
+				/*
+				 * The line goes out as "PRIVMSG <target> :\001ACTION
+				 * <message>\001" and is cut at MAX_PROTOCOL_SIZE.
+				 * Shorten the title until the closing delimiter fits,
+				 * without splitting a UTF-8 character, and send
+				 * nothing if no part of the title fits.
+				 */
+				for (;;)
+				{
+					n = snprintf(message, sizeof message,
+					        "[XMMS Playing: %s]", 
+					        title);
+					over = n + (int)(sizeof "PRIVMSG  :\001ACTION \001" - 1)
+						+ (int)strlen(target) - MAX_PROTOCOL_SIZE;
+					if (n + (int)sizeof "\001ACTION \001" - (int)sizeof putbuf > over)
+						over = n + (int)sizeof "\001ACTION \001" - (int)sizeof putbuf;
+					if (over <= 0)
+						break;
+					if ((len = (int)strlen(title) - over) <= 0)
+						return;
+					while (len > 0 && ((unsigned char)title[len] & 0xc0) == 0x80)
+						len--;
+					if (!len)
+						return;
+					title[len] = 0;
+				}
 
 				set_display_target(target, LOG_ACTION);
 				
