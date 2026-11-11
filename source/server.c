@@ -7,11 +7,6 @@
  *
  * See the COPYRIGHT file, or do a HELP IRCII COPYRIGHT 
  */
-#ifdef IRIX
-#define _HAVE_SIN_LEN 1
-#define _HAVE_SA_LEN 1
-#define MAXDNAME 100
-#endif
 
 #include "irc.h"
 static char cvsrevision[] = "$Id$";
@@ -53,9 +48,6 @@ CVS_REVISION(server_c)
 #endif
 
 
-#ifdef IRIX
-#undef sa_len
-#endif
 
 static	char *	set_umode (int du_index);
 

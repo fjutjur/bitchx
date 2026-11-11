@@ -2827,15 +2827,6 @@ char *BX_stripdev(char *ttynam)
 {
 	if (ttynam == NULL)
 		return NULL;
-#ifdef SVR4
-  /* unixware has /dev/pts012 as synonym for /dev/pts/12 */
-	if (strbegins(ttynam, "/dev/pts") && ttynam[8] >= '0' && ttynam[8] <= '9')
-	{
-		static char b[13];
-		sprintf(b, "pts/%d", atoi(ttynam + 8));
-		return b;
-	}
-#endif /* SVR4 */
 	if (strbegins(ttynam, "/dev/"))
 		return ttynam + 5;
 	return ttynam;

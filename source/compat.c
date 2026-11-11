@@ -1522,7 +1522,6 @@ snprintf_convert_ulong(char *buffer, size_t buf_size, int base, char *digits,
     }
 }
 
-#ifndef KERNEL
 
 static int
 snprintf_convert_float(char *buffer, size_t buf_size,
@@ -1573,7 +1572,6 @@ snprintf_convert_float(char *buffer, size_t buf_size,
   return print_buf_len;
 }
 
-#endif /* KERNEL */
 #endif /* HAVE_VSNPRINTF */
 
 #ifndef HAVE_SNPRINTF
@@ -1601,9 +1599,7 @@ extern int vsnprintf(char *str, size_t size, const char *format, va_list ap)
   long int long_val;
   unsigned long int ulong_val;
   char *str_val;
-#ifndef KERNEL
   double dbl_val;
-#endif /* KERNEL */
 
   flags = 0;
   while (format_ptr < format + strlen(format))
@@ -1779,7 +1775,6 @@ extern int vsnprintf(char *str, size_t size, const char *format, va_list ap)
                           *int_ptr = str - orig_str;
                           break;
 
-#ifndef KERNEL
                         case 'f': case 'e': case 'E': case 'g': case 'G':
                           if (flags & IS_LONG_DOUBLE)
                             dbl_val = (double) va_arg(ap, long double);
@@ -1792,7 +1787,6 @@ extern int vsnprintf(char *str, size_t size, const char *format, va_list ap)
                           str += status;
                           left -= status;
                           break;
-#endif /* KERNEL */
                           
                         default:
                           break;

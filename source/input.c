@@ -1393,18 +1393,6 @@ void edit_char(char key)
 	if (xxx_return)
 		return;
 
-#if __bsdi__
-	if (key & 0x80)
-	{
-		if (meta_mode)
-		{
-			edit_char('\033');
-			key &= ~0x80;
-		}
-		else if (!term_eight_bit())
-			key &= ~0x80;
-	}
-#endif
                                                                                                                                                                 
 #ifdef TRANSLATE
 	if (translation)
