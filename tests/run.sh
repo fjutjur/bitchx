@@ -133,6 +133,7 @@ run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"
 run python3 tests/native_display.py "$client"
+run python3 tests/xterm_title.py "$client"
 run python3 tests/detach_removed.py "$client"
 # Test the transport policy in both configurations, including refusal when
 # SSL support is absent. Do not contact configured or compiled-in networks.
