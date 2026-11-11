@@ -3,6 +3,7 @@
 that it could not.  Run through dcc_receive_integrity.sh, which builds the
 write-fault preload."""
 import os
+import re
 import socket
 import threading
 import time
@@ -116,8 +117,74 @@ def check(name, fault=None):
         assert b'runtime error:' not in c.output
 
 
+def check_hook_reuse():
+    """The failure line can run a WINDOW hook while the download is being
+    dropped.  A hook that closes the download and opens sockets gets the
+    descriptor numbers the download had; none of its sockets may be closed
+    when the hook returns."""
+    os.environ['BX_TEST_WRITE_FAULT'] = 'enospc'
+    os.environ['LD_PRELOAD'] = os.environ['BX_TEST_PRELOAD']
+    server = FtpServer(b'abc')
+    server.start()
+    others = socket.socket()
+    others.bind(('127.0.0.1', 0))
+    others.listen(4)
+    others.settimeout(8)
+    port = others.getsockname()[1]
+    peers = []
+    c = Client()
+    try:
+        c.command('/set DCC_DLDIR ' + str(c.path))
+        opens = ' '.join([f'$opensocket(127.0.0.1 {port})'] * 3)
+        c.command('/^on ^WINDOW "*write to local file failed*" '
+                  '{dcc close ftpget 127.0.0.1;echo HOOK-FDS ' + opens + '}')
+        c.command(f'/dcc ftp 127.0.0.1 tester secret -p {server.port}')
+        wait_output(c, b'logged in')
+        c.barrier('hook-login')
+        c.command('/msg -127.0.0.1 get ftp-hook.bin')
+        assert server.retrieved.wait(8), (server.error, c.output[-1500:])
+        wait_output(c, b'HOOK-FDS')
+        c.barrier('hook-ran')
+        assert server.error is None, server.error
+        assert server.data_closed_by_client
+        assert (c.path / 'ftp-hook.bin').read_bytes() == b''
+        assert c.output.count(b'HOOK-FDS') == 1, c.output[-1500:]
+        fds = re.search(rb'HOOK-FDS (-?\d+) (-?\d+) (-?\d+)', c.output)
+        assert fds, c.output[-1500:]
+        fds = [int(fd) for fd in fds.groups()]
+        assert min(fds) > 0, fds
+        for _ in fds:
+            peer, _ = others.accept()
+            peer.settimeout(0.5)
+            peers.append(peer)
+        # Still open: nothing arrives and nothing ends.
+        for peer in peers:
+            try:
+                data = peer.recv(1)
+            except socket.timeout:
+                continue
+            raise AssertionError(('a socket the hook opened was closed', fds, data))
+        # And each is still the client's to close.
+        for fd in fds:
+            c.command(f'/eval echo CLOSED $closesocket({fd})')
+        c.barrier('hook-closed')
+        for peer in peers:
+            peer.settimeout(8)
+            assert peer.recv(1) == b'', fds
+        print('ftp-hook.bin PASS', flush=True)
+    finally:
+        for peer in peers:
+            peer.close()
+        others.close()
+        c.close()
+        assert c.process.returncode == 0, c.output[-2500:]
+        assert b'ERROR: AddressSanitizer' not in c.output
+        assert b'runtime error:' not in c.output
+
+
 check('ftp-normal.bin')
 check('ftp-short.bin', fault='short')
 check('ftp-eintr.bin', fault='eintr')
 check('ftp-zero.bin', fault='zero')
 check('ftp-full.bin', fault='enospc')
+check_hook_reuse()
