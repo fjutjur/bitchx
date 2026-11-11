@@ -47,7 +47,6 @@ CVS_REVISION(parse_c)
 #include "cset.h"
 #include "module.h"
 #include "hash2.h"
-#include "gui.h"
 #include "tcl_bx.h"
 #define MAIN_SOURCE
 #include "modval.h"

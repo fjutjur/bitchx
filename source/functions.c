@@ -42,7 +42,6 @@ CVS_REVISION(functions_c)
 #include "struct.h"
 #include "cset.h"
 #include "log.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 

@@ -41,7 +41,6 @@ CVS_REVISION(numbers_c)
 #include "timer.h"
 #include "userlist.h"
 #include "tcl_bx.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 

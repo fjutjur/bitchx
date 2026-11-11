@@ -67,7 +67,6 @@ CVS_REVISION(commands2_c)
 #include "hash2.h"
 #include "notice.h"
 #include "who.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 

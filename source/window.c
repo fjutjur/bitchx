@@ -32,7 +32,6 @@ CVS_REVISION(window_c)
 #include "misc.h"
 #include "cset.h"
 #include "module.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 

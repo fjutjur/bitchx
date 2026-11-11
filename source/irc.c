@@ -49,7 +49,6 @@ CVS_REVISION(irc_c)
 #include "timer.h"
 #include "whowas.h"
 #include "misc.h"
-#include "gui.h"
 #include "cdns.h"
 #include "tcl_bx.h"
 #include "ssl.h"
