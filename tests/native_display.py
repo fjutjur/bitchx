@@ -14,9 +14,12 @@ import tempfile
 import termios
 import time
 
+from compat import utf8_locale
+
 binary = str(Path(sys.argv[1]).resolve())
 unicode_text = 'ś ě æøå ┌─┐ 日本語'.encode()
-for locale in ('C.UTF-8', 'C'):
+utf8 = utf8_locale()
+for locale in (utf8, 'C'):
     with tempfile.TemporaryDirectory(prefix='bx-native-display-') as directory:
         home = Path(directory)
         (home / 'display.bx').write_bytes(
@@ -61,7 +64,7 @@ for locale in ('C.UTF-8', 'C'):
             os.write(master, b'/load display.bx\n')
             read_until(b'DISPLAY-FINISHED')
             plain = re.sub(rb'\x1b(?:\[[0-?]*[ -/]*[@-~]|[()][A-Za-z0-9]|[=>E])', b'', output)
-            if locale == 'C.UTF-8':
+            if locale == utf8:
                 assert '∙φ∙'.encode() in plain, 'stock prefix was not converted'
                 assert '┌─'.encode() in plain, 'native WHOIS drawing was not converted'
                 assert '▄'.encode() in plain, 'native artwork was not converted'

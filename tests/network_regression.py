@@ -15,6 +15,8 @@ import threading
 import time
 import unittest
 
+from compat import utf8_locale
+
 
 BINARY = str(Path(sys.argv.pop(1)).resolve())
 
@@ -33,7 +35,7 @@ class Client:
         env = {k: v for k, v in os.environ.items()
                if not k.startswith("IRC") and k not in ("NAME", "ENV", "BASH_ENV")}
         env.update(HOME=str(self.path), IRCLIB=str(self.path),
-                   IRCPATH=str(self.path), TERM="xterm", LC_ALL="C.UTF-8",
+                   IRCPATH=str(self.path), TERM="xterm", LC_ALL=utf8_locale(),
                    ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
                    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
         self.output = bytearray()

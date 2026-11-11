@@ -10,12 +10,15 @@ import hashlib
 import os
 from pathlib import Path
 import select
+import shutil
 import socket
 import ssl
 import subprocess
 import tempfile
 import threading
 import time
+
+from compat import compiler, preload_libs, report
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda s: str(Path(s).resolve()))
@@ -87,8 +90,11 @@ class Client:
         if serverfile:
             env["IRC_SERVERS_FILE"] = str(serverfile)
         if preload:
-            linked = subprocess.run(["ldd", args.binary], check=True, capture_output=True,
-                                    text=True).stdout
+            # ASan's runtime must stay first; a client without it needs no ldd.
+            linked = ""
+            if shutil.which("ldd"):
+                linked = subprocess.run(["ldd", args.binary], check=True, capture_output=True,
+                                        text=True).stdout
             asan = next((line.split("=>", 1)[1].strip().split()[0]
                          for line in linked.splitlines()
                          if "libasan.so" in line and "=>" in line), None)
@@ -144,6 +150,22 @@ class Client:
         assert b"runtime error:" not in self.output and b"ERROR: AddressSanitizer" not in self.output
 
 
+def build_preload(home):
+    """Build the SSL_CTX_ctrl interposer, or return None where it cannot work.
+
+    Whether LD_PRELOAD interposing works is settled with a trivial
+    interposer.  Where it does, this one must build.
+    """
+    libs = preload_libs(home)
+    if libs is None:
+        return None
+    preload = home / "force-tls-ctx-failure.so"
+    subprocess.run(compiler() + [
+        "-shared", "-fPIC", str(Path(__file__).with_name("force_tls_ctx_failure.c")),
+        "-o", str(preload)] + libs, check=True)
+    return preload
+
+
 with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     home = Path(td)
     (home / ".BitchX").mkdir()
@@ -155,20 +177,18 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     ctx.load_cert_chain(cert, key)
 
     # A bare name selects the first saved entry, including its port. Own both
-    # fixed loopback ports so this test never connects to an unrelated service.
+    # loopback ports so this test never connects to an unrelated service.
     selection = home / "selection.servers"
     with socket.socket() as first, socket.socket() as second:
-        for listener, port in ((first, 6667), (second, 7000)):
-            try:
-                listener.bind(("127.0.0.1", port))
-            except OSError as exc:
-                raise AssertionError(f"test loopback port {port} is occupied: {exc}") from exc
+        for listener in (first, second):
+            listener.bind(("127.0.0.1", 0))
             listener.listen(1)
+        first_port, second_port = (s.getsockname()[1] for s in (first, second))
         first.settimeout(6)
-        selection.write_text("127.0.0.1:6667\n127.0.0.1:7000\n")
+        selection.write_text(f"127.0.0.1:{first_port}\n127.0.0.1:{second_port}\n")
         c = Client(home, servers=None, serverfile=selection)
         c.send("/server 127.0.0.1")
-        c.wait(b"Connecting to port 6667 of server 127.0.0.1")
+        c.wait(f"Connecting to port {first_port} of server 127.0.0.1".encode())
         accepted, _ = first.accept()
         with accepted:
             assert not select.select([second], [], [], 0)[0], "selected second saved port"
@@ -187,79 +207,79 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     print("PASS bare prefix resolves the saved server")
 
     if not args.without_ssl:
-        preload = home / "force-tls-ctx-failure.so"
-        subprocess.run([os.environ.get("CC", "cc"), "-shared", "-fPIC",
-                        str(Path(__file__).with_name("force_tls_ctx_failure.c")),
-                        "-o", str(preload), "-ldl"], check=True)
-        p = Peer()
-        fallback = Peer()
-        c = Client(home, preload=preload)
-        c.send("/set max_server_reconnect 1")
-        c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
-        c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
-        c.send(f"/server 127.0.0.1:+{p.port}")
-        c.wait(b"Could not allocate SSL_CTX")
-        assert p.done.wait(6), "TLS context failure did not close the socket"
-        assert fallback.connected.wait(6), "TLS context failure did not fail over"
-        c.stop()
-        p.close()
-        fallback.close()
-        assert not p.data and not fallback.data, (p.data, fallback.data)
-        print("PASS failed tls_client_ctx closes connection, fails over, sends no credentials")
-
-        # Editing the same saved entry is not a replacement or a reconnect.
-        # The failed connect must still reach server_lost() and fail over.
-        p = Peer()
-        fallback = Peer()
-        updated = home / "ctx-same-slot-servers"
-        c = Client(home, preload=preload)
-        c.send("/set max_server_reconnect 1")
-        c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
-        c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
-        c.send('/^on ^window "*SSL connection failed*" '
-               f'{{server -add 127.0.0.1:+{p.port}:hook-updated;echo ctx-same-slot-hook}}')
-        c.send(f"/server 127.0.0.1:+{p.port}")
-        c.wait(b"ctx-same-slot-hook")
-        assert p.done.wait(6), "TLS context failure did not close the socket"
-        assert fallback.connected.wait(6), "metadata update suppressed failure failover"
-        c.send(f"/server -save {updated}")
-        c.send("/echo ctx-same-slot-saved")
-        c.wait(b"ctx-same-slot-saved")
-        assert "hook-updated" in updated.read_text(), "hook did not update the saved entry"
-        c.stop()
-        p.close()
-        fallback.close()
-        assert not p.data and not fallback.data, (p.data, fallback.data)
-        print("PASS same-slot metadata hook retains TLS setup failure and failover")
-
-        # The WINDOW hook can remove the failed entry and put a replacement
-        # at its old index. Its callback must not trigger server_lost() on the
-        # replacement after tls_connect_error() returns.
-        p = Peer()
-        replacement = home / "ctx-hook-servers"
-        with socket.socket() as replacement_listener:
-            replacement_listener.bind(("127.0.0.1", 0))
-            replacement_listener.listen(1)
-            replacement_port = replacement_listener.getsockname()[1]
+        preload = build_preload(home)
+        if preload is None:
+            report("SKIP", "3 TLS context failure cases: LD_PRELOAD does not work here")
+        else:
+            p = Peer()
+            fallback = Peer()
             c = Client(home, preload=preload)
-            c.send("/set connect_delay 0")
+            c.send("/set max_server_reconnect 1")
             c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
-            c.send('/^on ^window "*SSL connection failed*" '
-                   f'{{disconnect 1;server -delete 1;server -add 127.0.0.1:+{replacement_port}}}')
-            c.send("/server 1")
-            assert p.done.wait(6), "TLS context failure hook did not close the socket"
-            c.send(f"/server -save {replacement}")
-            c.send("/echo ctx-hook-survived")
-            c.wait(b"ctx-hook-survived")
-            saved_entries = replacement.read_text()
-            assert f":+{p.port}" not in saved_entries, saved_entries
-            assert f"127.0.0.1:+{replacement_port}" in saved_entries, saved_entries
-            assert not select.select([replacement_listener], [], [], 2)[0], \
-                "stale server_lost() reconnected the replacement"
+            c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
+            c.send(f"/server 127.0.0.1:+{p.port}")
+            c.wait(b"Could not allocate SSL_CTX")
+            assert p.done.wait(6), "TLS context failure did not close the socket"
+            assert fallback.connected.wait(6), "TLS context failure did not fail over"
             c.stop()
-        p.close()
-        assert not p.data, p.data
-        print("PASS context failure hook may delete and replace its server safely")
+            p.close()
+            fallback.close()
+            assert not p.data and not fallback.data, (p.data, fallback.data)
+            print("PASS failed tls_client_ctx closes connection, fails over, sends no credentials")
+
+            # Editing the same saved entry is not a replacement or a reconnect.
+            # The failed connect must still reach server_lost() and fail over.
+            p = Peer()
+            fallback = Peer()
+            updated = home / "ctx-same-slot-servers"
+            c = Client(home, preload=preload)
+            c.send("/set max_server_reconnect 1")
+            c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
+            c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
+            c.send('/^on ^window "*SSL connection failed*" '
+                   f'{{server -add 127.0.0.1:+{p.port}:hook-updated;echo ctx-same-slot-hook}}')
+            c.send(f"/server 127.0.0.1:+{p.port}")
+            c.wait(b"ctx-same-slot-hook")
+            assert p.done.wait(6), "TLS context failure did not close the socket"
+            assert fallback.connected.wait(6), "metadata update suppressed failure failover"
+            c.send(f"/server -save {updated}")
+            c.send("/echo ctx-same-slot-saved")
+            c.wait(b"ctx-same-slot-saved")
+            assert "hook-updated" in updated.read_text(), "hook did not update the saved entry"
+            c.stop()
+            p.close()
+            fallback.close()
+            assert not p.data and not fallback.data, (p.data, fallback.data)
+            print("PASS same-slot metadata hook retains TLS setup failure and failover")
+
+            # The WINDOW hook can remove the failed entry and put a replacement
+            # at its old index. Its callback must not trigger server_lost() on the
+            # replacement after tls_connect_error() returns.
+            p = Peer()
+            replacement = home / "ctx-hook-servers"
+            with socket.socket() as replacement_listener:
+                replacement_listener.bind(("127.0.0.1", 0))
+                replacement_listener.listen(1)
+                replacement_port = replacement_listener.getsockname()[1]
+                c = Client(home, preload=preload)
+                c.send("/set connect_delay 0")
+                c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
+                c.send('/^on ^window "*SSL connection failed*" '
+                       f'{{disconnect 1;server -delete 1;server -add 127.0.0.1:+{replacement_port}}}')
+                c.send("/server 1")
+                assert p.done.wait(6), "TLS context failure hook did not close the socket"
+                c.send(f"/server -save {replacement}")
+                c.send("/echo ctx-hook-survived")
+                c.wait(b"ctx-hook-survived")
+                saved_entries = replacement.read_text()
+                assert f":+{p.port}" not in saved_entries, saved_entries
+                assert f"127.0.0.1:+{replacement_port}" in saved_entries, saved_entries
+                assert not select.select([replacement_listener], [], [], 2)[0], \
+                    "stale server_lost() reconnected the replacement"
+                c.stop()
+            p.close()
+            assert not p.data, p.data
+            print("PASS context failure hook may delete and replace its server safely")
 
         # Both orderings are significant: a bare name must keep the first
         # entry's transport as well as its port, without a silent downgrade.

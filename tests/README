@@ -1,0 +1,153 @@
+Regression tests
+================
+
+These tests exercise the changes this fork makes to BitchX.  They build
+small C fixtures from the client's own sources and run the built client
+against loopback peers started by the tests.  Nothing connects to a real
+IRC network, and each client instance gets a temporary HOME, so your own
+~/.BitchX and ~/.ircrc are not read or written.
+
+
+What you need
+-------------
+
+ - A configured and built tree: ./configure --with-ssl && make (or
+   --without-ssl; the suite adapts to either).
+ - A POSIX sh, a C compiler reachable as cc (or set CC), and Python 3.8 or
+   later as python3.  Only the Python standard library is used; its ssl
+   module is needed.
+ - The openssl command, to make throwaway certificates.  It must accept
+   req -addext (OpenSSL 1.1.1 or later, or a current LibreSSL).
+ - A UTF-8 locale named C.UTF-8 or en_US.UTF-8.
+ - Optional: ASan and UBSan in the compiler.  The run probes for them
+   with an empty program.  The C fixtures are built with both where that
+   works, with UBSan alone where ASan does not, and without sanitizers
+   otherwise.  Anything less than both is reported at the end of the run.
+ - Optional: timeout (or gtimeout).  Python is used when neither exists.
+
+
+Running the suite
+-----------------
+
+    make check
+
+or, the same thing without make:
+
+    sh tests/run.sh [path/to/BitchX]
+
+A run takes about two minutes and ends with "All configured regression
+tests passed."; the first failing test stops the run with a non-zero
+status.
+
+A build in a separate directory (mkdir b && cd b && ../configure && make)
+is supported: make check in that directory tests that build with its own
+include/defs.h.  Without make, give run.sh the client in the build tree,
+or set BX_BUILD_DIR to the build tree.  The source tree must not be
+configured as well; run.sh refuses that combination.  Without an
+argument or BX_BUILD_DIR, the client is source/BitchX in the tree that
+holds the tests.
+
+A test that cannot work on the platform prints a line starting with SKIP
+and is not a failure; a check that ran in reduced form prints NOTE.  A
+skip is decided by a probe that does not involve the test's own code (an
+empty program, a trivial LD_PRELOAD library).  Where the probe passes,
+the test must build and pass.  The run ends by listing and counting every
+SKIP and NOTE, and its last line then reads "All regression tests that
+could run here passed (N skipped or reduced)."  With BX_TEST_STRICT=1 any
+such item makes the run fail; use that where everything is expected to
+run, as on Linux with gcc.
+
+The suite runs under nice -n 19.  Where systemd-run --user works it also
+runs in a scope limited to two CPUs and 2G of memory.  BX_TEST_CAP
+changes that:
+
+    BX_TEST_CAP=nice sh tests/run.sh     # nice only, no systemd-run
+    BX_TEST_CAP=none sh tests/run.sh     # neither
+
+Several tests measure time (connect timeouts, an idle event loop).  Run
+one suite at a time on a machine, and expect failures on a heavily loaded
+one.
+
+
+Running one test
+----------------
+
+The shell tests build and run a C fixture and take no arguments, apart
+from dcc_receive_integrity.sh, which takes the client like the Python
+tests do:
+
+    sh tests/private_file.sh
+    sh tests/dcc_receive_integrity.sh source/BitchX
+
+The Python tests take the client to test:
+
+    python3 tests/network_regression.py source/BitchX
+    python3 tests/test_tls_connections.py source/BitchX
+
+nonblocking_runtime.py and test_tls_connections.py need --without-ssl
+after the client path when the client was built that way.  The shell
+tests honour CC, and most of them CFLAGS.  run.sh shows the order and the
+conditions under which each test applies.
+
+
+What is covered
+---------------
+
+ - File safety: private_file and download_file (the checks on settings
+   files and DCC download targets), dcc_downloads, dcc_receive_integrity
+   and dcc_erase_hook (DCC GET, resume, rename, short and failed writes).
+ - Parsing of hostile input: network_regression (malformed and overlong
+   server lines, ANSI expansion), display-boundaries (screen and UTF-8
+   width code), identd-request, test_sasl.
+ - Server handling: server_hook_identity (hooks that delete or replace
+   servers), nonblocking and nonblocking_runtime (pending connects,
+   timeouts, reconnects).
+ - TLS, in --with-ssl builds: test_tls_pins, test_tls_policy,
+   test_tls_connections (verification, pins, saved entries, refusal to
+   send credentials) and test_tls_pending.  A --without-ssl build runs
+   the part of test_tls_connections that checks TLS requests are refused.
+ - native_display (CP437 art and UTF-8 terminal output) and
+   detach_removed (the 2.0.0 removal of native detach).
+
+
+What is not covered
+-------------------
+
+ - Most of BitchX.  The suite follows the fork's patches; the bulk of the
+   upstream commands, the scripting language, the plugins in dll/, Tcl,
+   SOCKS and the bundled scripts have no tests here.
+ - IPv6, real IRC servers and real certificate authorities.
+ - /WINDOW CREATE and wserv.  window_helper.py and window_real_screen.py
+   test them but need a prepared scratch prefix and, for the second, a
+   Linux sandbox with GNU screen; run.sh does not run them.  Read their
+   headers before using them.
+ - regress_remw.irc is an upstream script for the $remw() function, to be
+   loaded into a running client; run.sh does not run it.
+ - The installed client.  The tests run a binary from a build tree.
+ - Sanitizers on the client.  The C fixtures are sanitizer builds when
+   the probes described above succeed; the client under test is whatever
+   you built, normally without sanitizers.
+
+
+Platforms
+---------
+
+The suite has been run on Linux (x86_64, glibc, gcc) only.  It avoids
+known Linux-only assumptions, but the paths below have not been run on
+the systems they are meant for:
+
+ - Fixtures that link a single object of the client need a linker with
+   --gc-sections.  Without it (macOS) display-boundaries, identd-request,
+   test_sasl, nonblocking and test_tls_policy are skipped.
+ - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
+   trivial preloaded library has no effect (macOS), dcc_receive_integrity
+   and three cases of test_tls_connections are skipped.
+ - CPU time of the client is read from /proc on Linux and from ps
+   elsewhere.  detach_removed compares listening sockets only where Linux
+   /proc exists.
+ - dcc_downloads and nonblocking_runtime fill a listen queue to make a
+   connect stall.  That relies on how the kernel treats a full queue and
+   may behave differently outside Linux.
+ - source/Makefile.in sets hardening flags for x86_64 and gcc 12 or later
+   (see doc/fjutjur.txt); building the client elsewhere may need those
+   emptied first.
