@@ -1456,9 +1456,21 @@ extern int default_swatch;
 	}
 }
 
+/* A refnum kept somewhere, after entry "deleted" has gone: the entries
+ * after it have moved down one, and one that was it is no more. */
+static void server_refnum_deleted(int *refnum, int deleted)
+{
+	if (*refnum == deleted)
+		*refnum = -1;
+	else if (*refnum > deleted)
+		(*refnum)--;
+}
+
 void 	remove_from_server_list (int i)
 {
 	Window	*tmp = NULL;
+	QueueSend **queued;
+	int	j;
 
 	if (i < 0 || i >= number_of_servers)
 		return;
@@ -1516,6 +1528,36 @@ void 	remove_from_server_list (int i)
 		last_server = -1;
 	else if (last_server > i)
 		--last_server;
+
+	/*
+	 * Entries refer to each other by refnum: a pending change keeps the
+	 * server it replaces (c_server, from_server), a reconnect the one
+	 * it came from (old_server) and the one asked for (req_server).
+	 */
+	for (j = 0; j < number_of_servers; j++)
+	{
+		server_refnum_deleted(&server_list[j].old_server, i);
+		server_refnum_deleted(&server_list[j].req_server, i);
+#ifdef NON_BLOCKING_CONNECTS
+		server_refnum_deleted(&server_list[j].c_server, i);
+		server_refnum_deleted(&server_list[j].from_server, i);
+#endif
+	}
+	/* Lines queued for the deleted server go; the others follow theirs. */
+	for (queued = &serverqueue; *queued; )
+	{
+		if ((*queued)->server == i)
+		{
+			QueueSend *gone = *queued;
+
+			*queued = gone->next;
+			new_free(&gone->buffer);
+			new_free(&gone);
+			continue;
+		}
+		server_refnum_deleted(&(*queued)->server, i);
+		queued = &(*queued)->next;
+	}
 
 	/* update all he structs with server in them */
 	channel_server_delete(i);
