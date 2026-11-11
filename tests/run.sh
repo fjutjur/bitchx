@@ -129,6 +129,13 @@ run python3 tests/dumb_eof.py "$client"
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
 macros=$(${CC:-cc} -I"$build/include" -Iinclude -dM -E -include defs.h -x c /dev/null)
+# The built-in SOCKS client must be honoured whichever address family the
+# build can connect to.
+if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
+    run python3 tests/socks_proxy.py "$client" --ipv6
+else
+    run python3 tests/socks_proxy.py "$client"
+fi
 if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
     run sh tests/nonblocking.sh
     if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then

@@ -329,17 +329,36 @@ int socks4_connect(int s, int portnum, struct sockaddr_in *server)
 /*
  * try to negotiate a SOCKS5 connection. (with the socket/username, to the server)
  */
-static int socks5_exchange(int s, struct sockaddr_in *server, const struct timespec *end)
+static int socks5_exchange(int s, struct sockaddr_foobar *server, const struct timespec *end)
 {
 	SocksIO sx;
 	unsigned char method[3] = {SOCKS5_VERSION, 1, AUTH_NONE};
-	unsigned char choice[2], req[10] = {SOCKS5_VERSION, SOCKS_CONNECT, 0, SOCKS5_IPV4ADDR};
+	unsigned char choice[2], req[22] = {SOCKS5_VERSION, SOCKS_CONNECT, 0, SOCKS5_IPV4ADDR};
 	unsigned char reply[4], addr[16], namelen;
 	char domain[255];
 	unsigned short port;
+	size_t req_len;
 	int ok = 0;
-	memcpy(req + 4, &server->sin_addr, 4);
-	memcpy(req + 8, &server->sin_port, 2);
+	if (server->sf_family == AF_INET)
+	{
+		memcpy(req + 4, &server->sf_addr, 4);
+		memcpy(req + 8, &server->sf_port, 2);
+		req_len = 10;
+	}
+#ifdef IPV6
+	else if (server->sf_family == AF_INET6)
+	{
+		req[3] = SOCKS5_IPV6ADDR;
+		memcpy(req + 4, &server->sf_addr6, 16);
+		memcpy(req + 20, &server->sf_port, 2);
+		req_len = 22;
+	}
+#endif
+	else
+	{
+		bitchsay("Cannot use SOCKS5 proxy for this address family");
+		return 0;
+	}
 	if (socks_begin(&sx, s, end) < 0)
 		return 0;
 	if (socks_transfer(&sx, method, sizeof method, 1) < 0 ||
@@ -358,7 +377,7 @@ static int socks5_exchange(int s, struct sockaddr_in *server, const struct times
 		bitchsay("Cannot use SOCKS5 proxy, server wants type %x authentication", choice[1]);
 		goto done;
 	}
-	if (socks_transfer(&sx, req, sizeof req, 1) < 0 ||
+	if (socks_transfer(&sx, req, req_len, 1) < 0 ||
 	    socks_transfer(&sx, reply, sizeof reply, 0) < 0)
 	{
 		bitchsay("Cannot exchange SOCKS5 proxy frames: %s", strerror(errno));
@@ -413,7 +432,7 @@ done:
 	return socks_end(&sx, ok);
 }
 
-int socks5_connect(int s, int portnum, struct sockaddr_in *server)
+int socks5_connect(int s, int portnum, struct sockaddr_foobar *server)
 {
 	struct timespec end;
 	(void)portnum;
@@ -451,7 +470,7 @@ static int socks_connect_proxy(int fd, struct sockaddr_in *proxy, const struct t
 	return socks_end(&sx, ok);
 }
 
-int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
+int handle_socks(int fd, struct sockaddr_foobar addr, char *host, int portnum)
 {
 	struct sockaddr_in proxy;
 	struct hostent *hp;
@@ -490,6 +509,13 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 		int named = !getsockname(fd, (struct sockaddr *)&local, &local_len) &&
 			local.sin_family == AF_INET;
 		close(fd);
+		/* SOCKS4 has no IPv6 address form.  Give up; the caller must
+		 * not connect directly when a proxy was asked for. */
+		if (addr.sf_family != AF_INET)
+		{
+			bitchsay("Not trying SOCKS4: it cannot carry an IPv6 address");
+			return -1;
+		}
 		/* The SOCKS4 attempt gets what is left of the same deadline, not
 		 * a new one: a proxy that stalls must not hold the client twice. */
 		if (!socks_time_left(&end, &left))
@@ -520,7 +546,7 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 			close(fd);
 			return -1;
 		}
-		if (!socks4_exchange(fd, &addr, &end))
+		if (!socks4_exchange(fd, &addr.sins.sin, &end))
 		{
 			close(fd);
 			return -1;
@@ -732,6 +758,21 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 		memset(&hints, 0, sizeof hints);
 		hints.ai_family = res->ai_family;
 		freeaddrinfo(res_list);
+#if !defined(WTERM_C)
+		/*
+		 * Through a proxy, the socket connects to the proxy, over IPv4.
+		 * Make it in that family before the local address is bound, so
+		 * that the address bound is the one the proxy will see.
+		 */
+		if (use_socks && get_string_var(SOCKS_HOST_VAR) && hints.ai_family != AF_INET)
+		{
+			close(fd);
+			if ((fd = socket(AF_INET, SOCK_STREAM, 0)) < 0)
+				return -1;
+			set_socket_options(fd);
+			hints.ai_family = AF_INET;
+		}
+#endif
  
 		if (LocalHostName && !getaddrinfo(LocalHostName, NULL, &hints, &res) && res)
 		{
@@ -765,12 +806,12 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 			return close(fd), -4;
 #endif
 
-#if !defined(WTERM_C) && !defined(IPV6)
+#if !defined(WTERM_C)
 
 		if (use_socks && get_string_var(SOCKS_HOST_VAR))
 		{
 
-			fd = handle_socks(fd, *((struct sockaddr_in*) &server), get_string_var(SOCKS_HOST_VAR), get_int_var(SOCKS_PORT_VAR));
+			fd = handle_socks(fd, server, get_string_var(SOCKS_HOST_VAR), get_int_var(SOCKS_PORT_VAR));
 			if (fd == -1)
 				return -4;
 			else

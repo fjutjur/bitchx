@@ -46,6 +46,11 @@ static void stall(int fd)
 		;
 }
 
+void set_socket_options(int s)
+{
+	(void)s;
+}
+
 static void exact(int fd, void *buffer, size_t len)
 {
 	size_t used = 0;
@@ -161,7 +166,8 @@ static void serve(int fd, enum case_id which)
 static void run_fallback(void)
 {
 	int listener, client, accepted, result, status;
-	struct sockaddr_in addr, target;
+	struct sockaddr_in addr;
+	struct sockaddr_foobar target;
 	socklen_t len = sizeof addr;
 	pid_t child;
 	unsigned char method[3], bad_choice[2] = {4, 0};
@@ -191,9 +197,9 @@ static void run_fallback(void)
 	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
 	memset(&target, 0, sizeof target);
-	target.sin_family = AF_INET;
-	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	target.sin_port = htons(6667);
+	target.sf_family = AF_INET;
+	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sf_port = htons(6667);
 	result = handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port));
 	assert(result >= 0);
 	close(result);
@@ -204,7 +210,8 @@ static void run_fallback(void)
 static void run_case(enum case_id which, int success)
 {
 	int listener, client, accepted, status, flags;
-	struct sockaddr_in addr, target;
+	struct sockaddr_in addr;
+	struct sockaddr_foobar target;
 	socklen_t len = sizeof addr;
 	pid_t child;
 	unsigned char extra;
@@ -233,12 +240,12 @@ static void run_case(enum case_id which, int success)
 	flags = fcntl(client, F_GETFL);
 	assert(flags >= 0);
 	memset(&target, 0, sizeof target);
-	target.sin_family = AF_INET;
-	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	target.sin_port = htons(6667);
+	target.sf_family = AF_INET;
+	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sf_port = htons(6667);
 	said[0] = 0;
 	started = seconds();
-	assert((which <= S4_STATUS ? socks4_connect(client, 0, &target) :
+	assert((which <= S4_STATUS ? socks4_connect(client, 0, &target.sins.sin) :
 		socks5_connect(client, 0, &target)) == success);
 	/* CONNECT_TIMEOUT is 2 here: no sooner, and not much later. */
 	if (which == S5_STALL || which == S5_DRIP)
@@ -264,7 +271,8 @@ static void run_case(enum case_id which, int success)
 static void run_deadline(void)
 {
 	int listener, client, accepted, status;
-	struct sockaddr_in addr, target;
+	struct sockaddr_in addr;
+	struct sockaddr_foobar target;
 	socklen_t len = sizeof addr;
 	pid_t child;
 	double started;
@@ -297,9 +305,9 @@ static void run_deadline(void)
 	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
 	memset(&target, 0, sizeof target);
-	target.sin_family = AF_INET;
-	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	target.sin_port = htons(6667);
+	target.sf_family = AF_INET;
+	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sf_port = htons(6667);
 	started = seconds();
 	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
 	assert(seconds() - started > 1.8 && seconds() - started < 3.2);
@@ -313,18 +321,87 @@ static void run_deadline(void)
 static void run_unresolved(void)
 {
 	char name[80];
-	struct sockaddr_in target;
+	struct sockaddr_foobar target;
 	int client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
 	memset(name, 'a', 70);
 	strcpy(name + 70, ".invalid");
 	memset(&target, 0, sizeof target);
-	target.sin_family = AF_INET;
-	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	target.sin_port = htons(6667);
+	target.sf_family = AF_INET;
+	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sf_port = htons(6667);
 	assert(handle_socks(client, target, name, 1080) == -1);
 	assert(fcntl(client, F_GETFD) == -1 && errno == EBADF);
 }
+
+#ifdef IPV6
+/* An IPv6 destination goes to the proxy as a SOCKS5 IPv6 address, over the
+ * IPv4 socket the caller made for the proxy.  If SOCKS5 fails there is no
+ * SOCKS4 retry. */
+static void run_ipv6(int refuse)
+{
+	int listener, client, accepted, result, status;
+	struct sockaddr_in addr;
+	struct sockaddr_foobar target;
+	socklen_t len = sizeof addr;
+	pid_t child;
+	listener = socket(AF_INET, SOCK_STREAM, 0);
+	assert(listener >= 0);
+	memset(&addr, 0, sizeof addr);
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
+	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+	assert(listen(listener, 2) == 0);
+	child = fork();
+	assert(child >= 0);
+	if (!child)
+	{
+		unsigned char frame[22], choice[2] = {5, 0};
+		const unsigned char ok[10] = {5, 0, 0, 1, 127, 0, 0, 1, 0x1a, 0x0b};
+		const unsigned char failed[4] = {5, 1, 0, 1};
+		struct timeval wait = {1, 0};
+		fd_set ready;
+		int i;
+		accepted = accept(listener, NULL, NULL);
+		assert(accepted >= 0);
+		exact(accepted, frame, 3);
+		pieces(accepted, choice, sizeof choice);
+		exact(accepted, frame, sizeof frame);
+		assert(frame[0] == 5 && frame[1] == 1 && frame[2] == 0 && frame[3] == 4);
+		for (i = 4; i < 19; i++)
+			assert(frame[i] == 0);
+		assert(frame[19] == 1 && frame[20] == 0x1a && frame[21] == 0x0b);
+		if (!refuse)
+		{
+			pieces(accepted, ok, sizeof ok);
+			close(accepted);
+			_exit(0);
+		}
+		pieces(accepted, failed, sizeof failed);
+		close(accepted);
+		FD_ZERO(&ready);
+		FD_SET(listener, &ready);
+		_exit(select(listener + 1, &ready, NULL, NULL, &wait) != 0);
+	}
+	client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	memset(&target, 0, sizeof target);
+	target.sf_family = AF_INET6;
+	target.sf_addr6 = in6addr_loopback;
+	target.sf_port = htons(6667);
+	result = handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port));
+	if (refuse)
+		assert(result == -1);
+	else
+	{
+		assert(result >= 0);
+		close(result);
+	}
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	close(listener);
+}
+#endif
 
 static void run_large_write(void)
 {
@@ -435,7 +512,7 @@ static void run_retry_deadline(void)
 {
 	int listener, client, accepted, status;
 	struct sockaddr_in addr;
-	struct sockaddr_in target;
+	struct sockaddr_foobar target;
 	pid_t child;
 	double started;
 	listener = loopback_listener(&addr, 1);
@@ -461,9 +538,9 @@ static void run_retry_deadline(void)
 	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
 	memset(&target, 0, sizeof target);
-	target.sin_family = AF_INET;
-	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	target.sin_port = htons(6667);
+	target.sf_family = AF_INET;
+	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sf_port = htons(6667);
 	said[0] = 0;
 	started = seconds();
 	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
@@ -481,7 +558,7 @@ static void run_interrupted_connect(void)
 {
 	int listener, client, fillers[8], i, status;
 	struct sockaddr_in addr;
-	struct sockaddr_in target;
+	struct sockaddr_foobar target;
 	pid_t parent = getpid(), child;
 	double started;
 	listener = loopback_listener(&addr, 1);
@@ -501,9 +578,9 @@ static void run_interrupted_connect(void)
 	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
 	memset(&target, 0, sizeof target);
-	target.sin_family = AF_INET;
-	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	target.sin_port = htons(6667);
+	target.sf_family = AF_INET;
+	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sf_port = htons(6667);
 	started = seconds();
 	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
 	assert(seconds() - started > 1.8 && seconds() - started < 2.5);
@@ -520,7 +597,7 @@ static void run_bound_retry(void)
 {
 	int listener, client, accepted, result, status;
 	struct sockaddr_in addr, local, peer;
-	struct sockaddr_in target;
+	struct sockaddr_foobar target;
 	socklen_t len;
 	pid_t child;
 	unsigned char method[3], bad_choice[2] = {5, 0xff};
@@ -568,9 +645,9 @@ static void run_bound_retry(void)
 		_exit(0);
 	}
 	memset(&target, 0, sizeof target);
-	target.sin_family = AF_INET;
-	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	target.sin_port = htons(6667);
+	target.sf_family = AF_INET;
+	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sf_port = htons(6667);
 	LocalHostName = "127.0.0.2";
 	result = handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port));
 	LocalHostName = NULL;
@@ -621,6 +698,10 @@ int main(void)
 	run_fallback();
 	run_deadline();
 	run_unresolved();
+#ifdef IPV6
+	run_ipv6(0);
+	run_ipv6(1);
+#endif
 	run_large_write();
 	catch_signal(SIGALRM);
 	run_retry_deadline();
