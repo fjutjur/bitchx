@@ -145,6 +145,8 @@ static	int	show_help (Window *window, char *name)
  */
 static	void	help_prompt (char *name, char *line)
 {
+	int	more;
+
 	if (finished_help_paging)
 	{
 		if (*paused_topic)
@@ -164,14 +166,18 @@ static	void	help_prompt (char *name, char *line)
 		return;
 	}
 
-	if (show_help(help_window, name))
-	{
-		if (dumb_mode)
-			help_prompt(name, NULL);
-		else
-			add_wait_prompt("*** Hit any key for more, 'q' to quit ***",
-				help_prompt, name, WAIT_PROMPT_KEY, 1);
-	}
+	/*
+	 * In dumb mode there is no prompt between pages.  Show them all
+	 * from here: a call to ourselves for every page ran the stack out
+	 * on a long file.
+	 */
+	do
+		more = show_help(help_window, name);
+	while (more && dumb_mode);
+
+	if (more)
+		add_wait_prompt("*** Hit any key for more, 'q' to quit ***",
+			help_prompt, name, WAIT_PROMPT_KEY, 1);
 	else
 	{
 		finished_help_paging = 1;
