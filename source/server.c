@@ -580,6 +580,14 @@ static int server_next_address(int i)
 	server_address_deadline(i);
 	return 1;
 }
+
+/* Has the address server i is connecting to used up its share of the time? */
+static int server_address_expired(int i)
+{
+	return server_alt[i].alt && server_list[i].connect_wait &&
+		get_int_var(CONNECT_TIMEOUT_VAR) > 0 &&
+		time_since(&server_alt[i].time) >= 0;
+}
 #endif
 
 /* Check for a nonblocking connection that has been around
@@ -596,11 +604,6 @@ static void scan_nonblocking(void)
 	
 	for (i = 0; i < number_of_servers; i++)
 	{
-		/* An address that has had its share gives way to the next. */
-		if (server_alt[i].alt &&
-		    time_since(&server_list[i].connect_time) < connect_timeout &&
-		    time_since(&server_alt[i].time) >= 0)
-			server_next_address(i);
 		if (((server_list[i].read > -1) ||
 		     (server_list[i].write > -1)) &&
 		    !(server_list[i].login_flags & SF_LOGGED_IN) &&
@@ -620,7 +623,7 @@ static void scan_nonblocking(void)
 }
 #endif
 
-void	do_idle_server (void)
+static void	idle_servers (void)
 {
 	int i;
 
@@ -665,6 +668,26 @@ void	do_idle_server (void)
 			}
 		}
 	}
+}
+
+/*
+ * The main loop calls this when select() timed out.  No socket has anything
+ * to report then, so an address that has had its share of CONNECT_TIMEOUT
+ * can give way to the next at once.  do_server() does the same, but only
+ * after it has dealt with what select() reported for the socket.
+ */
+void	do_idle_server (void)
+{
+	idle_servers();
+#ifdef NON_BLOCKING_CONNECTS
+	{
+		int i;
+
+		for (i = 0; i < number_of_servers; i++)
+			if (server_address_expired(i))
+				server_next_address(i);
+	}
+#endif
 }
 
 #ifdef HAVE_LIBSSL
@@ -961,7 +984,7 @@ void	do_server (fd_set *rd, fd_set *wr)
 		i;
 
 	/* Process server timeouts */
-	do_idle_server();
+	idle_servers();
 
 	for (i = 0; i < number_of_servers; i++)
 	{
@@ -977,9 +1000,14 @@ void	do_server (fd_set *rd, fd_set *wr)
 			 * leaves it in the fd set forever; SO_ERROR completes the check. */
 			if (getsockopt(des, SOL_SOCKET, SO_ERROR, &socket_error, &error_len) < 0)
 				socket_error = errno;
-			/* Not a failure yet if the name has another address. */
+			/* Not a failure yet if the name has another address.  What
+			 * rd and wr say was about the socket that is now replaced. */
 			if (socket_error && server_next_address(i))
+			{
+				FD_CLR(des, rd);
+				FD_CLR(des, wr);
 				continue;
+			}
 			if (socket_error)
 			{
 				int try_once = server_list[i].try_once;
@@ -1019,6 +1047,22 @@ void	do_server (fd_set *rd, fd_set *wr)
 #ifdef HAVE_LIBSSL
 			}
 #endif
+		}
+		/*
+		 * Only now, with what select() reported for its socket dealt with,
+		 * does an address that has had its share of CONNECT_TIMEOUT give
+		 * way: one that has just connected is kept.  rd and wr describe
+		 * the socket that is replaced, not the new one.
+		 */
+		if (i < number_of_servers && server_address_expired(i))
+		{
+			des = server_list[i].write;
+			if (server_next_address(i))
+			{
+				FD_CLR(des, rd);
+				FD_CLR(des, wr);
+				continue;
+			}
 		}
 #endif
 		/* A connection diagnostic hook may have deleted this entry. */

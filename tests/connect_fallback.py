@@ -40,7 +40,7 @@ def wait_for(predicate, seconds=8, description="condition"):
 
 
 class Client:
-    def __init__(self, home, preload, cert=None):
+    def __init__(self, home, preload, cert=None, late_select=None):
         (home / ".BitchX").mkdir(parents=True, exist_ok=True)
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
@@ -54,6 +54,9 @@ class Client:
         asan = next((line.split("=>", 1)[1].strip().split()[0] for line in linked.splitlines()
                      if "libasan.so" in line and "=>" in line), None)
         env["LD_PRELOAD"] = ":".join(part for part in (asan, str(preload)) if part)
+        if late_select:
+            env["LD_PRELOAD"] += ":" + str(late_select[0])
+            env["BX_TEST_SELECT_DELAY_MS"] = str(late_select[1])
         if cert:
             env["SSL_CERT_FILE"] = str(cert)
         self.output = bytearray()
@@ -166,6 +169,42 @@ class Silent:
         self.listener.close()
 
 
+class LateIPv6Peer:
+    """An IRC server on ::1 whose accept queue is full at first and is emptied
+    after a delay: the client's connect then completes on its first SYN
+    retransmission, about a second after it began."""
+    def __init__(self, port, delay):
+        self.silent = Silent(port)
+        self.fillers = {sock.getsockname()[1] for sock in self.silent.fillers}
+        self.registered = threading.Event()
+        self.delay = delay
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        time.sleep(self.delay)
+        self.silent.listener.settimeout(20)
+        try:
+            while True:
+                conn, peer = self.silent.listener.accept()
+                if peer[1] not in self.fillers:
+                    break
+                conn.close()
+            conn.settimeout(20)
+            data = b""
+            while chunk := conn.recv(4096):
+                data += chunk
+                if b"USER " in data and not self.registered.is_set():
+                    conn.sendall(b":fallback.test 001 review :Welcome\r\n"
+                                 b":fallback.test 004 review fallback.test test-1 iow ovbnt\r\n"
+                                 b":fallback.test 376 review :End of MOTD\r\n")
+                    self.registered.set()
+        except OSError:
+            pass
+
+    def close(self):
+        self.silent.close()
+
+
 def peer_with_silent_ipv6(context=None):
     while True:
         peer = Peer(context)
@@ -264,6 +303,51 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
     assert c.output.count(b"Unable to connect to port") == 1, c.text()
     c.close()
     print("PASS refusal on every address is one failed attempt")
+
+    if not args.blocking:
+        # The first select() that reports a writable socket returns five
+        # seconds late, so the client sees what happened to ::1 only after
+        # that address has used up its share of CONNECT_TIMEOUT.
+        late_select = root / "slow-select.so"
+        subprocess.run(compiler() + ["-shared", "-fPIC",
+                                     str(Path(__file__).with_name("slow_select.c")),
+                                     "-o", str(late_select)] + libs, check=True)
+
+        # ::1 connected in time: it is kept, 127.0.0.1 is never contacted.
+        while True:
+            peer = Peer()
+            try:
+                late = LateIPv6Peer(peer.port, 0.3)
+                break
+            except OSError as exc:
+                if exc.errno != errno.EADDRINUSE:
+                    raise
+                peer.close()
+        c = Client(root / "late-connected", preload, late_select=(late_select, 5000))
+        c.send("/set connect_timeout 8")
+        c.send(f"/server fallback.test:{peer.port}")
+        assert late.registered.wait(12), c.text()
+        c.wait("Welcome")
+        assert not peer.accepted.is_set(), "a connected first address was thrown away"
+        assert b"Unable to connect" not in c.output and b"Connection closed" not in c.output, c.text()
+        c.close()
+        peer.close()
+        late.close()
+        print("PASS an address that connected is kept although its share ran out before the client looked")
+
+        # ::1 refused in time: 127.0.0.1 is tried and is not disturbed by
+        # what select() said about the socket it replaces.
+        peer = Peer()
+        c = Client(root / "late-refused", preload, late_select=(late_select, 5000))
+        c.send("/set connect_timeout 8")
+        c.send(f"/server fallback.test:{peer.port}")
+        assert peer.registered.wait(12), c.text()
+        c.wait("Welcome")
+        c.echo("late-refused-done")
+        assert b"Unable to connect" not in c.output and b"Connection closed" not in c.output, c.text()
+        c.close()
+        peer.close()
+        print("PASS a refusal seen late moves to the next address and leaves it alone")
 
     if not args.without_ssl:
         # The certificate is checked against the name asked for, on whichever
