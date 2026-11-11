@@ -240,6 +240,35 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     client.close()
     print("PASS a waiting DCC whose request cannot be repeated is closed")
 
+    # A WINDOW hook on that refusal may close the waiting DCC itself.  The
+    # repeat then has nothing left to close, and must not close or count
+    # anything else: the next DCC is number 1.
+    server, client = session(root / "repeat-hook", socket.AF_INET, "127.0.0.1:{port}")
+    client.send("/set NAT_ADDRESS 192.0.2.7")
+    client.send("/dcc chat peer")
+    wait_for(lambda: len(server.requests("peer")) == 1, description="DCC CHAT request")
+    waiting = int(server.requests("peer")[0][3])
+    # ^on: the hook must not see its own "added" message.
+    client.send('/^on +WINDOW "*No NAT address to offer peer*" {dcc close chat peer;echo HOOK-RAN}')
+    client.send("/set NAT_ADDRESS 1.2.3")
+    client.send("/dcc chat peer")
+    client.wait(b"HOOK-RAN")
+    try:
+        socket.create_connection(("127.0.0.1", waiting), timeout=5).close()
+        raise AssertionError("the refused DCC is still listening")
+    except ConnectionRefusedError:
+        pass
+    client.send("/^on ^DCC_STAT * {echo DCC-NUMBER $0}")
+    server.conn.sendall(b":other!u@h PRIVMSG review :\x01DCC SEND next.bin 2130706433 5000 1\x01\r\n")
+    client.wait(b"next.bin")
+    client.send("/dcc list")
+    client.send("/echo listed-next")
+    client.wait(b"listed-next")
+    numbers = re.findall(rb"DCC-NUMBER (-?\d+)", bytes(client.output))
+    assert numbers == [b"1"], (numbers, client.output[-3000:].decode(errors="replace"))
+    client.close()
+    print("PASS a hook that closes the refused DCC leaves the others and the count alone")
+
     try:
         with socket.socket(socket.AF_INET6) as probe:
             probe.bind(("::1", 0))

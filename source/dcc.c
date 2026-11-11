@@ -309,33 +309,37 @@ void send_ctcp_booster(char *nick, char *type, char *file, unsigned long address
  * NAT mode alone does not mean an address is known: -Z turns it on before
  * the server has said what our host is, and that host, or NAT_ADDRESS, may
  * not be an IPv4 address.  nat_address stays 0.0.0.0 until one is.
- * Returns 0 after saying so.
+ * Returns NULL, or the format of the message that says why not; the
+ * caller prints it with the nick as $0.
  */
-static int dcc_offer_address(char *nick, unsigned long *address)
+static const char *dcc_offer_refused(unsigned long *address)
 {
 	struct sockaddr_foobar sf;
 
 	if (use_nat_address)
 	{
 		if (nat_address.s_addr == htonl(INADDR_ANY))
-		{
-			put_it("%s", convert_output_format("$G %RDCC%n No NAT address to offer $0: it is not known yet, or what was given is not an IPv4 address", "%s", nick));
-			return 0;
-		}
+			return "$G %RDCC%n No NAT address to offer $0: it is not known yet, or what was given is not an IPv4 address";
 		*address = ntohl(nat_address.s_addr);
-		return 1;
+		return NULL;
 	}
 	if (get_int_var(DCC_USE_GATEWAY_ADDR_VAR))
 		sf = get_server_uh_addr(from_server);
 	else
 		sf = get_server_local_addr(from_server);
 	if (sf.sf_family != AF_INET)
-	{
-		put_it("%s", convert_output_format("$G %RDCC%n No IPv4 address to offer $0: this server connection is not IPv4. /SET NAT_ADDRESS can supply one", "%s", nick));
-		return 0;
-	}
+		return "$G %RDCC%n No IPv4 address to offer $0: this server connection is not IPv4. /SET NAT_ADDRESS can supply one";
 	*address = ntohl(sf.sf_addr.s_addr);
-	return 1;
+	return NULL;
+}
+
+static int dcc_offer_address(char *nick, unsigned long *address)
+{
+	const char *refused = dcc_offer_refused(address);
+
+	if (refused)
+		put_it("%s", convert_output_format(refused, "%s", nick));
+	return !refused;
 }
 
 /*
@@ -348,18 +352,22 @@ static void dcc_repeat_request(SocketList *s, char *nick, char *type, char *file
 {
 	DCC_int *n = (DCC_int *)s->info;
 	unsigned long address;
+	const char *refused;
+	int snum = s->is_read;
 
-	if (dcc_offer_address(nick, &address))
+	if (!(refused = dcc_offer_refused(&address)))
 	{
+		/* Sending can run hooks that close the DCC: set its timeout first. */
+		add_sockettimeout(snum, 120, NULL);
 		send_ctcp_booster(nick, type, file, address, s->port, n->filesize);
-		add_sockettimeout(s->is_read, 120, NULL);
 	}
 	else
 	{
-		int snum = s->is_read;
-
+		/* Close it before saying why: a WINDOW hook on the message may
+		 * close this DCC itself, or open another on the same descriptor. */
 		erase_dcc_info(snum, 1, NULL);
 		close_socketread(snum);
+		put_it("%s", convert_output_format(refused, "%s", nick));
 	}
 }
 
