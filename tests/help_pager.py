@@ -63,7 +63,9 @@ class HelpPagerTests(unittest.TestCase):
         self.assertIn(b"No help available on nosuchtopic", c.output)
 
     def test_line_that_starts_with_nul(self):
-        # fgets() returns such a line and its length is 0.
+        # fgets() returns such a line and its length is 0.  This checks
+        # what is shown; help_show.sh checks under the sanitizers that
+        # nothing before the line buffer is touched.
         c = self.client
         (c.path / "help" / "nultest").write_bytes(
             b"nultest first\n\0hidden\n\0\n\0" + b"x" * 300 + b"\nnultest last\n\0")
