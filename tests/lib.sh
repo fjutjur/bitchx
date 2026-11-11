@@ -65,12 +65,25 @@ bx_need_cc() {
 # bx_sanitizers WORKDIR
 # Set and export BX_SAN_CFLAGS to the sanitizer flags this compiler and
 # platform support: ASan with UBSan, UBSan alone, or nothing.  A value
-# already in the environment (run.sh probes once for all scripts) is kept.
+# already in the environment is kept: run.sh probes once for all scripts,
+# and a value set by hand replaces the probe.  Either way, anything less
+# than ASan with UBSan is reported once per run.
 # BX_SAN_GLOBALS_OFF is the compiler's spelling of "do not instrument
 # globals", which the fixtures that link a single client object need.
 bx_sanitizers() {
     if [ "${BX_SAN_CFLAGS+set}" = set ]; then
         : "${BX_SAN_GLOBALS_OFF=}"
+        # BX_SAN_REPORTED names the report file of the run that already
+        # reported this value: run.sh's own result, seen by its scripts.
+        # A value from anywhere else, an empty one included, is reported.
+        if [ -z "${BX_TEST_REPORT:-}" ] ||
+           [ "${BX_SAN_REPORTED:-}" != "$BX_TEST_REPORT" ]; then
+            if [ "$BX_SAN_CFLAGS" != -fsanitize=address,undefined ]; then
+                bx_report NOTE "BX_SAN_CFLAGS='$BX_SAN_CFLAGS' from the environment: C fixtures are not built with -fsanitize=address,undefined"
+            fi
+            BX_SAN_REPORTED=${BX_TEST_REPORT:-}
+            export BX_SAN_CFLAGS BX_SAN_GLOBALS_OFF BX_SAN_REPORTED
+        fi
         return 0
     fi
     bx_need_cc "$1"
@@ -92,7 +105,8 @@ bx_sanitizers() {
     elif [ "$BX_SAN_CFLAGS" != -fsanitize=address,undefined ]; then
         bx_report NOTE "no usable ASan; C fixtures are built with $BX_SAN_CFLAGS only"
     fi
-    export BX_SAN_CFLAGS BX_SAN_GLOBALS_OFF
+    BX_SAN_REPORTED=${BX_TEST_REPORT:-}
+    export BX_SAN_CFLAGS BX_SAN_GLOBALS_OFF BX_SAN_REPORTED
 }
 
 # bx_need_gc_sections WORKDIR

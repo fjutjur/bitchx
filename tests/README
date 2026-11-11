@@ -23,6 +23,8 @@ What you need
    with an empty program.  The C fixtures are built with both where that
    works, with UBSan alone where ASan does not, and without sanitizers
    otherwise.  Anything less than both is reported at the end of the run.
+   BX_SAN_CFLAGS in the environment replaces the probe's result; it is
+   reported the same way.
  - Optional: timeout (or gtimeout).  Python is used when neither exists.
 
 
@@ -138,7 +140,7 @@ the systems they are meant for:
 
  - Fixtures that link a single object of the client need a linker with
    --gc-sections.  Without it (macOS) display-boundaries, identd-request,
-   test_sasl, nonblocking and test_tls_policy are skipped.
+   test_sasl, help_show, nonblocking and test_tls_policy are skipped.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity
    and three cases of test_tls_connections are skipped.

@@ -20,7 +20,12 @@ import tempfile
 import termios
 import time
 
+from compat import report, utf8_locale
+
 binary = str(Path(sys.argv[1]).resolve())
+# C.UTF-8 where it exists, else en_US.UTF-8.  The other locale used, C,
+# is never a UTF-8 one.
+UTF8_LOCALE = utf8_locale()
 OPENER = b'\x1b]'
 # BEL would close the title; what follows it would then be read by the
 # terminal as a second title and a device status report request, given as
@@ -38,7 +43,7 @@ RAW_ST = b'#st\x9c\x1b\\x\x9d0;t\x9c'
 
 class Session:
     def __init__(self, locale, server_name):
-        self.utf8 = locale == 'C.UTF-8'
+        self.utf8 = locale == UTF8_LOCALE
         self.temp = tempfile.TemporaryDirectory(prefix='bx-title-')
         home = self.temp.name
         self.listener = socket.socket()
@@ -72,6 +77,9 @@ class Session:
                       b':test.local 376 bxreview :End of MOTD\r\n')
             self.type('/set AUTO_RECONNECT OFF')
             self.type('/set XTERM_TITLE ON')
+            # Defined before any /SET TRANSLATION: a table may also rewrite
+            # typed input, and SWEDISH turns "$" into another character.
+            self.type('/alias bxsync echo $toupper(sync-$0)')
             self.sync('ready')
         except BaseException:
             self.close()
@@ -114,8 +122,13 @@ class Session:
         self.send(b'PING :' + token + b'\r\n')
         self.pump(lambda: b'PONG ' in self.wire and
                   token in self.wire.split(b'PONG ')[-1])
-        self.type('/echo SYNC-' + marker)
-        self.pump(lambda: b'SYNC-' + token in self.output)
+        # The input line is drawn on the terminal as it is typed.  The
+        # client prints the token upper-cased (see the alias), so what was
+        # typed can never be taken for it.
+        assert marker == marker.lower(), marker
+        self.type('/bxsync ' + marker)
+        expected = f'SYNC-{marker}'.upper().encode()
+        self.pump(lambda: expected in self.output)
 
     def join(self, channel, marker):
         self.send(b':bxreview!u@h JOIN :' + channel + b'\r\n')
@@ -182,8 +195,8 @@ def expect(found, ending):
     assert found[-1].endswith(ending), (found[-1], ending)
 
 
-for locale in ('C.UTF-8', 'C'):
-    utf8 = locale == 'C.UTF-8'
+for locale in (UTF8_LOCALE, 'C'):
+    utf8 = locale == UTF8_LOCALE
 
     def c1_free(name):
         """What a name keeps when this locale is not UTF-8."""
@@ -247,14 +260,16 @@ for locale in ('C.UTF-8', 'C'):
                 session.type('/fset XTERM_TITLE %R$0%n [$1] %B$2%n')
             session.type('/set TRANSLATION ' + table)
             session.sync('table')
-            if b'character table' in session.output:
-                # The tables are read from the compiled-in install path.
-                print(locale + ': SKIP translation table ' + table + ' is not installed')
-                continue
-            expect(session.join(channel, 'translated'), ending)
+            # The tables are read from the compiled-in install path.
+            installed = b'character table' not in session.output
+            if installed:
+                expect(session.join(channel, 'translated'), ending)
         finally:
             session.close()
         assert session.returncode == 0, session.returncode
+        if not installed:
+            report('SKIP', f'{locale}: translation table {table} is not installed'
+                   + (' (title format with colours)' if colours else ''))
     print(locale + ': terminal title carries no control bytes PASS')
 
 # Without a terminal (-d) no title sequence is written at all.
@@ -262,7 +277,7 @@ with tempfile.TemporaryDirectory(prefix='bx-title-') as home:
     env = {k: v for k, v in os.environ.items()
            if not k.startswith('IRC') and k != 'DISPLAY'}
     env.update(HOME=home, IRCLIB=home, IRCPATH=home, TERM='xterm',
-               LC_ALL='C.UTF-8', STY='bitchx-regression')
+               LC_ALL=UTF8_LOCALE, STY='bitchx-regression')
     result = subprocess.run(
         [binary, '-d', '-N', '-q', '-n', 'bxreview', '127.0.0.1:1'], cwd=home,
         env=env, input=b'/set XTERM_TITLE ON\n/window refnum 1\n/nick bxother\n'

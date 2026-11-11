@@ -111,7 +111,7 @@ run() {
     *) exit "$status" ;;
     esac
 }
-for test in private_file download_file display-boundaries identd-request test_sasl checkpass; do
+for test in private_file download_file display-boundaries identd-request test_sasl checkpass help_show; do
     run sh "tests/$test.sh"
 done
 run python3 tests/network_regression.py "$client"
