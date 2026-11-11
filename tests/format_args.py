@@ -3,8 +3,8 @@
 
 Usage: python3 tests/format_args.py /absolute/path/to/BitchX
 Imports Client from network_regression.  A nick given to /DC, as an alias
-may pass one from a server line, must be used as text, never read as a
-format.
+may pass one from a server line, and a digraph added with /DIGRAPH must be
+used as text, never read as a format.
 """
 import unittest
 
@@ -42,6 +42,15 @@ class FormatArgs(unittest.TestCase):
                b":test.local 302 bxreview :peer=+user@host.invalid\r\n")
         c.wait_wire(lambda line: line.startswith(b"PRIVMSG peer :\x01DCC CHAT chat "))
         c.barrier("dc-offered")
+
+    def test_digraph_list_is_not_a_format(self):
+        c = self.client
+        # Stored as the pair "%n", which the listing prints first.
+        c.command("/digraph -add n % x y")
+        c.barrier("digraph-added")
+        c.command("/digraph")
+        c.barrier("digraph-listed")
+        self.assertIn(b"%n x", c.output)
 
 
 if __name__ == "__main__":

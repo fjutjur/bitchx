@@ -372,12 +372,12 @@ BUILT_IN_COMMAND(digraph)
 			strcat(buffer2, buffer1);
 			if ((++i % 10) == 0)
 			{
-				put_it(buffer2);
+				put_it("%s", buffer2);
 				buffer2[0] = (char) 0;
 			}
 		}
 		if (buffer2[0])
-			put_it(buffer2);
+			put_it("%s", buffer2);
 		sprintf(buffer2, "%d digraphs listed.", i);
 		say(buffer2);
 	}
