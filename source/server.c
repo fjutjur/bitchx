@@ -1836,10 +1836,10 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 #ifndef HAVE_LIBSSL
 	if (get_server_ssl(refnum))
 	{
-		say("TLS: refusing %s: this BitchX was built without TLS", server_list[refnum].name);
 		server_list[refnum].tls_refused = 1;
 		server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
 		tls_last_attempt_refused = 1;
+		say("TLS: refusing %s: this BitchX was built without TLS", server_list[refnum].name);
 		return -1;
 	}
 #endif
