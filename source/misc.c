@@ -3275,6 +3275,20 @@ int check_dcc_socket(int s)
 	return 0;
 }
 
+/*
+ * Scripts ($writesocket()) and modules name the descriptor.  A DCC over
+ * TLS must get SSL_write(), and nothing while its handshake runs, so it
+ * goes through dcc_write().  Other sockets are written as before.
+ */
+static int write_one_socket(int s, char *buf, int len)
+{
+#ifdef HAVE_LIBSSL
+	if (s < FD_SETSIZE && sock_manager.sockets[s].is_read && sock_manager.sockets[s].ssl_fd)
+		return dcc_write(s, buf, len);
+#endif
+	return write(s, buf, len);
+}
+
 int BX_write_sockets(int s, char *str, int len, int nl)
 {
 	if (s < 1)
@@ -3286,9 +3300,9 @@ int BX_write_sockets(int s, char *str, int len, int nl)
 		strcpy(buf, str);
 		strcat(buf, "\r\n");
 		len += 2;
-		return write(s, buf, len);
+		return write_one_socket(s, buf, len);
 	}
-	return write(s, str, len);
+	return write_one_socket(s, str, len);
 }
 
 int BX_read_sockets(int s, char *str, int len)

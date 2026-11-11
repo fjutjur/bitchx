@@ -724,6 +724,46 @@ def reused_descriptor():
         finish(c)
 
 
+def script_writes():
+    """$writesocket() names a raw descriptor.  For a DCC whose handshake
+    runs it writes nothing; for an established DCC over TLS it encrypts."""
+    if not Path("/proc/net/tcp").exists():
+        report("SKIP", "script writes: needs Linux /proc to find the descriptor")
+        return
+    c = start_client({"OPENSSL_CONF": str(openssl_conf())})
+    socks = []
+
+    def writesocket(fd, text, marker):
+        start = len(c.output)
+        c.command(f"/eval echo WS-RESULT $writesocket({fd} {text})")
+        c.barrier(marker)
+        found = re.search(rb"WS-RESULT (-?\d+)", bytes(c.output[start:]))
+        assert found, c.output[start:]
+        return int(found.group(1))
+
+    try:
+        pending = we_offer(c)
+        socks.append(pending)
+        c.barrier("script-pending")
+        fd = client_fd(c.process.pid, pending.getsockname()[1])
+        assert writesocket(fd, "plain-injected", "script-pending-write") == -1
+        silent(pending)
+
+        conn = we_accept(c, nick="peer2")
+        socks.append(conn)
+        conn.settimeout(5)
+        chat = TLSPeer(conn, adh_context())
+        wait_output(c, b"DCC-CONNECTED peer2 CHAT")
+        fd = client_fd(c.process.pid, conn.getsockname()[1])
+        assert writesocket(fd, "script-line", "script-established-write") > 0
+        assert b"script-line\r\n" in chat.read_until(b"script-line\r\n")
+        print("PASS $writesocket() refuses a handshake and encrypts on TLS", flush=True)
+    finally:
+        for sock in socks:
+            sock.close()
+        finish(c)
+
+
 def hook_reopens():
     """A WINDOW hook on the failure message closes the DCC and opens
     sockets, which can get the DCC's descriptor; none of them may be
@@ -897,6 +937,7 @@ CASES = {
     "drip": drip,
     "reused-descriptor": reused_descriptor,
     "hook-reopens": hook_reopens,
+    "script-writes": script_writes,
     "bot-not-reading": bot_not_reading,
 }
 
