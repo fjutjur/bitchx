@@ -420,6 +420,8 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 	if (!(hp = gethostbyname(host)))
 	{
 		bitchsay("Unable to resolve SOCKS proxy host address: %s", host);
+		/* The caller's socket is ours to close on every failure. */
+		close(fd);
 		return -1;
 	}
 	memcpy(&proxy.sin_addr, hp->h_addr, hp->h_length);

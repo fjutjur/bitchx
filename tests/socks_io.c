@@ -305,6 +305,24 @@ static void run_deadline(void)
 	assert(waitpid(child, &status, 0) == child);
 }
 
+/* A proxy name that does not resolve: the socket handed in is closed.  A
+ * label of more than 63 bytes is refused before any query is sent. */
+static void run_unresolved(void)
+{
+	char name[80];
+	struct sockaddr_in target;
+	int client = socket(AF_INET, SOCK_STREAM, 0);
+	assert(client >= 0);
+	memset(name, 'a', 70);
+	strcpy(name + 70, ".invalid");
+	memset(&target, 0, sizeof target);
+	target.sin_family = AF_INET;
+	target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	target.sin_port = htons(6667);
+	assert(handle_socks(client, target, name, 1080) == -1);
+	assert(fcntl(client, F_GETFD) == -1 && errno == EBADF);
+}
+
 static void run_large_write(void)
 {
 	int listener, client, accepted, status, small = 1024;
@@ -359,6 +377,7 @@ int main(void)
 			which == S5_DOMAIN_HOSTILE);
 	run_fallback();
 	run_deadline();
+	run_unresolved();
 	run_large_write();
 	puts("SOCKS4/5 exact frames, short writes, timeout, fallback and malformed replies: PASS");
 	return 0;
