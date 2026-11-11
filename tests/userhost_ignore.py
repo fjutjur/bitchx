@@ -13,10 +13,10 @@ from network_regression import Client  # consumes the binary path
 
 # ":s 302 x :v=+" USER "@a" in the longest line the client reads (2045 bytes).
 LONGEST_USER = 2030
-# "*" USER "@*a ALL -CRAP -PUBLIC" in the 2048 bytes the command has room for.
-LAST_USER_THAT_FITS = 2026
-# cluster() returns at most 128 bytes: "*" and this much host.
-LAST_HOST_THAT_FITS = 127
+# "*" USER "@a ALL -CRAP -PUBLIC" in the 2048 bytes the command has room for.
+LAST_USER_THAT_FITS = 2027
+# cluster() returns at most 128 bytes; a host without a dot is kept whole.
+LAST_HOST_THAT_FITS = 128
 REFUSED = b"too long for an ignore mask"
 UNUSABLE = b"cannot be used in an ignore mask"
 
@@ -78,10 +78,10 @@ class IgnoreTests(unittest.TestCase):
         self.assertEqual(self.ignores(), (0, 0, ""))
 
     def user_mask(self, length):
-        return (1, len("*!*") + length + len("@*a"), "*!*@*a")
+        return (1, len("*!*") + length + len("@a"), "*!*@a")
 
     def host_mask(self, length):
-        return (1, len("*!*@*") + length, "*!*@*")
+        return (1, len("*!*@") + length, "*!*@")
 
     def test_ig_user_at_and_past_the_limit(self):
         for command in ("ig", "igt", "ig +user"):
@@ -120,7 +120,7 @@ class IgnoreTests(unittest.TestCase):
         c = self.client
         self.reply("igh", "i", "a")
         listed = self.ignores()
-        self.assertEqual(listed, (1, len("*!*@*a"), "*!*@*a"))
+        self.assertEqual(listed, (1, len("*!*@a"), "*!*@a"))
         # An unignore by host that cluster() would cut matches nothing.
         self.reply("unigh", "i", "u" * (LAST_HOST_THAT_FITS + 1))
         self.assertEqual(c.output.count(REFUSED), 1, c.output[-1500:])
@@ -179,7 +179,7 @@ class IgnoreTests(unittest.TestCase):
         self.assertEqual(self.ignores(), (0, 0, ""))
 
     def test_user_bytes_that_masks_give_a_meaning(self):
-        # "*,u@*a" is the masks "*" and "u@*a", and "*" is everybody; the
+        # "*,u@a" is the masks "*" and "u@a", and "*" is everybody; the
         # other bytes split, divide or widen a mask in the same way.
         unusable = 0
         for command in ("ig", "igt", "ig +user"):
@@ -190,7 +190,7 @@ class IgnoreTests(unittest.TestCase):
                     self.assert_unusable(unusable)
         # A host mask does not hold the user.
         self.reply("igh", ",u", "a")
-        self.assertEqual(self.ignores(), (1, len("*!*@*a"), "*!*@*a"))
+        self.assertEqual(self.ignores(), (1, len("*!*@a"), "*!*@a"))
         self.assert_unusable_count(unusable)
 
     def assert_unusable_count(self, times):
@@ -213,19 +213,20 @@ class IgnoreTests(unittest.TestCase):
         self.barrier("ignored")
         self.assert_unusable(1)
 
-    def test_host_that_clusters_to_nothing(self):
-        # cluster() keeps no part of a host without dots that ends in a
-        # digit, which is every IPv6 address: "*!*@*" is everybody.
-        unusable = 0
-        for command in ("igh", "ight", "ig +host"):
-            for host in ("foo1", "2001:db8::1"):
+    def test_host_without_a_dot(self):
+        # A bare name or an IPv6 address is ignored as that one host.  It
+        # used to cluster to "*" when it ended in a digit, and "*!*@*" is
+        # everybody.
+        for command in ("igh", "ight", "ig +host", "ig"):
+            for host in ("foo1", "2001:db8::1", "::1", "localhost"):
                 with self.subTest(command=command, host=host):
                     self.reply(command, "i", host)
-                    unusable += 1
-                    self.assert_unusable(unusable)
-        # With a user in front it is still a mask for that user.
-        self.reply("ig", "i", "2001:db8::1")
-        self.assertEqual(self.ignores(), (1, len("*!*i@*"), "*!*i@*"))
+                    mask = ("*!*i@" if command == "ig" else "*!*@") + host
+                    self.assertEqual(self.ignores(), (1, len(mask), mask))
+                    self.reply("unig" if command == "ig" else "unigh", "i", host)
+                    self.assertEqual(self.ignores(), (0, 0, ""))
+        self.assertNotIn(UNUSABLE, self.client.output)
+        self.assertNotIn(REFUSED, self.client.output)
 
     def test_long_host_with_a_short_cluster(self):
         host = "x" * 60 + "." + "y" * 60 + ".example.com"
