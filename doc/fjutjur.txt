@@ -25,8 +25,10 @@ Building
    12 or later all of the flags are used.
    ./configure --disable-hardening, or make HARDEN_CFLAGS=
    HARDEN_LDFLAGS=, builds without them.
- - Built and tested on Linux x86_64 with gcc only.  Other platforms
-   and compilers have not been tried.
+ - make check runs the regression suite (tests/README); it needs python3
+   and the openssl command.
+ - Built and tested on Linux x86_64 with glibc and gcc only.  Other
+   platforms, C libraries and compilers have not been tried.
 
 Differences you may notice
 --------------------------
@@ -75,10 +77,15 @@ Differences you may notice
  - Settings, aliases, lists, formats and logs are written only to regular
    files owned by you with one hard link. The final component cannot be
    a symlink, device or FIFO. Existing files are restricted to mode 0600
-   before writing. For symlinked dotfiles, save to the real path; loading
-   through a symlink is unchanged. Parent directories must be trusted,
-   and saves still overwrite in place: keep backups. General script file
-   I/O is unchanged. Checked writes require POSIX O_NOFOLLOW support.
+   before writing. This now includes the message log (MSGLOG), /LASTLOG
+   -FILE, /URL SAVE and /CDCC SAVE. For symlinked dotfiles, save to the
+   real path; loading through a symlink is unchanged. Parent directories
+   must be trusted, and saves still overwrite in place: keep backups.
+   General script file I/O ($open()) is unchanged. Checked writes require
+   POSIX O_NOFOLLOW support.
+ - When the message log cannot be opened, BitchX says "Couldn't open
+   logfile <file>: <reason>" and turns MSGLOG off. It used to turn it off
+   without a message.
  - Malformed display escapes stop at the end of their input. ROM glyph
    markers require three digits. With MANGLE_INBOUND ANSI, lines that
    become too long during conversion are dropped as a whole.
@@ -96,6 +103,36 @@ Differences you may notice
    that ends in a dotted IPv4 address is treated like an IPv4 address
    and loses its last number. Masks for names with dots and for IPv4
    addresses are unchanged.
+ - /IG, /IGH, /IGT, /IGHT, /UNIG and /UNIGH check what they build from a
+   USERHOST reply. A user or host that is empty or holds a space, control
+   byte, comma, '!', '@', '*', '?', '%' or '\', and a mask or host too
+   long for the buffers, are refused: the ignore
+   list is left alone and the message is "The user@host of <nick> cannot
+   be used in an ignore mask; ignore list not changed" or "... is too
+   long for an ignore mask; ignore list not changed". An unknown option
+   (/IG +bogus nick) stops the command without a message. /UNIG and
+   /UNIGH remove every matching entry.
+ - A message "PASS old new" to you, from a user@host that matches a user
+   list entry with a password, changes the password only if the old one
+   is right. Before, a wrong old password was ignored and the new one
+   was stored anyway. A password can be set this way only while none is
+   stored; an entry whose stored field no password matches ("*", which
+   is stored where crypt() cannot hash, or a field that is not a hash)
+   is changed by its owner with /ADDUSER. A stored field crypt() rejects
+   no longer crashes the password check; it never matches.
+ - With XTERM_TITLE on, the terminal title is written with control bytes,
+   CSI sequences and malformed UTF-8 removed, after /SET TRANSLATION has
+   been applied. Titles made of ordinary names are unchanged.
+ - /DCC CHAT prints "DCC CHAT to <user> not sent: write failed" when the
+   socket does not take a whole line, and does not count or echo the line
+   as sent. A failed write to a local file during an FTP download prints
+   "FTP write to local file failed" and closes the data connection; the
+   download is no longer reported as complete. A failed write to an /EXEC
+   process prints "Unable to write to process N: <reason>".
+ - With HELP_PAGER off, /EHELP shows the whole help file. It used to show
+   nothing and ask for more for ever, and in dumb mode it crashed. /EHELP
+   stays in the directory it was started in; if it cannot enter the help
+   directory and return, it reports an error.
 
 
 Pending server connections
@@ -181,6 +218,9 @@ WINDOW CREATE helper
  connecting as a terminal. The temporary directory path does not come from
  TMPDIR or HOME. On systems without Unix domain sockets, this command fails
  closed. This path is separate from the removed native detach feature.
+
+ wserv writes everything it reads to the other side, retrying short and
+ interrupted writes, and exits when a write fails.
 
  BitchX embeds its wserv path at build time. A default build uses
  IRCLIB/wserv (normally /usr/local/lib/bx/wserv); that shared path does not
