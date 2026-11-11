@@ -198,8 +198,28 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     client.send("/dcc chat peer")
     wait_for(lambda: len(server.requests("peer")) == 1, description="DCC CHAT with NAT_ADDRESS")
     assert int(server.requests("peer")[0][2]) == 0xc0000207, server.requests("peer")
-    client.close()
     print("PASS NAT_ADDRESS that is not an IPv4 address offers nothing")
+
+    # A request that cannot be repeated is closed: nothing listens on its
+    # port any more, and a later request starts a new DCC.
+    waiting = int(server.requests("peer")[0][3])
+    client.send("/set NAT_ADDRESS 1.2.3")
+    client.send("/dcc chat peer")
+    wait_for(lambda: client.output.count(b"No NAT address to offer peer") == 4,
+             description="refused repeat")
+    flushed(server, client, "MARK-REPEAT")
+    assert len(server.requests("peer")) == 1, server.requests("peer")
+    try:
+        socket.create_connection(("127.0.0.1", waiting), timeout=5).close()
+        raise AssertionError("the refused DCC is still listening")
+    except ConnectionRefusedError:
+        pass
+    client.send("/set NAT_ADDRESS 192.0.2.7")
+    client.send("/dcc chat peer")
+    wait_for(lambda: len(server.requests("peer")) == 2, description="new DCC CHAT")
+    socket.create_connection(("127.0.0.1", int(server.requests("peer")[1][3])), timeout=5).close()
+    client.close()
+    print("PASS a waiting DCC whose request cannot be repeated is closed")
 
     try:
         with socket.socket(socket.AF_INET6) as probe:
@@ -233,5 +253,21 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
         wait_for(lambda: len(server.requests("other")) == 2, description="repeated DCC SEND")
         for kind, _, address, _ in server.requests("peer") + server.requests("other"):
             assert int(address) == 0xc0000207, (kind, address)
-        client.close()
         print("PASS IPv6 server connection: NAT_ADDRESS is offered, also when repeated")
+
+        # With NAT_ADDRESS taken away again the waiting DCCs cannot be
+        # repeated and are closed.
+        client.send("/set -NAT_ADDRESS")
+        for nick, command in (("peer", "/dcc chat peer"), ("other", f"/dcc send other {payload}")):
+            waiting = int(server.requests(nick)[0][3])
+            client.send(command)
+            client.wait(b"No IPv4 address to offer " + nick.encode())
+            client.send(f"/echo closed-{nick}")
+            client.wait(f"closed-{nick}".encode())
+            try:
+                socket.create_connection(("127.0.0.1", waiting), timeout=5).close()
+                raise AssertionError(f"the refused DCC to {nick} is still listening")
+            except ConnectionRefusedError:
+                pass
+        client.close()
+        print("PASS IPv6 server connection: without NAT_ADDRESS a waiting DCC is closed on repeat")

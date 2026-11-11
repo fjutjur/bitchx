@@ -338,6 +338,31 @@ static int dcc_offer_address(char *nick, unsigned long *address)
 	return 1;
 }
 
+/*
+ * Send the request again for a DCC that is still waiting for the peer.
+ * If there is no address to offer any more, close it: the listener would
+ * otherwise wait for a peer that was never told again where to connect,
+ * and the socket timeout that ends it does not release the DCC record.
+ */
+static void dcc_repeat_request(SocketList *s, char *nick, char *type, char *file)
+{
+	DCC_int *n = (DCC_int *)s->info;
+	unsigned long address;
+
+	if (dcc_offer_address(nick, &address))
+	{
+		send_ctcp_booster(nick, type, file, address, s->port, n->filesize);
+		add_sockettimeout(s->is_read, 120, NULL);
+	}
+	else
+	{
+		int snum = s->is_read;
+
+		erase_dcc_info(snum, 1, NULL);
+		close_socketread(snum);
+	}
+}
+
 void send_reject_ctcp(char *nick, char *type, char *name)
 {
 	/*
@@ -2068,18 +2093,7 @@ void dcc_chat(char *command, char *args)
 				put_it("%s", convert_output_format("$G %RDCC%n A previous DCC chat to $0 exists", "%s", nick));
 			new = (DCC_int *)s->info;
 			if (s->flags & DCC_WAIT)
-			{
-				unsigned long address;
-
-				if (dcc_offer_address(nick, &address))
-				{
-					send_ctcp_booster(nick,
-						dcc_types[DCC_CHAT]->name, "chat",
-						address,
-						s->port, new->filesize);
-					add_sockettimeout(s->is_read, 120, NULL);
-				}
-			}
+				dcc_repeat_request(s, nick, dcc_types[DCC_CHAT]->name, "chat");
 			continue;
 		}
 		if ((new = dcc_create(nick, "chat", passwd, 0, port? atol(port) : 0, bot?DCC_BOTMODE:DCC_CHAT, DCC_TWOCLIENTS|flags, start_dcc_chat)))
@@ -2483,15 +2497,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 					put_it("%s", convert_output_format("$G %RDCC%n A previous DCC send to $0 exists", "%s", nick));
 				new = (DCC_int *)s->info;
 				if (s->flags & DCC_WAIT)
-				{
-					unsigned long address;
-
-					if (dcc_offer_address(nick, &address))
-					{
-						send_ctcp_booster(nick, dcc_types[type]->name, filebuf, address, s->port, new->filesize);
-						add_sockettimeout(s->is_read, 120, NULL);
-					}
-				}
+					dcc_repeat_request(s, nick, dcc_types[type]->name, filebuf);
 				continue;
 			}
 			if ((new = dcc_create(nick, filebuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
@@ -2531,15 +2537,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 			put_it("%s", convert_output_format("$G %RDCC%n A previous DCC send to $0 exists", "%s", nick));
 		new = (DCC_int *)s->info;
 		if (s->flags & DCC_WAIT)
-		{
-			unsigned long address;
-
-			if (dcc_offer_address(nick, &address))
-			{
-				send_ctcp_booster(nick, dcc_types[type]->name, FileBuf, address, s->port, new->filesize);
-				add_sockettimeout(s->is_read, 120, NULL);
-			}
-		}
+			dcc_repeat_request(s, nick, dcc_types[type]->name, FileBuf);
 		return;
 	}
 	if ((new = dcc_create(nick, FileBuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
