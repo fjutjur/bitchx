@@ -3118,6 +3118,19 @@ char *cluster (char *hostname)
 	strlcpy(temphost, hostname, sizeof temphost);
 	host = temphost;
 
+	/*
+	 * A host without a dot, a bare name or an IPv6 address, has no part
+	 * that can stand for the rest of it: keep it whole.  Taken as a
+	 * dotted host it came back as "*host", or as "*" alone when it
+	 * ended in a digit, and "*" is every host there is.
+	 */
+	if (!strchr(host, '.'))
+	{
+		if (strlcat(result, host, sizeof result) >= sizeof result)
+			cluster_cut = 1;
+		return result;
+	}
+
 	if (*host && isdigit((unsigned char)*(host + strlen(host) - 1)))
 	{
 		/* Thanks icebreak for this small patch which fixes this function */
