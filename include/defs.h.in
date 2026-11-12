@@ -32,9 +32,6 @@
 /* Default BitchX script file. */
 #undef DEFAULT_SCRIPT_HELP_FILE
 
-/* Define a list of default servers here. */
-#undef DEFAULT_SERVER
-
 /* Define this if errno is declared in errno.h. */
 #undef ERRNO_DECLARED
 

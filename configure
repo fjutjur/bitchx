@@ -857,9 +857,6 @@ Optional Packages:
   --with-termcap          Use termcap in preference to terminfo
   --with-tcl              Enable Tcl support
   --with-maildir=PATH     Enable QMAIL support
-  --with-default-server=SERVERNAME:PORT:PASSWORD:NICK:SERVERNETWORK
-                          Connect to SERVERNAME by default
-                          Additional servers can be separated by a comma
   --with-socks=4|5        Enable external SOCKS4/SOCKS5 support
   --with-plugins[=LIST]   Enable plugin support
                           LIST is a comma separated list of plugins to build
@@ -9669,38 +9666,6 @@ _ACEOF
     echo "$as_me:$LINENO: result: none" >&5
 echo "${ECHO_T}none" >&6
   fi
-
-fi;
-
-echo "$as_me:$LINENO: checking for default server list" >&5
-echo $ECHO_N "checking for default server list... $ECHO_C" >&6
-
-# Check whether --with-default-server or --without-default-server was given.
-if test "${with_default_server+set}" = set; then
-  withval="$with_default_server"
-   case "$withval" in
-    yes)
-      echo "$as_me:$LINENO: result: none" >&5
-echo "${ECHO_T}none" >&6
-      ;;
-    no)
-      echo "$as_me:$LINENO: result: none" >&5
-echo "${ECHO_T}none" >&6
-      ;;
-    *)
-      addl_servers="`echo "$withval" | sed -e 's/,/ /g'`"
-      echo "$as_me:$LINENO: result: $addl_servers" >&5
-echo "${ECHO_T}$addl_servers" >&6
-
-cat >>confdefs.h <<_ACEOF
-#define DEFAULT_SERVER "$addl_servers"
-_ACEOF
-
-      ;;
-  esac
-else
-  echo "$as_me:$LINENO: result: none" >&5
-echo "${ECHO_T}none" >&6
 
 fi;
 

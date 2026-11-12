@@ -4390,7 +4390,7 @@ BUILT_IN_FUNCTION(function_lastnotice, words)
 	int count = 0;
 	char *str = NULL;
 	GET_INT_ARG(count, words);
-	if (count >= MAX_LAST_MSG)
+	if (count < 0 || count >= MAX_LAST_MSG)
 		count = 0;
 	RETURN_IF_EMPTY(last_notice[count].last_msg);
 	malloc_sprintf(&str, "%s %s %s %s %s", last_notice[count].time, last_notice[count].from, last_notice[count].uh, last_notice[count].to, last_notice[count].last_msg);
@@ -4402,7 +4402,7 @@ BUILT_IN_FUNCTION(function_lastmessage, words)
 	int count = 0;
 	char *str = NULL;
 	GET_INT_ARG(count, words);
-	if (count >= MAX_LAST_MSG)
+	if (count < 0 || count >= MAX_LAST_MSG)
 		count = 0;
 	RETURN_IF_EMPTY(last_msg[count].last_msg);
 	malloc_sprintf(&str, "%s %s %s %s %s", last_msg[count].time, last_msg[count].from, last_msg[count].uh, last_msg[count].to, last_msg[count].last_msg);

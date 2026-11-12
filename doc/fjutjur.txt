@@ -229,6 +229,14 @@ Differences you may notice
    nothing and ask for more for ever, and in dumb mode it crashed. /EHELP
    stays in the directory it was started in; if it cannot enter the help
    directory and return, it reports an error.
+ - There is no built-in server list, and configure no longer takes
+   --with-default-server. With no server on the command line, in
+   IRCSERVER or in a servers file (~/.ircservers, IRC_SERVERS_FILE,
+   ircII.servers in the library directory), BitchX starts unconnected,
+   says "Use /Server to connect to a server" and waits for /server.
+   /NOTIFY and /WATCH entries made before then are kept for the first
+   server. /server -delete refuses to delete the only entry ("Can not
+   delete the only server in the list"); it used to make BitchX exit.
 
 
 Pending server connections

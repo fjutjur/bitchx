@@ -25,6 +25,18 @@ Unreleased
    bx-conf/ with "make bxconf", and the upstream FAQ, mailing list,
    site list and sample server list in doc/.  The client still reads
    ircII.servers from its library directory when one is installed.
+ - The built-in server list and --with-default-server.  Name a server
+   on the command line, in IRCSERVER or in ~/.ircservers; without one
+   BitchX starts unconnected.
+
+ Fixed
+
+ - With an empty server list (as with -N): /SAVE crashed after
+   truncating the settings file, /NOTIFY and /WATCH entries were
+   dropped, and several commands and functions read outside the list.
+ - /server -delete refuses to delete the only entry instead of exiting.
+ - $lastmessage() and $lastnotice() read outside their history with a
+   negative index.
 
 
 FJUTJUR-2.2.0 (2026-11-12)

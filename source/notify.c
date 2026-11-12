@@ -34,11 +34,22 @@ CVS_REVISION(notify_c)
 
 extern Server *server_list;
 
-#define NOTIFY_LIST(s)          (&(server_list[s].notify_list))
+/* With no servers, entries are kept here and handed to the first one. */
+static NotifyList pending_notify, pending_watch;
+
+static NotifyList *pending_list (NotifyList *list)
+{
+	list->func = (alist_func)global[MY_STRICMP];
+	list->hash = HASH_INSENSITIVE;
+	return list;
+}
+
+#define SERVER_SLOTS		(server_list_size() ? server_list_size() : 1)
+#define NOTIFY_LIST(s)          (server_list_size() ? &(server_list[s].notify_list) : pending_list(&pending_notify))
 #define NOTIFY_MAX(s)           (NOTIFY_LIST(s)->max)
 #define NOTIFY_ITEM(s, i)       (NOTIFY_LIST(s)->list[i])
 
-#define WATCH_LIST(s)          (&(server_list[s].watch_list))
+#define WATCH_LIST(s)          (server_list_size() ? &(server_list[s].watch_list) : pending_list(&pending_watch))
 #define WATCH_MAX(s)           (WATCH_LIST(s)->max)
 #define WATCH_ITEM(s, i)       (WATCH_LIST(s)->list[i])
 
@@ -220,7 +231,7 @@ BUILT_IN_COMMAND(notify)
 				
 				if (*nick)
 				{
-					for (servnum = 0; servnum < server_list_size(); servnum++)
+					for (servnum = 0; servnum < SERVER_SLOTS; servnum++)
 					{
 						if ((new_n = (NotifyItem *)remove_from_array(
 							(Array *)NOTIFY_LIST(servnum), nick)))
@@ -248,7 +259,7 @@ BUILT_IN_COMMAND(notify)
 				}
 				else
 				{
-					for (servnum = 0; servnum < server_list_size(); servnum++)
+					for (servnum = 0; servnum < SERVER_SLOTS; servnum++)
 					{
 						while ((new_n = (NotifyItem *)array_pop(
 							(Array *)NOTIFY_LIST(servnum), 0)))
@@ -275,7 +286,7 @@ BUILT_IN_COMMAND(notify)
 						bitchsay("Wildcards not allowed in NOTIFY nicknames!");
 					else
 					{
-						for (servnum = 0; servnum < server_list_size(); servnum++)
+						for (servnum = 0; servnum < SERVER_SLOTS; servnum++)
 						{
 
 							if ((new_n = (NotifyItem *)array_lookup(
@@ -515,7 +526,7 @@ void notify_mark(char *nick, char *userhost, int flag, int doit)
 void save_notify(FILE *fp)
 {
 	int i = 0;
-	if (server_list_size() && NOTIFY_MAX(0))
+	if (NOTIFY_MAX(0))
 	{
 		fprintf(fp, "NOTIFY");
 		for (i = 0; i < NOTIFY_MAX(0); i++)
@@ -550,10 +561,16 @@ void make_notify_list (int servnum)
 	char *list = NULL;
 	int i;
 
+	if (!servnum)	/* the first server takes the kept entries */
+	{
+		server_list[0].notify_list = pending_notify;
+		memset(&pending_notify, 0, sizeof(pending_notify));
+		rebuild_notify_ison(0);
+	}
 	server_list[servnum].notify_list.func = (alist_func)global[MY_STRICMP];
 	server_list[servnum].notify_list.hash = HASH_INSENSITIVE;
 
-	if (!get_int_var(NOTIFY_VAR))
+	if (!servnum || !get_int_var(NOTIFY_VAR))
 		return;
 	for (i = 0; i < NOTIFY_MAX(0); i++)
 	{
@@ -668,6 +685,11 @@ void make_watch_list (int servnum)
 	char *list = NULL;
 	int i;
 
+	if (!servnum)	/* the first server takes the kept entries */
+	{
+		server_list[0].watch_list = pending_watch;
+		memset(&pending_watch, 0, sizeof(pending_watch));
+	}
 	server_list[servnum].watch_list.func = (alist_func)global[MY_STRICMP];
 	server_list[servnum].watch_list.hash = HASH_INSENSITIVE;
 
@@ -771,7 +793,7 @@ int servnum = 0;
 					bitchsay("Wildcards not allowed in WATCH nicknames!");
 				else
 				{
-					for (servnum = 0; servnum < server_list_size(); servnum++)
+					for (servnum = 0; servnum < SERVER_SLOTS; servnum++)
 					{
 						if ((new_n = (NotifyItem *)array_lookup(
 							(Array *)WATCH_LIST(servnum), nick, 0, 0)))
@@ -806,7 +828,7 @@ int servnum = 0;
 				nick++;
 				if (!*nick)
 					continue;
-				for (servnum = 0; servnum < server_list_size(); servnum++)
+				for (servnum = 0; servnum < SERVER_SLOTS; servnum++)
 				{
 					if ((new_n = (NotifyItem *)remove_from_array(
 						(Array *)WATCH_LIST(servnum), nick)))
@@ -843,9 +865,9 @@ int servnum = 0;
 				my_send_to_server(from_server, "%s l", command);
 			else if (*nick == 'C')
 			{
-				for (servnum = 0; servnum < server_list_size(); servnum++)
+				for (servnum = 0; servnum < SERVER_SLOTS; servnum++)
 				{
-					if (!get_server_watch(servnum))
+					if (server_list_size() && !get_server_watch(servnum))
 						continue;
 					while ((new_n = (NotifyItem *)array_pop(
 						(Array *)WATCH_LIST(servnum), 0)))
@@ -871,7 +893,7 @@ int servnum = 0;
 void save_watch(FILE *fp)
 {
 	int i = 0;
-	if (server_list_size() && WATCH_MAX(0))
+	if (WATCH_MAX(0))
 	{
 		fprintf(fp, "WATCH");
 		for (i = 0; i < WATCH_MAX(0); i++)

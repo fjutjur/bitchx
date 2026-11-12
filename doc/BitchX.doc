@@ -84,7 +84,7 @@ Usage: BitchX [switches] [nickname] [server list]
 	-d		use BX in dumb mode
 	-q		does not load irc-rc or bx-rc
 	-r <file>	loads <file> as a list of servers
-	-a		adds default servers and command line servers
+	-a		also reads the servers files when servers are given
 	-v		show BitchX's version
 	-l <file>
 	-L <file>	Load <file> in place of bx-rc and irc-rc files.

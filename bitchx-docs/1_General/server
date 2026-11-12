@@ -12,11 +12,10 @@
    Additionally, servers can be associated with specific ircII windows,
    which can be useful when being on multiple networks at once.
 
-   Your initial server list is compiled into the client.  This is usually
-   a minimal list.  This is overridden if the client can find the system-
-   wide ircII.servers file, which is usually a bit more extensive.  Users
-   can further override this file's list by setting their respective
-   IRCSERVER environment variables.
+   No server list is compiled into the client.  The initial list comes
+   from the system-wide ircII.servers file and ~/.ircservers.  Users can
+   override it by setting their respective IRCSERVER environment
+   variables.  With no server known, the client starts unconnected.
  
 Options:
    +<server>  associate a new server to your current window (this will

@@ -194,6 +194,20 @@ class ProtocolTests(unittest.TestCase):
         c.wait_wire(lambda line: line.startswith(b"PONG ") and b"after-long-line" in line)
         self.assertFalse(any(b"smuggled" in line for line in c.received))
 
+    def test_last_message_index_is_bounded(self):
+        # An index outside the 11 kept entries means the newest one.
+        c = self.client
+        c.send(b":peer!u@h PRIVMSG bxreview :last-msg\r\n"
+               b":peer!u@h NOTICE bxreview :last-notice\r\n")
+        c.barrier("last-received")
+        for name in ("lastmessage", "lastnotice"):
+            for index in ("-1", "11"):
+                c.command(f"/eval echo $toupper({name}{index}=${name}({index}))")
+        c.barrier("last-shown")
+        for name, text in (("LASTMESSAGE", "LAST-MSG"), ("LASTNOTICE", "LAST-NOTICE")):
+            for index in ("-1", "11"):
+                self.assertRegex(bytes(c.output), f"{name}{index}=[^\\n]*{text}".encode())
+
     def test_ansi_expansion_stays_bounded(self):
         c = self.client
         c.command("/set MANGLE_INBOUND ANSI")

@@ -22,84 +22,6 @@
 #define ON	1
 
 /*
- * Set your favorite default server list here.  This list should be a
- * whitespace separated hostname:portnum:password list (with portnums and
- * passwords optional).  This IS NOT an optional definition. Please set this
- * to your nearest servers.  However if you use a seperate 'ircII.servers'
- * file and the ircII can find it, this setting is overridden.
- */
-#ifndef DEFAULT_SERVER
-/* 
- * some caution is required here. the \ is a continuation char and is required
- * on any servers you add into this list. also the very last server should not 
- * have a continuation char.
- *
- * List last updated: 01-Nov-2014 (caf).
- */
-#define DEFAULT_SERVER  "[efnet US] "\
-				"irc.eversible.com "\
-				"irc.choopa.net "\
-				"irc.servercentral.net "\
-				"irc.umich.edu "\
-				"irc.mzima.net "\
-				"irc.paraphysics.net "\
-				"irc.colosolutions.net "\
-				"irc2.choopa.net "\
-			"[efnet CA] "\
-				"irc.teksavvy.ca "\
-				"irc.arcti.ca "\
-				"irc.shaw.ca "\
-			"[efnet EU] "\
-				"irc.inet.tele.dk "\
-				"irc.efnet.fr "\
-				"irc.du.se "\
-				"irc.homelien.no "\
-				"irc.efnet.pl "\
-				"irc.swepipe.se "\
-				"irc.underworld.no "\
-				"efnet.portlane.se "\
-			"[ircnet US] "\
-				"ircnet.eversible.com "\
-				"ircnet.blacklotus.net "\
-				"irc.ca.ircnet.net "\
-			"[ircnet EU] "\
-				"irc.dotsrc.org "\
-				"irc.belwue.de "\
-				"irc.atw-inter.net "\
-				"irc.snt.utwente.nl "\
-				"ircnet.nerim.fr "\
-				"irc1.tiscali.it "\
-				"irc.portlane.se "\
-				"krakow.irc.pl "\
-				"irc.fast.net.il "\
-				"irc.cs.hut.fi "\
-				"atw.irc.hu "\
-			"[dalnet] "\
-				"irc.dal.net "\
-			"[Undernet US] "\
-				"Chicago.IL.US.Undernet.org "\
-				"Denver.CO.US.Undernet.Org "\
-				"Mesa.AZ.US.Undernet.Org "\
-			"[Undernet EU] "\
-				"Bucharest.RO.EU.Undernet.Org "\
-				"Budapest.HU.EU.UnderNet.org "\
-			"[Anynet] "\
-				"irc.irule.net "\
-				"irc.plugh.us "\
-				"irc.ninjaneering.net "\
-			"[AfterNet] "\
-				"irc.afternet.org "\
-			"[oftc] "\
-				"irc.oftc.net "\
-			"[SlashNET] "\
-				"abstract.slashnet.org "\
-				"bees.slashnet.org "\
-				"concrete.slashnet.org "\
-				"moo.slashnet.org "\
-				"spaniels.slashnet.org "
-#endif
-
-/*
  * You must always define this. If you can't compile glob.c, let us know.
  */
 #define NEED_GLOB
@@ -129,8 +51,7 @@
  * Uncomment the following to make ircII read a list of irc servers from
  * the ircII.servers file in the ircII library. This file should be
  * whitespace separated hostname:portnum*password (with the portnum and
- * password being optional). This server list will supercede the
- * DEFAULT_SERVER. 
+ * password being optional).
 */
 #define SERVERS_FILE "ircII.servers"
 

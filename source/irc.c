@@ -225,7 +225,7 @@ static const char * const switch_help =
 	"   -q\t\tdoes not load ~/" IRCRC_NAME "\n"
 	"   -r file\tload file as list of servers\n"
 	"   -n nickname\tnickname to use\n"
-	"   -a\t\tadds default servers and command line servers to server list\n"
+	"   -a\t\talso reads the servers files when servers are given\n"
 	"   -x\t\truns BitchX in \"debug\" mode\n"
 	"   -Z\t\tuse NAT address when doing DCC\n"
 	"   -P\t\ttoggle check pid.nickname for running program\n"
@@ -1138,16 +1138,7 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 	if (!server_list_size() || add_servers)
 	{
 		if (!read_server_file(ircservers_file) && !server_list_size())
-		{
-#ifdef DEFAULT_SERVER
-			char *ptr = NULL;
-			malloc_strcpy(&ptr, DEFAULT_SERVER);
-			build_server_list(ptr);
-			new_free(&ptr);
-
-#endif
 			from_server = -1;
-		}
 	}
 	return (channel);
 }
