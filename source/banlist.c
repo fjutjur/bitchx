@@ -42,12 +42,8 @@ static int push_len = 0;
 static char plus_mode[20] = "\0";
 
 /*
- * fjutjur (FJU-57): format the batched MODE line.  The nicks come from
- * the server and have no length limit; a line that does not fit is
- * dropped (cut, it would lose its CRLF and run into the next command).
- * So is one longer than the protocol allows: the server code would cut
- * it, and a ban mask at its end with it, and a cut mask is a different
- * one.
+ * Format the batched MODE line.  Nicks are server-supplied and unbounded;
+ * a line that would be cut is dropped: a cut mask is a different mask.
  */
 static int mode_line(char *buffer, size_t size, const char *channel)
 {
@@ -71,10 +67,8 @@ void flush_mode(ChannelList *chan)
 	int server = chan ? chan->server : from_server;
 
 	/*
-	 * One line at a time: the server code cuts what it sends at the
-	 * protocol limit, and mode_buf can hold several lines.  Take the
-	 * buffer first: a SEND_TO_SERVER hook can run a command that adds
-	 * to mode_buf or flushes it while these lines go out.
+	 * One line at a time.  Take the buffer first: a SEND_TO_SERVER hook
+	 * may add to mode_buf or flush it.
 	 */
 	mode_buf = NULL;
 	mode_len = 0;
@@ -156,17 +150,12 @@ static void push_batch(const char *channel)
 	mode_str_len = push_len = 0;
 }
 
-/*
- * Returns 1 when the mode or kick is queued, 0 when it is refused.
- */
+/* 1 when queued, 0 when refused */
 int add_mode(ChannelList *chan, char *mode, int plus, char *nick, char *reason, int max_modes)
 {
 	char buffer[BIG_BUFFER_SIZE+1];
 	
-	/*
-	 * The nick or mask (as long as the server made it) must go out as one
-	 * whole argument, on a line the server code sends whole.
-	 */
+	/* the nick or mask must go out whole, as one argument */
 	if (*nick == ':' || strchr(nick, ' ') || (reason && !ban_nick_ok(nick)) ||
 	    strlen(chan->channel) + (mode ? strlen(mode) : 0) + strlen(nick) + 8 > MAX_PROTOCOL_SIZE)
 	{
@@ -181,7 +170,7 @@ int add_mode(ChannelList *chan, char *mode, int plus, char *nick, char *reason, 
 
 	if (reason)
 	{
-		/* fjutjur (FJU-57): drop a KICK that would not fit, as for MODE */
+		/* drop a KICK that would not fit, as for MODE */
 		int n = snprintf(buffer, sizeof buffer, "KICK %s %s :%s\r\n", chan->channel, nick, reason);
 
 		if (n > 0 && (size_t)n < sizeof buffer)
@@ -200,7 +189,7 @@ int add_mode(ChannelList *chan, char *mode, int plus, char *nick, char *reason, 
 		    strlen(nick) + 9 > MAX_PROTOCOL_SIZE)
 			push_batch(chan->channel);
 		mode_str_len++;
-		/* fjutjur (FJU-57): plus_mode holds 19 signs; NUM_OPMODES can be set higher */
+		/* plus_mode holds 19 signs; NUM_OPMODES can be set higher */
 		if (strlen(plus_mode) < sizeof plus_mode - 1)
 			strcat(plus_mode, plus ? "+" : "-");
 		malloc_strcat(&mode_str, mode);
@@ -320,15 +309,8 @@ static char *screw(char *user)
 }
 
 /*
- * A ban mask is made of the nick, user and host the server gave.  They
- * are as long as the server likes and may hold any byte but NUL, CR and
- * LF.  A mask that is cut short is a different mask: cut before its
- * host, it bans the user from every host.  A space ends a MODE argument,
- * a comma, '!' or '@' changes what the mask says, and '*' and '?' widen
- * it.  The user and host must not hold '%' or '\' either: the same mask
- * can become an ignore, and those are wildcards there.  Such a mask is
- * not made; the caller sends no ban, and the user is told.  The bytes
- * refused are BAN_NICK_RESERVED and BAN_USERHOST_RESERVED (misc.h).
+ * Masks are built from server-supplied parts: refuse, never cut, one too
+ * long or holding a byte that changes it (BAN_*_RESERVED in misc.h).
  */
 int ban_part_ok(const char *part, const char *reserved)
 {
@@ -339,10 +321,8 @@ int ban_part_ok(const char *part, const char *reserved)
 }
 
 /*
- * A nick from the server must be one whole nick before it is the target
- * of a KICK or MODE -o, or part of a mask: a comma makes it a list of
- * targets ("KICK #c alice,bob"), and a space or a leading ':' ends the
- * arguments early.  One longer than any server allows is cut in a line.
+ * A server-supplied nick as KICK or MODE target or in a mask: a comma,
+ * space or leading ':' would change the line.
  */
 int ban_nick_ok(const char *nick)
 {
@@ -350,10 +330,7 @@ int ban_nick_ok(const char *nick)
 		ban_part_ok(nick, BAN_NICK_RESERVED);
 }
 
-/*
- * user@host as it goes into an ignore or a shitlist mask, with the
- * checks of a ban mask.
- */
+/* user@host for an ignore or shitlist mask, checked as for a ban */
 int ban_userhost_ok(const char *userhost)
 {
 	char *copy = LOCAL_COPY(userhost), *host;
@@ -365,10 +342,7 @@ int ban_userhost_ok(const char *userhost)
 		ban_part_ok(host, BAN_USERHOST_RESERVED);
 }
 
-/*
- * Returns the mask, or NULL when none can be made.  Callers pass "*" as
- * the nick for a mask that is not about one nick.
- */
+/* NULL when no mask can be made; nick "*" for a mask not about one nick */
 char * ban_it(char *nick, char *user, char *host, char *ip)
 {
 	char *t = user, *t1 = user, *tmp;
@@ -440,11 +414,7 @@ too_long:
 	return NULL;
 }
 
-/*
- * "*!*" and cluster(userhost), where userhost is user@host or a host, as
- * a ban mask; NULL, with the user told, when none can be made (see
- * ban_it()).
- */
+/* "*!*" and cluster(userhost) as a ban mask; NULL, user told, if none */
 char *cluster_ban(char *nick, char *userhost)
 {
 	static char banstr[BIG_BUFFER_SIZE/4+1];
@@ -473,10 +443,8 @@ char *cluster_ban(char *nick, char *userhost)
 }
 
 /*
- * The MODE line that sets mask, taking the op from nick first when deop
- * is set, in line (BAN_LINE_SIZE bytes).  The server code cuts a longer
- * line, and the mask at its end with it: refuse that, and tell the user.
- * With line NULL, only check, quietly.
+ * The MODE line that sets mask (deopping nick first if deop), or refuse
+ * one the server code would cut.  line NULL: check only, quietly.
  */
 int ban_line(char *line, const char *channel, const char *nick, int deop, const char *mask)
 {
@@ -493,11 +461,7 @@ int ban_line(char *line, const char *channel, const char *nick, int deop, const 
 	return 0;
 }
 
-/*
- * Shitlist nick!*user@host, which ban_it() has just accepted, on channel.
- * The shitlist sets that mask as a ban when the user comes back: it must
- * fit in a MODE line as well.
- */
+/* the shitlist sets this mask as a ban later: it must fit a MODE line */
 static void auto_shit(char *channel, char *nick, char *user, char *host)
 {
 #ifdef WANT_USERLIST
@@ -1078,7 +1042,7 @@ BUILT_IN_COMMAND(massban)
 			ShitList *new;
 
 			*p++ = 0;
-			/* The checks of ban_it(), for this mask of its own */
+			/* the checks of ban_it() */
 			if (!*p || !ban_part_ok(q, BAN_USERHOST_RESERVED) ||
 			    !ban_part_ok(p, BAN_USERHOST_RESERVED))
 				say("The user@host of %s cannot be used in a ban mask; no ban set", nicks->nick);
@@ -1102,10 +1066,7 @@ BUILT_IN_COMMAND(massban)
 		bitchsay("Performing Mass Bans on %s", chan->channel);
 		for (tmp = massban_list; tmp; tmp = tmp->next)
 		{
-			/*
-			 * Send what there is first when this mask would not
-			 * fit in the line: the server code cuts a longer one.
-			 */
+			/* flush first if this mask would not fit: the server code cuts */
 			if (buffer && strlen(chan->channel) + i + strlen(buffer) +
 			    strlen(tmp->filter) + 10 > MAX_PROTOCOL_SIZE)
 			{
@@ -1165,10 +1126,7 @@ BUILT_IN_COMMAND(unban)
 		return;
 	}
 
-	/*
-	 * The bans are as long as the server made them.  add_mode() drops
-	 * a MODE line that would be cut; a cut mask is a different one.
-	 */
+	/* add_mode() drops a MODE line that would be cut */
 	if (count)
 	{
 		int tmp = 1;
@@ -1309,11 +1267,8 @@ BUILT_IN_COMMAND(kickban)
 			host = strchr(user, '@');
 			*host++ = 0;
 			/*
-			 * Sent as separate lines: the server code cuts one
-			 * longer than the protocol allows, and with a long
-			 * kick reason that cut fell in the ban mask.  Without
-			 * a usable mask the kick still goes, but only to a
-			 * nick that is one whole nick.
+			 * Separate lines, so a long reason cannot push the mask past the limit.
+			 * Without a usable mask, kick only a nick that is one whole nick.
 			 */
 			count++;
 			if (!ban_nick_ok(nicks->nick))
@@ -1469,11 +1424,7 @@ void remove_bans(char *stuff, char *line)
 			return;
 		}
 
-		/*
-		 * As in unban: add_mode() sends no cut mask.  Only a ban it
-		 * takes is marked sent, and so removed from the list below;
-		 * one it refuses stays, as it does on the server.
-		 */
+		/* only bans add_mode() took are marked sent and removed below */
 		for (tmpc = chan->bans; tmpc; tmpc = tmpc->next, count++)
 			if (!tmpc->sent_unban && (matchmcommand(line, count)))
 			{

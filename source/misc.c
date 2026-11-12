@@ -704,7 +704,7 @@ int t = 0;
 				t1 = LOCAL_COPY(nick->host);
 				host = strchr(t1, '@');
 				*host++ = 0;
-				/* A mask that cannot be sent whole is not; the kick still is, to a whole nick */
+				/* an unsendable mask is not sent; the kick still goes, to a whole nick */
 				if ((banstr = ban_it(nick->nick, t1, host, nick->ip)) &&
 				    ban_line(line, chan->channel, nick->nick, 1, banstr))
 					send_to_server("%s", line);
@@ -871,7 +871,7 @@ char *mircansi(const char *line)
 	if (!*line)
 		return empty_string;
 
-	/* fjutjur (FJU-57, BX-18): one pass writes at most 13 bytes */
+	/* one pass writes at most 13 bytes */
 	while (*sptr && dptr < newline1 + sizeof newline1 - 16)
 	{
 		if (*sptr == '\x03')
@@ -934,7 +934,7 @@ char *stripansicodes(const char *line)
 	char *nstr = newline1;
 	int gotansi = 0;
 
-	while (*tstr && nstr < newline1 + sizeof newline1 - 1)	/* fjutjur (FJU-57, BX-18) */
+	while (*tstr && nstr < newline1 + sizeof newline1 - 1)
 	{
 		/* Note that we use '\x9b' here, rather than 0x9b, because the 
 		 * former will have the correct value whether or not char is
@@ -2465,7 +2465,7 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 	 */
 	while (hptr->qdcount-- > 0)
 	{
-		/* fjutjur (FJU-57, BX-02): dn_skipname() fails with -1 */
+		/* dn_skipname() fails with -1 */
 		if ((n = dn_skipname(cp, eob)) < 0 || (cp += n + QFIXEDSZ) > eob)
 			return 0;
 	}
@@ -2480,7 +2480,7 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 			return ans;
 
 		ans++;
-		/* fjutjur (FJU-57, BX-02): the fixed part and the data must be in the packet */
+		/* the fixed part and the data must be in the packet */
 		if (cp + RRFIXEDSZ > eob)
 			return ans;
 		/*
@@ -2508,7 +2508,7 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 							AF_INET : AF_UNSPEC;
 			memcpy(&dr, cp, dlen);
 			cp += dlen;
-			/* fjutjur (FJU-57, BX-02): h_addr_list has MAXADDRS entries */
+			/* h_addr_list has MAXADDRS entries */
 			if (adr >= (unsigned int *)&rptr->re_he.h_addr_list[MAXADDRS - 1])
 				break;
 			*adr++ = dr;
@@ -2520,9 +2520,9 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 		case T_PTR :
 			if ((n = dn_expand(buf, eob, cp, ar_hostbuf,
 					   sizeof(ar_hostbuf)-1 )) < 0)
-				return ans;	/* fjutjur (FJU-57): was cp += n, i.e. backwards */
+				return ans;
 			ar_hostbuf[HOSTLEN] = 0;
-			cp += dlen;	/* fjutjur (FJU-57): the record's length, not the name's */
+			cp += dlen;	/* the record's length, not the name's */
 			len = strlen(ar_hostbuf)+1;
 			/*
 			 * copy the returned hostname into the host name
@@ -2531,7 +2531,7 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
 			 */
 			if (!rptr->re_he.h_name)
 				malloc_strcpy(&rptr->re_he.h_name, ar_hostbuf);
-			/* fjutjur (FJU-57, BX-02): h_aliases has MAXALIASES entries */
+			/* h_aliases has MAXALIASES entries */
 			else if (alias < &(rptr->re_he.h_aliases[MAXALIASES-1]))
 			{
 				*alias = (char *)new_malloc(len);
@@ -2577,7 +2577,7 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 	int	rc, i, n, a;
 
 	rc = recv(ar_resfd, ar_rcvbuf, sizeof(ar_rcvbuf), 0);
-	if (rc < HFIXEDSZ)	/* fjutjur (FJU-57): shorter than a DNS header */
+	if (rc < HFIXEDSZ)	/* shorter than a DNS header */
 		goto getres_err;
 
 	ar_reinfo.re_replies++;
@@ -2634,10 +2634,7 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 	    }
 
 	a = ar_procanswer(rptr, &hptr, ar_rcvbuf, ar_rcvbuf+rc);
-	/*
-	 * fjutjur (FJU-57): an answer that was cut short or malformed is a
-	 * failure, not an empty success (and RES_CHECKPTR needs h_name).
-	 */
+	/* a short or malformed answer is a failure (RES_CHECKPTR needs h_name) */
 	if (a <= 0 || !rptr->re_he.h_name || !rptr->re_he.h_addr_list[0].s_addr)
 		goto getres_err;
 
@@ -2662,7 +2659,7 @@ struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
 		ar_reinfo.re_na_look++;
 		(void)strncpy(rptr->re_name, rptr->re_he.h_name,
 			sizeof(rptr->re_name)-1);
-		rptr->re_name[sizeof(rptr->re_name)-1] = 0;	/* fjutjur (FJU-57) */
+		rptr->re_name[sizeof(rptr->re_name)-1] = 0;
 		rptr->re_he.h_name = NULL;
 		rptr->re_retries = MAX_RETRIES;/*_res.retry + 2;*/
 		rptr->re_sends = 1;
@@ -2939,18 +2936,8 @@ int numchar(char *string, char c)
 }
 
 /*
- * If host is an IPv6 address with its first four groups written out, cut
- * it after them and put a "*" there: the mask for its /64, as "10.20.30.*"
- * is the mask for an IPv4 address.
- *
- * The mask is cut from the address as the server wrote it.  An address can
- * be written in several ways and a pattern is text, so no one mask matches
- * them all; this one matches the address it was made from and the others
- * of its /64 in the same writing, and nothing outside that /64.  Where "::"
- * stands for any of the first four groups there is no such text to keep
- * and the address stays whole.  So do loopback, link-local and the other
- * addresses under an all-zero prefix, whose /64 is not one network's, and
- * whatever inet_pton() does not take as an address: a cloak, a zone id.
+ * An IPv6 host with its first four groups written out becomes the mask
+ * of its /64, "a:b:c:d:*".  Anything else stays whole.
  */
 static void cluster_ipv6 (char *host)
 {
@@ -2973,10 +2960,7 @@ static void cluster_ipv6 (char *host)
 	strcpy(p, "*");
 }
 
-/*
- * Set by cluster() when the host did not fit its result.  A caller that
- * must not use a cut mask looks at this right after the call.
- */
+/* set by cluster() when it cut the host; for callers that must not cut */
 int cluster_cut;
 
 char *cluster (char *hostname)
@@ -3013,11 +2997,8 @@ char *cluster (char *hostname)
 	host = temphost;
 
 	/*
-	 * A host without a dot, a bare name or an IPv6 address, has no part
-	 * that can stand for the rest of it: keep it whole.  Taken as a
-	 * dotted host it came back as "*host", or as "*" alone when it
-	 * ended in a digit, and "*" is every host there is.  The one
-	 * exception is the /64 of an IPv6 address.
+	 * A host without a dot (a bare name, IPv6) has no part that stands for
+	 * the rest: keep it whole, save the /64 of an IPv6 address.
 	 */
 	if (!strchr(host, '.'))
 	{
@@ -3032,11 +3013,7 @@ char *cluster (char *hostname)
 		/* Thanks icebreak for this small patch which fixes this function */
                 char *tmp;
 
-		/*
-		 * Keep the host up to its last dot.  The dots used to be
-		 * counted in a char: from 128 of them on the count wrapped
-		 * and the mask kept less of the host, or none of it.
-		 */
+		/* keep the host up to its last dot */
 		if ((tmp = strrchr(host, '.')) != NULL)
 			tmp[1] = '\0';
 		else
@@ -3176,7 +3153,7 @@ int BX_add_socketread(int s, int port, unsigned long flags, char *server, void (
 		FD_ZERO(&rd);
 		set_socket_read(&rd, &rd);
 	}
-	if (s < 0)	/* fjutjur (FJU-57): a failed accept() */
+	if (s < 0)	/* a failed accept() */
 		return -1;
 	if (s >= FD_SETSIZE)
 	{
@@ -3236,10 +3213,8 @@ void BX_close_socketread(int s)
 		new_close(s);
 #ifdef HAVE_LIBSSL
 		/*
-		 * A DCC over TLS owns one reference to its SSL and its SSL_CTX.
-		 * dgets() holds a second one to the SSL, which new_close() has
-		 * just dropped.  The descriptor is closed already; SSL_set_fd()
-		 * does not close it again.
+		 * Drop the SSL reference dgets() held; the DCC owns its own.  The fd
+		 * is closed already and SSL_set_fd() does not close it again.
 		 */
 		SSL_free(sock_manager.sockets[s].ssl_fd);
 		SSL_CTX_free(sock_manager.sockets[s].ctx);
@@ -3261,7 +3236,7 @@ void BX_close_socketread(int s)
 
 int BX_check_socket(int s)
 {
-	/* fjutjur (FJU-57): script functions pass any number */
+	/* script functions pass any number */
 	if (s < 0 || s >= FD_SETSIZE)
 		return 0;
 	if (s != -1 && sock_manager.count && sock_manager.sockets[s].is_read)
@@ -3271,7 +3246,7 @@ int BX_check_socket(int s)
 
 int check_dcc_socket(int s)
 {
-	/* fjutjur (FJU-57): s can come from a linked bot (tand_priv) */
+	/* s can come from a linked bot (tand_priv) */
 	if (s < 0 || s >= FD_SETSIZE)
 		return 0;
 	if (sock_manager.count && sock_manager.sockets[s].is_read && sock_manager.sockets[s].info)
@@ -3282,11 +3257,7 @@ int check_dcc_socket(int s)
 	return 0;
 }
 
-/*
- * Scripts ($writesocket()) and modules name the descriptor.  A DCC over
- * TLS must get SSL_write(), and nothing while its handshake runs, so it
- * goes through dcc_write().  Other sockets are written as before.
- */
+/* scripts and modules name the fd: a TLS DCC must go through dcc_write() */
 static int write_one_socket(int s, char *buf, int len)
 {
 #ifdef HAVE_LIBSSL
@@ -3480,12 +3451,8 @@ BUILT_IN_COMMAND(findports)
 }
 
 /*
- * A user or host from the server can go into an ignore mask only when no
- * byte of it means something to the code that reads masks.  Space and
- * comma separate arguments and masks, '!' and '@' divide a mask, and
- * '*', '?', '%' and '\' are wildcards: a user of ",u" made the mask
- * "*,u@host", which is the two masks "*" and "u@host", and "*" is
- * everybody.
+ * A server-supplied user or host goes into an ignore mask only without
+ * separators (space , ! @) or wildcards (* ? % \): ",u" made "*,u@host".
  */
 static int ignore_part_ok (const char *part)
 {
@@ -3539,12 +3506,7 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 		return;
 	}
 
-	/*
-	 * user and host are as long as the server made them.  A mask that
-	 * is cut short is a different mask: when cluster() had to cut the
-	 * host, or the mask does not fit ignorebuf, leave the ignore list
-	 * alone and say so.
-	 */
+	/* a cut mask is a different mask: leave the ignore list alone, say so */
 	if (my_stricmp(arg, "-USER"))
 	{
 		if (!(mask = cluster(host)))
@@ -3559,11 +3521,7 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 		int found = 0;
 		char *match, *none;
 
-		/*
-		 * match is who we are looking for and stays that for the
-		 * whole list; the command that removes an entry is built
-		 * apart from it, at the size the entry needs.
-		 */
+		/* match stays what we look for; the removal command is built apart */
 		if (!my_stricmp(arg, "-HOST"))
 			match = m_opendup("*!*@", mask, NULL);
 		else
@@ -3615,7 +3573,7 @@ void userhost_ignore (UserhostItem *uhi, char *nick1, char *args)
 	ignore(NULL, ignorebuf, ignorebuf, NULL);
 	if ((arg = next_arg(args, &args)))
 	{
-		/* fjutjur (FJU-57): ignorebuf holds a host from the server and goes into a command line */
+		/* ignorebuf holds a server-supplied host and goes into a command line */
 		if (!strpbrk(ignorebuf, "\r\n"))
 		{
 			/* Sized to fit: without its NONE the timer would
@@ -4086,7 +4044,7 @@ static char time_str[61];
 #endif
 #define RECURSE_CPARSE
 
-/* fjutjur (FJU-57, BX-17): append one char to a NUL-terminated buffer of size sz */
+/* append one char to a NUL-terminated buffer of size sz */
 static void cof_addc(char *b, size_t sz, char c)
 {
 	size_t l = strlen(b);
@@ -4149,7 +4107,7 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 #ifdef RECURSE_CPARSE
 				char buff[(5 * BIG_BUFFER_SIZE)+1];
 				q = buff;
-				/* fjutjur (FJU-57, BX-17): bound the escaping and the append */
+				/* bound the escaping and the append */
 				while (s && *s && q < buff + sizeof buff - 3)
 				{
 					if (*s == '%')
@@ -4357,7 +4315,7 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
                 subformat = new_str;
 #endif
                 /* Ensure sufficient buffer space */
-                /* fjutjur (FJU-57): keep the headroom; convert_output_format() appends a colour reset */
+                /* keep the headroom; convert_output_format() appends a colour reset */
                 if (COF_BUFFER_FREE(s) < strlen(subformat) + COF_BUFFER_HEADROOM)
                 {
                     size_t s_pos = s - cof_buffer[cparse_recurse];
@@ -4553,7 +4511,7 @@ void check_server_connect(int server)
 		return;
 	if (server == -2)
 		return;
-	/* fjutjur (FJU-57): a refused TLS server is reconnected only by the user */
+	/* a refused TLS server is reconnected only by the user */
 	if (get_server_tls_refused(server))
 		return;
 	if ((server == -1) || (!get_server_in_timed(server) && get_server_lastmsg(server) + 50 < now))

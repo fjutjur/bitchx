@@ -477,7 +477,7 @@ char	*BX_recreate_mode(ChannelList *chan)
 		mode /= 2;
 		mode_pos++;
 	}
-	/* fjutjur (FJU-57, BX-04): the key comes from the server, uncapped */
+	/* the key comes from the server, uncapped */
 	if (chan->key && *chan->key)
 	{
 		*s++ = ' ';
@@ -540,7 +540,7 @@ int		add = 0,
 char		*tmp = NULL, 
 		*rest = NULL, 
 		nmodes[64], 
-		nargs[BIG_BUFFER_SIZE+1];	/* fjutjur (FJU-57): never cut arguments while keeping their mode letters */
+		nargs[BIG_BUFFER_SIZE+1];	/* never cut arguments while keeping their mode letters */
 UserChanModes	*ucm = NULL, 
 		*tucm = NULL;
 BanList		*tbl = NULL;
@@ -724,7 +724,7 @@ NickList	*tnl = NULL;
 
    /* modes which can be done multiple times are added here */
 
-	/* fjutjur (FJU-57, BX-09): one pass appends up to six characters */
+	/* one pass appends up to six characters */
 	for (tucm = ucm; tucm && (strlen(nmodes) + 7) < sizeof nmodes; 
 		tucm = tucm->next) 
 	{

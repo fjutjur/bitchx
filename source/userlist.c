@@ -227,11 +227,7 @@ void prepare_addshit(UserhostItem *stuff, char *nick, char *args)
 	
 	uh = clear_server_flags(stuff->user);
 	while (strlen(uh) > 7) uh++;
-	/*
-	 * The shitlist bans and ignores with this mask: the checks of a ban
-	 * mask (banlist.c), and room on each channel for the MODE line that
-	 * sets it on a nick as long as any.
-	 */
+	/* checked as a ban mask, with room for its MODE line on each channel */
 	snprintf(listbuf, sizeof listbuf, "*!*%s@%s", uh, stuff->host);
 	memset(longest, 'n', BAN_NICK_MAX);
 	longest[BAN_NICK_MAX] = 0;
@@ -1021,7 +1017,7 @@ char *p = (char *) arg; /* original args unmodified  so we can free them */
 		channel = next_arg(args, &args);
 		if ((serv_num = next_arg(args, &args)))
 			this_server = my_atol(serv_num);
-		/* fjutjur (FJU-57): the network the kick happened on, not the current window's */
+		/* the network the kick happened on */
 		(void)server;
 		if (channel && (chan = lookup_channel(channel, this_server, 0)))
 			my_send_to_server(this_server, "KICK %s %s :\002%s\002 Kick/ban me will ya", channel, from, _VERSION_);
@@ -1242,7 +1238,7 @@ int check_prot(char *from, char *person, ChannelList *chan, BanList *thisban, Ni
 		{
 			for (tmp = next_nicklist(chan, NULL); tmp; tmp = next_nicklist(chan, tmp))
 			{
-				/* fjutjur (FJU-57): a mask without '!' or a nick without a known host */
+				/* a mask without '!' or a nick without a known host */
 				if (userhost && tmp->host && wild_match(nick, tmp->nick) && wild_match(userhost, tmp->host) && tmp->userlist)
 				{
 					n = tmp;
@@ -1468,11 +1464,8 @@ static char *savefile_path(void)
 }
 
 /*
- * /SAVE writes each userlist password as stored (a hash, or "*" for none
- * that can match), in the syntax of a typed ADDUSER.  Only where the line
- * comes from tells them apart: /LOAD asks this once per file it opens,
- * and ADDUSER keeps the field as it is while that file's lines are read.
- * uzfopen() may have found file as BitchX.sav.gz and the like instead.
+ * /SAVE writes stored password hashes as ADDUSER lines; /LOAD asks this
+ * per file so ADDUSER keeps them as they are.  May be BitchX.sav.gz etc.
  */
 int is_savefile(const char *file)
 {
@@ -1674,14 +1667,7 @@ char *old_pass, *new_pass, *args;
 				window_display = old_display_win;
 				return 1;
 			}
-			/*
-			 * The old password was wrong.  Do not go on to the
-			 * block below: it would store the sender's word as
-			 * the new password.  The same holds for a stored
-			 * field that no password matches, such as the "*" of
-			 * an entry that could not be hashed: only the owner
-			 * replaces it.
-			 */
+			/* wrong old password, or one nothing matches ("*"): never store a new one */
 			return 0;
 		}
 		/* user doesn't have a pass, so set it up */

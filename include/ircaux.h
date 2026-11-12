@@ -246,11 +246,7 @@ char	*ulongcomma		(unsigned long);
 
 #define SAFE(x) (((x) && *(x)) ? (x) : empty_string)
 
-/*
- * fjutjur (FJU-57): true if uh is a "user@host" string.  A nick known only
- * from NAMES has no host yet, and a server (or anyone on a plaintext path)
- * can send prefixes without one; code that splits at '@' must check first.
- */
+/* uh is "user@host"; NAMES nicks and server prefixes may lack the host */
 #define HAS_USERHOST(uh) ((uh) && strchr((uh), '@'))
 
 /* Convert owned, known CP437 display defaults for a UTF-8 locale. */
