@@ -1036,16 +1036,20 @@ int		type;
 
 /*
  * CHAT and BOT writes never wait: a peer that stops reading would stop the
- * client.  A short write cannot be resumed, so the link is shut down and
- * its reader closes it.  Nothing is closed or printed here.
+ * client.  On an established link a full socket or short write cannot be
+ * resumed, so the link is shut down and its reader closes it.  Other
+ * errors (a listener of a pending offer) only fail.  Nothing is closed or
+ * printed here.
  */
 int dcc_write(int fd, const char *buf, int len)
 {
-	int n, type = check_dcc_socket(fd) ? get_socketflags(fd) & DCC_TYPES : -1;
+	unsigned long flags = check_dcc_socket(fd) ? get_socketflags(fd) : 0;
+	int n;
 
-	if (type != DCC_CHAT && type != DCC_BOTMODE)
+	if ((flags & DCC_TYPES) != DCC_CHAT && (flags & DCC_TYPES) != DCC_BOTMODE)
 		return send(fd, buf, len, 0);
-	if ((n = send(fd, buf, len, MSG_DONTWAIT)) != len)
+	n = send(fd, buf, len, MSG_DONTWAIT);
+	if ((flags & DCC_ACTIVE) && (n >= 0 ? n != len : errno == EAGAIN || errno == EWOULDBLOCK))
 		shutdown(fd, SHUT_RDWR);
 	return n;
 }

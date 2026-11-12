@@ -489,6 +489,32 @@ def fanout_not_reading():
         finish(c)
 
 
+def pending_offer_kept():
+    """.whom from a partyline chat is sent to every BOT socket, including
+    the listener of a pending /dcc bot offer.  That write fails, but must
+    not end the offer: it can still be accepted afterwards."""
+    c = watched_client()
+    socks = []
+    try:
+        c.command("/dcc bot peerbot")
+        line = c.wait_wire(lambda l: l.startswith(b"PRIVMSG peerbot :\x01DCC BOT "))
+        port = int(line.rstrip(b"\x01").split()[-1])
+        member = Stream(stuck_peer(c, "CHAT", "member", "accepted"))
+        socks.append(member.sock)
+        member.sock.sendall(b".chat\n")
+        member.expect(b"TwilightZone")
+        member.sock.sendall(b".whom\n")
+        member.expect(b"member")
+        c.barrier("whom-sent")
+        socks.append(socket.create_connection(("127.0.0.1", port), timeout=5))
+        wait_output(c, b"DCC-CONNECTED peerbot BOT")
+        print("PASS pending /dcc bot offer survives .whom and is accepted", flush=True)
+    finally:
+        for sock in socks:
+            sock.close()
+        finish(c)
+
+
 CASES = {
     "ssl-refused": ssl_refused,
     "e-refused": e_refused,
@@ -496,6 +522,7 @@ CASES = {
     "high-descriptor": high_descriptor,
     "not-reading": not_reading,
     "fanout-not-reading": fanout_not_reading,
+    "pending-offer-kept": pending_offer_kept,
 }
 
 try:
