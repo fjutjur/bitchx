@@ -1,7 +1,5 @@
 You might find useful information in this file, even though it is outdated.
 
-Please visit http://faq.bitchx.org/ for current FAQ and Documentation.
-
 
 		
 		Welcome to the documentation for BitchX for 
@@ -162,29 +160,6 @@ IRC_SERVERS_FILE Sets the name of the irc-servers file that is loaded first
 		before any other	
 
 IRCFINGER	Sets your ctcp finger information. 
-
-[Windows notes]
-Unfortunately all the paths below can not be used like a DOS pathname yet.
-So we need to fudge a few things. An example dos path is c:\winnt\system32
-which would translate into a CYGNUS path of //c/winnt/system32. If all you
-are going to use is c: drive then /winnt/system32 is fine.
-
-irc-rc
-bx-rc		This is used to load a default script when starting the
-		client. This file is in the $HOME directory.
-
-bx-conf		This directory is created in the $HOME directory
-		the first time the client is run. The BitchX.hlp, BitchX.qt
-		BitchX.qk files should be placed here. As well certain files
-		are created by the client - BitchX.awy (your away msg log),
-		BitchX.sav (/saveall creates this file) which contains
-		your settings which are reloaded when you restart the client.
-		It also contains your userlist, shitlist, auto-join list,
-		bot-list, lame nick list etc.
-
-
-irc-serv	List of servers which are loaded by the client. File is in
-		the $HOME directory and has one server per line.
 
 [Windows]
 Currently a identd server will be required to use the client on most efnet
