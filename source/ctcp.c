@@ -327,11 +327,8 @@ char *nick = NULL, *password = NULL, *port = NULL;
 		char *t = NULL;
 		char *pass = get_string_var(BOT_PASSWD_VAR);
 		/*
-		 * Only BOT_PASSWD admits a link, and only when it matches
-		 * exactly.  Userlist passwords are not accepted here.  The
-		 * offer goes to the sender alone: the named nick may be a list,
-		 * and any nick other than the sender's would let whoever knows
-		 * the password direct bot link offers at third parties.
+		 * Only an exact BOT_PASSWD match, and the offer goes to the sender
+		 * alone: the password must not aim offers at third parties.
 		 */
 		if (pass && !strcmp(pass, password) && !my_stricmp(nick, from))
 		{
@@ -374,7 +371,7 @@ int serv = from_server;
 		return NULL;
 
 	tmp = lookup_userlevelc("*", FromUserHost, channel, password);
-	/* fjutjur (FJU-57, BX-22): the network the request came from, not the current window's */
+	/* the network the request came from */
 	serv = from_server;
 	chan = lookup_channel(channel, serv, 0);
 	if (chan && tmp && (tmp->flags & ADD_INVITE) && (check_channel_match(tmp->channels, channel)))
@@ -477,13 +474,13 @@ int serv = from_server;
 	if (is_channel(to))
 		return NULL;
 	channel = next_arg(cmd, &cmd);
-	/* fjutjur (FJU-57): "*" would mean the current window's channel */
+	/* "*" would mean the current window's channel */
 	if (!channel || !*channel || !is_channel(channel))
 		return NULL;
 	if (cmd && *cmd)
 		password = next_arg(cmd, &cmd);
 	Nick = lookup_userlevelc("*", FromUserHost, channel, password);
-	/* fjutjur (FJU-57, BX-22): the network the request came from, not the current window's */
+	/* the network the request came from */
 	serv = from_server;
 	chan = lookup_channel(channel, serv, 0);
 	if (chan && get_cset_int_var(chan->csets, USERLIST_CSET) && Nick)
@@ -554,14 +551,14 @@ int server;
 		return NULL;
 
 	channel = next_arg(cmd, &cmd);
-	/* fjutjur (FJU-57): "*" would mean the current window's channel */
+	/* "*" would mean the current window's channel */
 	if (!channel || !*channel || !is_channel(channel))
 		return NULL;
 	if (cmd && *cmd)
 		password = next_arg(cmd, &cmd);
 
 	Nick = lookup_userlevelc("*", FromUserHost, channel, password);
-	/* fjutjur (FJU-57, BX-22): the network the request came from, not the current window's */
+	/* the network the request came from */
 	server = from_server;
 	chan = lookup_channel(channel, server, 0);
 
@@ -1398,7 +1395,7 @@ extern 	char *do_ctcp (char *from, char *to, char *str)
 	reset_display_target();
 
 	in_ctcp_flag--;
-	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);	/* callers pass BIG_BUFFER_SIZE+1 bytes (fjutjur FJU-57) */
+	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);	/* callers pass BIG_BUFFER_SIZE+1 bytes */
 	return str;
 }
 
@@ -1524,7 +1521,7 @@ extern 	char *do_notice_ctcp (char *from, char *to, char *str)
 	/* Reset the window level/logging */
 	reset_display_target();
 
-	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);	/* callers pass BIG_BUFFER_SIZE+1 bytes (fjutjur FJU-57) */
+	strlcpy(str, local_ctcp_buffer, BIG_BUFFER_SIZE);	/* callers pass BIG_BUFFER_SIZE+1 bytes */
 	return str;
 }
 

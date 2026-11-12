@@ -102,10 +102,7 @@ static const size_t n_builtin_dcc_types = sizeof builtin_dcc_types / sizeof buil
 static struct dcc_type **dcc_types = NULL;
 static size_t n_dcc_types = 0;
 
-/*
- * fjutjur (FJU-57): every buffer that holds a DCC block is
- * MAX_DCC_BLOCK_SIZE+1 bytes, and transfers divide by the block size.
- */
+/* DCC block buffers are MAX_DCC_BLOCK_SIZE+1 bytes; transfers divide by it */
 static int dcc_clamp_blocksize(int bs)
 {
 	if (bs < 16 || bs > MAX_DCC_BLOCK_SIZE)
@@ -113,10 +110,7 @@ static int dcc_clamp_blocksize(int bs)
 	return bs;
 }
 
-/*
- * fjutjur (FJU-57): a non-empty string of decimal digits whose value is
- * at most max (unsigned long is 64 bits here; the fields are 32 or 16).
- */
+/* non-empty decimal digits, value at most max */
 static int dcc_is_number(const char *str, unsigned long max)
 {
 	const char *p;
@@ -301,26 +295,14 @@ void send_ctcp_booster(char *nick, char *type, char *file, unsigned long address
 }
 
 /*
- * The address to put in a DCC request: the NAT address in NAT mode, else
- * the gateway or local address of the server connection.  A DCC request
- * carries an IPv4 address and the peer connects to an IPv4 socket here,
- * so a server connection over IPv6 has no address to offer; what is at
- * the place of the IPv4 address in its sockaddr is something else.
- * NAT mode alone does not mean an address is known: -Z turns it on before
- * the server has said what our host is, and that host, or NAT_ADDRESS, may
- * not be an IPv4 address.  nat_address stays 0.0.0.0 until one is.
- * Returns NULL, or the format of the message that says why not; the
- * caller prints it with the nick as $0.
+ * The IPv4 address to offer: NAT, or the server connection's local one.
+ * Returns NULL, or the format (nick as $0) of why there is none.
  */
 static const char *dcc_offer_refused(unsigned long *address)
 {
 	struct sockaddr_foobar sf;
 
-	/*
-	 * 0.0.0.0 and 255.255.255.255 are no address of ours: a peer told
-	 * to connect to one would connect to itself, or to the broadcast
-	 * address.  NAT_ADDRESS and a server's USERHOST reply can name either.
-	 */
+	/* 0.0.0.0 and 255.255.255.255 are never ours, whatever NAT_ADDRESS says */
 	if (use_nat_address)
 	{
 		if (nat_address.s_addr == htonl(INADDR_ANY) ||
@@ -352,10 +334,8 @@ static int dcc_offer_address(char *nick, unsigned long *address)
 }
 
 /*
- * Send the request again for a DCC that is still waiting for the peer.
- * If there is no address to offer any more, close it: the listener would
- * otherwise wait for a peer that was never told again where to connect,
- * and the socket timeout that ends it does not release the DCC record.
+ * Resend the request for a DCC still waiting for its peer.  Close it if
+ * there is no address to offer: the timeout would not free the record.
  */
 static void dcc_repeat_request(SocketList *s, char *nick, char *type, char *file)
 {
@@ -366,14 +346,13 @@ static void dcc_repeat_request(SocketList *s, char *nick, char *type, char *file
 
 	if (!(refused = dcc_offer_refused(&address)))
 	{
-		/* Sending can run hooks that close the DCC: set its timeout first. */
+		/* hooks may close the DCC: set the timeout first */
 		add_sockettimeout(snum, 120, NULL);
 		send_ctcp_booster(nick, type, file, address, s->port, n->filesize);
 	}
 	else
 	{
-		/* Close it before saying why: a WINDOW hook on the message may
-		 * close this DCC itself, or open another on the same descriptor. */
+		/* close first: a WINDOW hook may close it or reuse the fd */
 		erase_dcc_info(snum, 1, NULL);
 		close_socketread(snum);
 		put_it("%s", convert_output_format(refused, "%s", nick));
@@ -389,13 +368,8 @@ void send_reject_ctcp(char *nick, char *type, char *name)
 }
 
 /*
- * fjutjur (FJU-57): DCC records are freed only from the main loop.
- * Hooks run in the middle of DCC code (DCC_CONNECT, DCC_OFFER,
- * DCC_UPDATE, and WINDOW on any line printed), a hook can close the DCC,
- * and the code that ran the hook still holds the record.
- * erase_dcc_info() closes the DCC at once but parks the record here;
- * dcc_reap() frees it from io() at the outermost level, when no DCC code
- * is on the stack.
+ * Hooks run inside DCC code may close the DCC.  erase_dcc_info() closes
+ * it at once and parks the record here; dcc_reap() frees it from io().
  */
 struct dcc_dead
 {
@@ -415,10 +389,7 @@ static void dcc_park(DCC_int *n, DCC_List *l)
 	dcc_dead_list = d;
 }
 
-/*
- * A pending offer that is dropped: unlinked by the caller, its socket
- * closed here, its record and list entry parked like a closed DCC's.
- */
+/* drop a pending offer: socket closed, record parked */
 static void dcc_park_pending(DCC_List *s1)
 {
 	close_socketread(s1->sock.is_read);
@@ -468,7 +439,7 @@ static time_t last_reject = 0;
 		va_end(args);
 		put_it("%s", buffer);
 	}
-	/* A WINDOW hook on the diagnostic may already have closed this DCC. */
+	/* a WINDOW hook may already have closed it */
 	if (original && get_socketinfo(s) != original)
 		return;
 	dcc_update_stats(s);
@@ -476,10 +447,7 @@ static time_t last_reject = 0;
 	s1 = get_socket(s);
 	if (check_dcc_socket(s) && (n = (DCC_int *)get_socketinfo(s)))
 	{
-		/*
-		 * fjutjur (FJU-57): take n off the socket first, so that a hook
-		 * run from here (the reject CTCP) cannot erase and park it again.
-		 */
+		/* off the socket first, so a hook cannot erase and park it again */
 		set_socketinfo(s, NULL);
 		if (!(s1->flags & DCC_SSL) && dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)
 			(*dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)(s, n->remote.s_addr, n->remport);
@@ -490,11 +458,7 @@ static time_t last_reject = 0;
 				   dcc_types[s1->flags & DCC_TYPES]->name),
 				n->filename);
 		last_reject = now;
-		/*
-		 * fjutjur (FJU-57): close the file now; -1 makes a later write
-		 * by code still holding n fail, not land in a reused descriptor.
-		 * The record itself is freed by dcc_reap().
-		 */
+		/* -1: a later write through n fails rather than hit a reused fd */
 		if (n->file > 0) close(n->file);
 		n->file = -1;
 		dcc_park(n, NULL);
@@ -617,17 +581,11 @@ struct stat buf;
 
 #ifdef HAVE_LIBSSL
 /*
- * DCC over TLS.  The handshake runs from the main loop on a non-blocking
- * socket, never in a blocking SSL_connect() or SSL_accept(): a peer that
- * completes the TCP connection and then sends nothing, or drips bytes,
- * must not freeze the client.  It has CONNECT_TIMEOUT seconds (30 if
- * unset) to finish.  Until then the DCC is not active, so nothing is
- * written to it, and DCC_CONNECT runs only once the handshake is done.
- * The socket stays non-blocking, so that a partial TLS record cannot
- * block SSL_read() later either.
+ * DCC over TLS: non-blocking handshake from the main loop, bounded by
+ * CONNECT_TIMEOUT (30 if unset); the DCC is not active until it is done.
  */
 
-/* Close the DCC first, then say why: a hook may run while we print. */
+/* close first, then say why: a hook may run while we print */
 static void dcc_tls_fail(int s, const char *why)
 {
 	SocketList *sl = get_socket(s);
@@ -654,10 +612,8 @@ static int dcc_tls_pending(SocketList *sl)
 }
 
 /*
- * Socket timeouts are checked only when some descriptor is ready.  This
- * timer keeps the deadline on an idle client.  It names the descriptor
- * only: whatever handshake is running there by then has passed its own
- * deadline if the socket's time has passed.
+ * Socket timeouts are only checked when some fd is ready; this timer
+ * keeps the deadline on an idle client.
  */
 static int dcc_tls_timer(void *arg, char *unused)
 {
@@ -720,11 +676,7 @@ static void dcc_tls_handshake(int s)
 	char *nick = sl->server ? LOCAL_COPY(sl->server) : "?";
 	int type = sl->flags & DCC_TYPES, r;
 
-	/*
-	 * Readable sockets are served before timeouts are looked at, so the
-	 * client may get here after the deadline, when it was busy.  A late
-	 * flight from the peer must not complete the handshake then.
-	 */
+	/* a late flight after the deadline must not complete the handshake */
 	if (time(NULL) >= sl->time)
 	{
 		dcc_tls_expire(s);
@@ -733,11 +685,7 @@ static void dcc_tls_handshake(int s)
 	ERR_clear_error();
 	if ((r = SSL_do_handshake(sl->ssl_fd)) != 1)
 	{
-		/*
-		 * Wait for more input.  Anything else ends it, a wish to write
-		 * as well: handshake messages are far smaller than a socket's
-		 * send buffer, and waiting for that here would spin.
-		 */
+		/* only wait for input: handshake messages always fit the send buffer */
 		if (SSL_get_error(sl->ssl_fd, r) != SSL_ERROR_WANT_READ)
 			dcc_tls_fail(s, "TLS handshake failed");
 		return;
@@ -766,9 +714,8 @@ static void dcc_tls_handshake(int s)
 #endif
 
 /*
- * May this DCC be written to?  Not while its TLS handshake is running:
- * the peer would get plaintext in the middle of it.  dcc_write() asks,
- * and every write to a DCC CHAT or BOT socket goes through dcc_write().
+ * Not during a TLS handshake: the peer would get plaintext.  Every CHAT
+ * and BOT write goes through dcc_write(), which asks.
  */
 int dcc_may_write(int fd)
 {
@@ -782,13 +729,8 @@ int dcc_may_write(int fd)
 }
 
 /*
- * Write to a DCC socket, through TLS if it has it, else with send().
- * Returns what send() or SSL_write() does, or -1.  A TLS write that
- * fails cannot be finished later with other data (OpenSSL keeps the
- * record that did not go out), so the connection is shut down and the
- * read callback then closes the DCC as for a peer that hung up.  Nothing
- * is closed or printed here: callers walk the socket list and may use
- * this socket again after us.
+ * A failed TLS write cannot be resumed: shut the connection down and let
+ * the read side close it.  Close and print nothing here.
  */
 int dcc_write(int fd, const char *buf, int len)
 {
@@ -850,19 +792,14 @@ DCC_List		*new_i;
 			erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to create connection: $0-", "%s", errno ? strerror(errno) : "Unknown Host"));
 			close_socketread(s->is_read);
 			from_server = ofs;
-			dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
+			dcc_park(NULL, new_i);	/* a hook's caller may hold it (dcc_glist) */
 			reset_display_target();
 			return NULL;
 		}
 		flags |= DCC_ACTIVE;
 		if (add_socketread(new_s, new->remport, flags|type, nick, new_i->sock.func_read, NULL) < 0)
 		{
-			/*
-			 * It has closed new_s (too high for select()) and said so.
-			 * The offer is off the pending list; nothing else holds it.
-			 * A GET or REGET has opened its file already: close it,
-			 * since dcc_reap() does not.
-			 */
+			/* new_s is closed; a GET or REGET file is ours to close, not dcc_reap()'s */
 			if (new->file > 0)
 				close(new->file);
 			new->file = -1;
@@ -892,14 +829,10 @@ DCC_List		*new_i;
 						nick, dcc_types[type]->name, 
 						inet_ntoa(remaddr.sin_addr),
 						ntohs(remaddr.sin_port));
-				/*
-				 * fjutjur (FJU-57): a DCC_CONNECT hook can close
-				 * this DCC (e.g. "/dcc close chat $0"), which frees
-				 * 'new'.
-				 */
+				/* a DCC_CONNECT hook can close this DCC and free 'new' */
 				if (get_socketinfo(new_s) != new)
 				{
-					dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
+					dcc_park(NULL, new_i);	/* a hook's caller may hold it (dcc_glist) */
 					reset_display_target();
 					from_server = ofs;
 					return NULL;
@@ -908,21 +841,17 @@ DCC_List		*new_i;
 					put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET), 
 						"%s %s %s %s %s %d", update_clock(GET_TIME), dcc_types[type]->name, nick, new->userhost?new->userhost:"u@h", 
 						inet_ntoa(remaddr.sin_addr), (int)ntohs(remaddr.sin_port)));
-				/* fjutjur (FJU-57): and a WINDOW hook on that line */
+				/* and a WINDOW hook on that line */
 				if (get_socketinfo(new_s) != new)
 				{
-					dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
+					dcc_park(NULL, new_i);	/* a hook's caller may hold it (dcc_glist) */
 					reset_display_target();
 					from_server = ofs;
 					return NULL;
 				}
 			}
 		}
-		/*
-		 * A module's open, input, output and close hooks do their own
-		 * I/O on the descriptor and cannot speak TLS.  A DCC over TLS
-		 * does not use them; the hooks of the plain DCC types do.
-		 */
+		/* module hooks do their own I/O and cannot speak TLS */
 		if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->open)
 			(*dcc_types[type]->dcc_ops->open)(new_s, type, new->remote.s_addr, ntohs(remaddr.sin_port));
 		if (type == DCC_REFILEREAD)
@@ -949,7 +878,7 @@ DCC_List		*new_i;
 			return NULL;
 		}
 #endif
-		dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
+		dcc_park(NULL, new_i);	/* a hook's caller may hold it (dcc_glist) */
 	}
 	else
 	{
@@ -1096,18 +1025,13 @@ const char *why;
 	flags |= DCC_ACTIVE;
 	set_socketflags(new_s, flags);
 	set_socketinfo(new_s, n);
-	/*
-	 * fjutjur (FJU-57): from here on only new_s holds n; the listening
-	 * socket is closed on every path below.  Otherwise "/dcc close" (in
-	 * a DCC_CONNECT hook, or later) frees n through one socket and then
-	 * reads it through the other.
-	 */
+	/* only new_s holds n from here: the listener is closed on every path */
 	set_socketinfo(s, NULL);
 
 #ifdef HAVE_LIBSSL
 	if ((flags & DCC_SSL) && (why = dcc_tls_start(new_s, 0)))
 	{
-		close_socketread(s);	/* fjutjur (FJU-57): it no longer holds n */
+		close_socketread(s);	/* it no longer holds n */
 		dcc_tls_fail(new_s, why);
 		reset_display_target();
 		return;
@@ -1117,7 +1041,7 @@ const char *why;
 	/* Over TLS, DCC_CONNECT runs when the handshake is done */
 	show = (flags & DCC_SSL) ? 0 : do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
 		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port));
-	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
+	/* a DCC_CONNECT hook can close this DCC, which frees n */
 	if (get_socketinfo(new_s) != n)
 	{
 		close_socketread(s);
@@ -1156,7 +1080,7 @@ void BX_dcc_chat_socketread(int s)
         
 	flags = get_socketflags(s);
 	nick =  get_socketserver(s);
-	/* fjutjur (FJU-57): closing the chat below (or in a hook) frees it */
+	/* closing the chat below (or in a hook) frees it */
 	if (nick)
 		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
@@ -1211,7 +1135,7 @@ void BX_dcc_chat_socketread(int s)
 			uhost = alloca(200);
 			*uhost = 0;
 			if (n->userhost)
-				uhost = LOCAL_COPY(n->userhost);	/* fjutjur (FJU-57) */
+				uhost = LOCAL_COPY(n->userhost);
 			else
 				strmopencat(uhost, 99, "Unknown@", "unknown"/*inet_ntoa(remaddr.sin_addr)*/, NULL);
 			FromUserHost = uhost;
@@ -1276,7 +1200,7 @@ void BX_dcc_chat_socketread(int s)
 			break;
 		}
 	}	
-	/* fjutjur (FJU-57): every break above must leave it, not only the last */
+	/* every break above must leave it, not only the last */
 	FromUserHost = empty_string;
 	reset_display_target();
 }
@@ -1294,7 +1218,7 @@ SocketList *sl;
 
 	flags = get_socketflags(s);
 	nick =  get_socketserver(s);
-	if (nick)	/* fjutjur (FJU-57): a hook may close the socket and free it */
+	if (nick)	/* a hook may close the socket and free it */
 		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);
@@ -1401,7 +1325,7 @@ char		thing = 0;
 			strlcpy(tmp, DCC_CTCP_MESSAGE, sizeof tmp);
 	}
 
-	/* fjutjur (FJU-57): plugins may leave blocksize 0 */
+	/* plugins may leave blocksize 0 */
 	{
 		int bs = dcc_clamp_blocksize(n->blocksize);
 
@@ -1422,10 +1346,7 @@ char		thing = 0;
 
 			if (dcc_write(fd, tmp, len) != len)
 			{
-				/*
-				 * The chat cannot go on (see dcc_write()): close it
-				 * now, then say so.
-				 */
+				/* the chat cannot go on (see dcc_write()): close, then say so */
 				erase_dcc_info(fd, 0, NULL);
 				close_socketread(fd);
 				put_it("%s", convert_output_format("$G %RDCC%n $0 to $1 not sent: write failed, connection closed", "%s %s", dcc_types[type]->name, user));
@@ -1436,10 +1357,7 @@ char		thing = 0;
 #endif
 		if (write(s->is_read, tmp, len) != len)
 		{
-			/*
-			 * Nothing retries this, so a line the socket did not take
-			 * whole is lost.  Say so and do not show it as sent.
-			 */
+			/* nothing retries: a short write loses the line, so say so */
 			put_it("%s", convert_output_format("$G %RDCC%n $0 to $1 not sent: write failed", "%s %s", dcc_types[type]->name, user));
 			return;
 		}
@@ -1547,7 +1465,7 @@ static char *dcc_fullname(const char *filename)
 static int parse_offer_params(const struct dcc_offer *offer,
 	unsigned long *p_addr, unsigned short *p_port, unsigned long *p_filesize)
 {
-	/* fjutjur (FJU-57): "-1" used to become a huge size via strtoul() */
+	/* strtoul() takes "-1" */
 	if (!dcc_is_number(offer->address, 0xffffffffUL) || !dcc_is_number(offer->port, 65535) ||
 	    (offer->size && *offer->size && !dcc_is_number(offer->size, 0xffffffffUL)))
 	{
@@ -2233,7 +2151,7 @@ void BX_dcc_send_socketread(int snum)
 			{
 				erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote closed dcc send", NULL));
 				close_socketread(snum);
-				return;		/* fjutjur (FJU-57): n is freed */
+				return;		/* n is freed */
 			}
 			bytes = (unsigned long)ntohl(bytes);
 			get_time(&n->lasttime);
@@ -2253,7 +2171,7 @@ void BX_dcc_send_socketread(int snum)
 		}
 		else
 		{
-			/* fjutjur (FJU-57): readable with nothing to read: the peer closed */
+			/* readable with nothing to read: the peer closed */
 			erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote $0 closed dcc send", "%s", s->server));
 			close_socketread(snum);
 			return;
@@ -2270,7 +2188,7 @@ void BX_dcc_send_socketread(int snum)
 			close_dcc_file(snum);
 			return;
 		}
-		/* fjutjur (FJU-57): drain into the fixed buffer, not a peer-sized alloca() */
+		/* drain into the fixed buffer, not a peer-sized alloca() */
 		if (numbytes < 1 || numbytes > (int)sizeof buffer)
 			numbytes = sizeof buffer;
 		numbytes = read(snum, buffer, numbytes);
@@ -2368,12 +2286,7 @@ void start_dcc_send(int s)
 	flags |= DCC_ACTIVE;
 	set_socketflags(new_s, flags);
 	set_socketinfo(new_s, n);
-	/*
-	 * fjutjur (FJU-57): from here on only new_s holds n; the listening
-	 * socket is closed on every path below.  Two sockets holding n meant
-	 * that freeing it through one (an open() failure, a DCC_CONNECT
-	 * hook) left the other pointing at freed memory.
-	 */
+	/* only new_s holds n from here: the listener is closed on every path */
 	set_socketinfo(s, NULL);
 	if ((n->file = open(n->filename, O_RDONLY | O_BINARY)) == -1)
 	{
@@ -2404,7 +2317,7 @@ void start_dcc_send(int s)
 		}
 		else
 			memcpy(&n->transfer_orders,&received,sizeof(struct transfer_struct));
-		/* fjutjur (FJU-57): the peer's offset must lie inside our file */
+		/* the peer's offset must lie inside our file */
 		if (n->transfer_orders.packet_id != DCC_PACKETID || n->transfer_orders.byteoffset > n->filesize)
 		{
 			put_it("%s", convert_output_format("$G %RDCC%n reget packet is invalid!!", NULL, NULL));
@@ -2421,7 +2334,7 @@ void start_dcc_send(int s)
 	lseek(n->file, n->transfer_orders.byteoffset, SEEK_SET);
 	errno = 0;
 	type_name = dcc_type_name(type, tdcc);
-	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
+	/* a DCC_CONNECT hook can close this DCC, which frees n */
 	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d %ld %s", nick, type_name,
 		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port), (unsigned long)n->filesize, n->filename) && !dcc_quiet;
 	if (get_socketinfo(new_s) != n)
@@ -2435,7 +2348,7 @@ void start_dcc_send(int s)
 			"%s %s %s %s %s %d %d", update_clock(GET_TIME),
 			type_name, nick, n->userhost?n->userhost:"u@h",
 			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port),n->transfer_orders.byteoffset ));
-	/* fjutjur (FJU-57): a WINDOW hook on that line can close it too */
+	/* a WINDOW hook on that line can close it too */
 	if (get_socketinfo(new_s) != n)
 	{
 		close_socketread(s);
@@ -2670,12 +2583,7 @@ void start_dcc_get(int snum)
 			return;
 	}	
 	my_decrypt(buffer, bytes_read, n->encrypt);
-	/*
-	 * fjutjur (FJU-57): check the size before writing, summed in 64
-	 * bits.  After the write, a resume near 4 GB wrapped the 32-bit sum,
-	 * and bytes_read itself could wrap past 4 GB.  Checked here, it never
-	 * exceeds the offered size, and no block past it reaches the file.
-	 */
+	/* check the size before writing, in 64 bits: near 4 GB the sums wrap */
 	if (n->filesize && (unsigned long long)n->bytes_read + (unsigned)bytes_read + n->transfer_orders.byteoffset > n->filesize)
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n Warning: incoming file is larger than the handshake said", NULL, NULL));
@@ -2709,7 +2617,7 @@ void start_dcc_get(int snum)
 	}	
 	if (n->filesize)
 	{
-		/* fjutjur (FJU-57): more than the offered size was refused above */
+		/* more than the offered size was refused above */
 		if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
 		{
 			close_dcc_file(snum);
@@ -2760,7 +2668,7 @@ char *nick;
 				tmp = m_strdup(new->filename);
 			if (!(fullname = expand_twiddle(tmp)))
 				malloc_strcpy(&fullname, tmp);
-			s = find_dcc(nick, new->filename, NULL, DCC_FILEREAD, 1, -1, -1);	/* fjutjur (FJU-57): this offer, not any */
+			s = find_dcc(nick, new->filename, NULL, DCC_FILEREAD, 1, -1, -1);	/* this offer, not any */
 			if ((new->file = bx_open_download(fullname, O_TRUNC | O_CREAT)) == -1 && s)
 			{
 				erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to open $0: $1-", "%s %s", fullname, errno?strerror(errno):"Unknown"));
@@ -3591,7 +3499,7 @@ extern void dcc_reject (char *from, char *type, char *args)
 	upper(type);
 	if (*type == 'T' && *(type+1))
 		tdcc = 1;
-	/* fjutjur (FJU-57): an unknown type walked off the end of the table */
+	/* an unknown type would walk off the table */
 	for (CType = 0; (size_t)CType < n_dcc_types; CType++)
 		if (dcc_types[CType] && dcc_types[CType]->name && !strcmp(type+tdcc, dcc_types[CType]->name))
 			break;
@@ -3616,7 +3524,7 @@ extern void dcc_reject (char *from, char *type, char *args)
 			erase_dcc_info(s->is_read, 0, NULL);
 		close_socketread(s->is_read);
 		if (s1)
-			dcc_park_pending(s1);	/* fjutjur (FJU-57): socket closed above */
+			dcc_park_pending(s1);	/* socket closed above */
 #ifdef WANT_CDCC
 		dcc_sendfrom_queue();
 #endif
@@ -3721,7 +3629,7 @@ unsigned long flags;
 					last->next = s1->next;
 				else
 					pending_dcc = s1->next;
-				dcc_park_pending(s1);	/* fjutjur (FJU-57) */
+				dcc_park_pending(s1);
 				break;
 			}
 			last = s1;
@@ -3877,7 +3785,7 @@ int num = -1;
 			   dcc_types[s->flags & DCC_TYPES]->name),
 			n->filename);
 
-		dcc_park_pending(s1);	/* fjutjur (FJU-57) */
+		dcc_park_pending(s1);
 	}
 	if (!count)
 		put_it("%s", convert_output_format("$G %RDCC%n No DCC $0:$1 to $2 found", "%s %s %s",
@@ -3905,7 +3813,7 @@ int old_dp, old_dn, old_dc;
 
 	if (filename && !strcmp(filename, "file.ext"))
 		filename = NULL;
-	/* fjutjur (FJU-57): not once the transfer is running (active 0) */
+	/* not once the transfer is running (active 0) */
 	if (!(s = find_dcc(nick, filename, port, DCC_FILEOFFER, 1, 0, -1)))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n warning in dcc_getfile_resume_demanded", NULL));
@@ -3918,7 +3826,7 @@ int old_dp, old_dn, old_dc;
 	old_dn = doing_notice;
 	old_dc = in_ctcp_flag;
 
-	/* fjutjur (FJU-57): only a plain number inside the file we offered */
+	/* only a plain number inside the file we offered */
 	if (!dcc_is_number(offset, n->filesize))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n Ignoring RESUME from $0 with a bad offset", "%s", nick));
@@ -4167,7 +4075,7 @@ int err;
 	}
 	s = get_socket(snum);
 	n = (DCC_int *)s->info;
-	/* fjutjur (FJU-57): fixed buffer, not a peer-sized alloca() */
+	/* fixed buffer, not a peer-sized alloca() */
 	if (len < 1 || len > (int)sizeof buf)
 		len = sizeof buf;
 	err = read(snum, buf, len);
@@ -4184,10 +4092,7 @@ int err;
 		{
 			int written = 0, w;
 
-			/*
-			 * Store all of what was read or drop the transfer: a full
-			 * disk must not leave a short file that looks complete.
-			 */
+			/* store all of it or drop the transfer: no short file that looks whole */
 			while (written < err)
 			{
 				w = write(n->file, buf + written, err - written);
@@ -4195,12 +4100,7 @@ int err;
 					continue;
 				if (w <= 0)
 				{
-					/*
-					 * Close the transfer before saying so.  A WINDOW
-					 * hook on the message can close it as well and open
-					 * a socket that reuses its descriptor number; a
-					 * close after the message would end that socket.
-					 */
+					/* close before saying so: a WINDOW hook may reuse the fd */
 					erase_dcc_info(snum, 0, NULL);
 					close_socketread(snum);
 					put_it("%s", convert_output_format("$G %gFTP%n write to local file failed", NULL, NULL));
@@ -4652,12 +4552,7 @@ SocketList *s;
 	}
 		
 #ifdef IPV6
-	/*
-	 * The FTP code here is IPv4 only: it sends PORT and listens on an
-	 * IPv4 socket for the data.  Over an IPv6 control connection it
-	 * could log in and never transfer anything, so connect to an IPv4
-	 * address of the host or not at all.
-	 */
+	/* the FTP code is IPv4 only (PORT): connect over IPv4 or not at all */
 	{
 		struct addrinfo hints = { 0 }, *res;
 		char ipv4[INET_ADDRSTRLEN];
