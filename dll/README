@@ -1,5 +1,5 @@
-Plugins
-=======
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» plugins ─┐
 
 The plugins in this directory are inherited from upstream BitchX. The
 plugins amp, arcfour, cavlink, cdrom, europa, identd, nap, nicklist,

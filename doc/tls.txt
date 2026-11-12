@@ -1,5 +1,5 @@
-TLS server connections and certificate checks
-=============================================
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» TLS server connections and certificate checks ─┐
 
 BitchX can connect to IRC servers over TLS when it is built with OpenSSL
 1.1.0h or later (./configure --with-ssl).  Ask for TLS in any of these ways:
@@ -12,8 +12,7 @@ BitchX can connect to IRC servers over TLS when it is built with OpenSSL
 6697 is the usual TLS port (RFC 7194); check your network's documentation.
 
 
-What is checked
----------------
+─── What is checked ───────────────────────────────────────── ── ─ ─
 
 After the TLS handshake, and before BitchX sends anything (no PASS, NICK
 or USER), the server's certificate must pass one of two checks:
@@ -49,8 +48,7 @@ full name, or the server's number from the list.
 DCC does not use TLS.
 
 
-The pins file
--------------
+─── The pins file ─────────────────────────────────────────── ── ─ ─
 
 Location: tls_pins in your BitchX directory (the CTOOLZ_DIR setting,
 normally ~/.BitchX/tls_pins).  Plain text, one entry per line:
@@ -77,8 +75,7 @@ against a wrongly issued certificate, but then you must update the pin
 whenever the server renews its certificate.
 
 
-Accepting an unknown certificate
---------------------------------
+─── Accepting an unknown certificate ──────────────────────── ── ─ ─
 
 BitchX shows the reason and SHA-256 fingerprint when it refuses a certificate.
 For an unknown issuer, a self-signed certificate, or a name mismatch, you can
@@ -116,8 +113,7 @@ certificate errors require resolving the problem or independently verifying
 a fingerprint for explicit PIN. A saved pin retains the existing pin policy:
 an exact match takes precedence over CA/name/expiry checks on later connections.
 
-Pins from inside BitchX
------------------------
+─── Pins from inside BitchX ───────────────────────────────── ── ─ ─
 
 Scripts may define a TLS alias. Use //TLS to bypass it.
 
@@ -146,8 +142,7 @@ file replaces the old one in one step and is readable only by you
 it by hand.
 
 
-When a pinned server changes its certificate
---------------------------------------------
+─── When a pinned server changes its certificate ──────────── ── ─ ─
 
 BitchX refuses the connection and shows the new fingerprint.  This is
 expected when the server has renewed or replaced its certificate, and it
@@ -157,8 +152,7 @@ old pin: /TLS PIN adds the new one, and /TLS UNPIN host:port <old
 fingerprint> removes the old one.
 
 
-When the handshake does not finish
-----------------------------------
+─── When the handshake does not finish ────────────────────── ── ─ ─
 
 If the server accepts the connection but does not complete the TLS
 handshake within CONNECT_TIMEOUT seconds (default 30), or you interrupt
@@ -168,8 +162,7 @@ TLS reads are nonblocking even in blocking TCP/SOCKS builds: a peer that
 sends only part of a TLS record must not freeze the interface.
 
 
-Remembering TLS connections
---------------------------
+─── Remembering TLS connections ───────────────────────────── ── ─ ─
 
 A + before a port marks a TLS server in a server list or command:
 
@@ -189,8 +182,7 @@ The server list may contain passwords.  /SERVER -SAVE writes it with mode
 0600 and refuses unsafe file destinations (see fjutjur.txt).
 
 
-SASL PLAIN credentials
-----------------------
+─── SASL PLAIN credentials ────────────────────────────────── ── ─ ─
 
 The existing SASL PLAIN handlers send credentials only over a TLS connection
 whose certificate or pin has passed verification.  An encrypted connection
@@ -198,8 +190,7 @@ still waiting for verification does not qualify.  Authentication payloads
 are split into the protocol's 400-character chunks.  This hardens the
 existing handlers; it does not add a new SASL configuration interface.
 
-TLS record buffering
---------------------
+─── TLS record buffering ──────────────────────────────────── ── ─ ─
 
 A TLS record can contain more IRC lines than the client's input buffer.
 The client drains any plaintext already buffered by OpenSSL before waiting
