@@ -46,7 +46,7 @@ irc.efnet.org); /server -SSL does not, because the certificate would then
 be checked against a different name than the one you typed.  Type the
 full name, or the server's number from the list.
 
-DCC does not use TLS; DCC connections are plaintext.
+DCC does not use TLS.
 
 
 The pins file

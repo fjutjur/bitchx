@@ -14,7 +14,7 @@ Unreleased
    /chat -ssl.  It checked no certificate, and two BitchX clients
    could not negotiate it with default OpenSSL settings.  -ssl is
    now refused with a message; scripts that pass it must drop the
-   flag.  DCC is plaintext.  Server TLS is unchanged.
+   flag.  DCC has no secure encryption.  Server TLS is unchanged.
 
 
 FJUTJUR-2.2.0 (2026-11-12)

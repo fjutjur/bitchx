@@ -289,10 +289,13 @@ Not defended:
  - DCC is unauthenticated.  Listening sockets accept the first
    connection from any address as the peer (start_dcc_chat(),
    start_dcc_send()).
- - DCC is plaintext.  DCC over TLS was removed: it used anonymous
-   Diffie-Hellman without any certificate check, and two BitchX
-   clients could not negotiate it with current OpenSSL defaults.
-   /dcc chat -ssl and /dcc bot -ssl are refused (dcc_chat()).
+ - DCC has no secure encryption.  DCC over TLS was removed: it used
+   anonymous Diffie-Hellman without any certificate check, and two
+   BitchX clients could not negotiate it with current OpenSSL
+   defaults.  /dcc chat -ssl and /dcc bot -ssl are refused
+   (dcc_chat()).  The -e password of /dcc chat and /dcc send still
+   scrambles the data with a repeating key (my_encrypt()); that is
+   not protection.
  - Received file contents are not examined.
  - Outgoing DCC connects block for up to CONNECT_TIMEOUT.
  - DCC over IPv6 is not supported; /DCC FTP uses IPv4 only.
@@ -451,7 +454,8 @@ Non-goals and known limitations
  - Server protection is limited to reviewed cases of text becoming
    commands or causing memory errors.
  - No privacy on plaintext connections, and no warning about them.
- - No DCC peer authentication and no DCC encryption.
+ - No DCC peer authentication and no secure DCC encryption; the -e
+   password scramble is not protection.
  - No end-to-end encryption, including SED.
  - No privilege separation or sandbox; one process runs as your uid.
  - No resource limits against flooding servers or peers.
