@@ -363,6 +363,23 @@ class BanMasks(Fixture, unittest.TestCase):
                     self.assertEqual(found, b"")
                     self.assertIn(NOT_IGNORED, output)
 
+    def test_addshit_from_userhost_reply(self):
+        c = self.client
+        self.join_as_op([])
+        for user, host, entry in (("u", "h.example.com", b"*u@h.example.com"),
+                                  ("*", "*", None), ("a,b", "h.example.com", None),
+                                  ("u", "h" * 400, None)):
+            with self.subTest(user=user, host=host[:20]):
+                lines, output = self.sent(["/addshit sh #c 1 bye"],
+                                          f":s 302 x :sh=+{user}@{host}\r\n".encode())
+                lines, listing = self.sent(["/shitlist"])
+                if entry:
+                    self.assertIn(entry, listing)
+                    c.command("/unshit *u@h.example.com #c")
+                else:
+                    self.assertIn(b"cannot be used in a shitlist mask", output)
+                    self.assertNotIn(b"@" + host[:20].encode(), listing)
+
     def test_join_flood(self):
         c = self.client
         c.command("/set FLOOD_PROTECTION ON")
