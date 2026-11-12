@@ -5,6 +5,7 @@
 /config.status
 /config.cache
 /stamp-h
+/aclocal.m4
 /dll/Makefile
 /dll/*/Makefile
 /include/defs.h

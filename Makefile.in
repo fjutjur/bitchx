@@ -322,11 +322,6 @@ Makefile: $(srcdir)/Makefile.in $(srcdir)/source/Makefile.in \
 
 config.status: $(srcdir)/configure
 	$(SHELL) ./config.status --recheck
-#$(srcdir)/configure: $(srcdir)/configure.in
-#	cd $(srcdir) && autoconf || :
-
-$(top_srcdir)/aclocal.m4: 
-	cd $(top_srcdir)/macros && ./mkaclocal
 
 include/defs.h: stamp-h
 	@if test ! -f $@; then \
