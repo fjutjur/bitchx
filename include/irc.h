@@ -314,6 +314,8 @@ void	start_memdebug (void);
 void	dump_load_stack		(int);	/* XXX command.c */
 const char *  current_filename	(void);	/* XXX command.c */
 int	current_line		(void);	/* XXX command.c */
+int	loading_savefile	(void);	/* XXX command.c */
+int	is_savefile		(const char *);	/* userlist.c */
 	
 char	*getenv (const char *);
 void	get_line_return (char, char *);

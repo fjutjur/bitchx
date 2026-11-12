@@ -165,6 +165,7 @@ if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
 fi
 run python3 tests/checkpass_ctcp.py "$client"
 run python3 tests/pass_change.py "$client"
+run python3 tests/reload_passwords.py "$client"
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"

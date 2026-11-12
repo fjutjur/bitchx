@@ -4617,6 +4617,7 @@ struct load_info
 	char 	*filename;
 	int	line;
 	int	start_line;
+	int	savefile;	/* see is_savefile() */
 } load_level[MAX_LOAD_DEPTH] = {{ NULL, 0 }};
 
 void dump_load_stack (int onelevel)
@@ -4648,6 +4649,11 @@ const char *current_filename (void)
 		return load_level[load_depth].filename;
 	else
 		return empty_string;
+}
+
+int	loading_savefile (void)
+{
+	return load_depth != -1 && load_level[load_depth].savefile;
 }
 
 int	current_line (void)
@@ -4781,6 +4787,7 @@ BUILT_IN_COMMAND(BX_load)
 		current_row = NULL;
 		load_level[load_depth].filename = expanded;
 		load_level[load_depth].line = 1;
+		load_level[load_depth].savefile = is_savefile(expanded);
                                 
 		for (;;load_level[load_depth].line++)
 		{
@@ -4997,6 +5004,7 @@ case ';' :
 			new_free(&current_row);
 		}
 		}
+		load_level[load_depth].savefile = 0;
 		new_free(&expanded);
 		fclose(fp);
 	}	/* end of the while loop that allows you to load

@@ -486,14 +486,8 @@ BUILT_IN_COMMAND(add_user)
 			char *newuh = NULL;
 			char *e_pass = passwd;
 			*bang++ = 0;
-			if (passwd)
-			{
-				extern int loading_savefile;
-				if (!loading_savefile)
-					e_pass = cryptit(passwd);
-				else
-					e_pass = passwd;
-			}
+			if (passwd && !loading_savefile())
+				e_pass = cryptit(passwd);
 			if (ppp)
 			{
 				*at++ = 0;
@@ -1437,6 +1431,47 @@ int	flag;
 	}
 }
 
+/* The save file that /RELOAD and startup read, expanded; free it */
+static char *savefile_path(void)
+{
+	char *buffer = NULL, *p;
+
+	if (get_string_var(CTOOLZ_DIR_VAR))
+		malloc_sprintf(&buffer, "%s/%s.sav", get_string_var(CTOOLZ_DIR_VAR), version);
+	else
+		malloc_sprintf(&buffer, "~/%s.sav", version);
+	p = expand_twiddle(buffer);
+	new_free(&buffer);
+	return p;
+}
+
+/*
+ * /SAVE writes each userlist password as stored (a hash, or "*" for none
+ * that can match), in the syntax of a typed ADDUSER.  Only where the line
+ * comes from tells them apart: /LOAD asks this once per file it opens,
+ * and ADDUSER keeps the field as it is while that file's lines are read.
+ * uzfopen() may have found file as BitchX.sav.gz and the like instead.
+ */
+int is_savefile(const char *file)
+{
+	static const char *forms[] = { "", ".gz", ".Z", ".z", ".bz2" };
+	struct stat now, saved;
+	char *path = savefile_path(), *form, *found;
+	int i, same = 0;
+
+	for (i = 0; path && !same && i < 5; i++)
+	{
+		/* Looked up in LOAD_PATH as the loader does */
+		form = m_sprintf("%s%s", path, forms[i]);
+		found = path_search(form, get_string_var(LOAD_PATH_VAR));
+		same = !stat(file, &now) && found && !stat(found, &saved) &&
+		       now.st_dev == saved.st_dev && now.st_ino == saved.st_ino;
+		new_free(&form);
+	}
+	new_free(&path);
+	return same;
+}
+
 BUILT_IN_COMMAND(reload_save)
 {
 char *p = NULL;
@@ -1453,14 +1488,11 @@ char *buffer = NULL;
 			mkdir(p, S_IWUSR|S_IRUSR|S_IXUSR);
 		}
 		new_free(&p);
-		malloc_sprintf(&buffer, "%s/%s.sav", get_string_var(CTOOLZ_DIR_VAR), version);
 	}
-	else
-		malloc_sprintf(&buffer, "~/%s.sav", version);
 #ifdef WANT_USERLIST
 	remove_all(-1);
 #endif
-	p = expand_twiddle(buffer);
+	p = savefile_path();
 	load(empty_string, p, empty_string, NULL); /*CDE XXX p */
 	new_free(&buffer);
 	new_free(&p);
