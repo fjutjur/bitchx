@@ -277,15 +277,8 @@ Defended:
  - GET stops at the offered size and reports short transfers.  Resume
    checks the local length.
  - DCC CHAT write errors are reported; the line is not shown as sent
-   (new_dcc_message_transmit()).  On a DCC CHAT over TLS a line that
-   cannot be written closes the chat.  FTP downloads are stored in full
+   (new_dcc_message_transmit()).  FTP downloads are stored in full
    or report failure and close the data connection (read_ftp_file()).
- - The TLS handshake of a DCC runs from the main loop with a deadline
-   of CONNECT_TIMEOUT.  Nothing is written to the DCC until it has
-   finished, and every write to a DCC CHAT or BOT socket uses
-   dcc_write(), which uses TLS when the DCC does.  TLS 1.2 or later is
-   required (tls_require_tls12()).  The TLS objects of a DCC are freed
-   when its socket closes.
  - Only the main loop frees DCC records.  Hooks and peer disconnects
    no longer leave dangling records.
  - DCC CHAT uses the same dgets() limits and display path as server
@@ -296,11 +289,13 @@ Not defended:
  - DCC is unauthenticated.  Listening sockets accept the first
    connection from any address as the peer (start_dcc_chat(),
    start_dcc_send()).
- - DCC is plaintext unless both sides use -ssl.  DCC over TLS uses
-   anonymous Diffie-Hellman without any certificate check.  It
-   prevents only passive eavesdropping.  Anonymous Diffie-Hellman
-   needs OpenSSL security level 0, so with the default configuration
-   of current systems two BitchX clients cannot negotiate it.
+ - DCC has no secure encryption.  DCC over TLS was removed: it used
+   anonymous Diffie-Hellman without any certificate check, and two
+   BitchX clients could not negotiate it with current OpenSSL
+   defaults.  /dcc chat -ssl and /dcc bot -ssl are refused
+   (dcc_chat()).  The -e password of /dcc chat and /dcc send still
+   scrambles the data with a repeating key (my_encrypt()); that is
+   not protection.
  - Received file contents are not examined.
  - Outgoing DCC connects block for up to CONNECT_TIMEOUT.
  - DCC over IPv6 is not supported; /DCC FTP uses IPv4 only.
@@ -435,8 +430,8 @@ USERHOST replies, host masks from cluster(), password checks and
 changes, bot link argument handling, /EHELP, the /EXEC write path,
 the terminal title, dumb-mode output, C1 controls on the display,
 detach removal, TLS pins and policy, TLS connections including
-refusals and pending handshakes, DCC over TLS (handshake deadline,
-writes, teardown), the SOCKS client against fake proxies, local
+refusals and pending handshakes, the refusal of /dcc chat -ssl,
+the SOCKS client against fake proxies, local
 address binding, connects to several addresses, DCC offer addresses,
 ban mask checks, XLINK and the userlist password reload.  IPv6 cases
 run only in builds configured with --enable-ipv6.
@@ -459,14 +454,13 @@ Non-goals and known limitations
  - Server protection is limited to reviewed cases of text becoming
    commands or causing memory errors.
  - No privacy on plaintext connections, and no warning about them.
- - No DCC peer authentication, with or without -ssl.
+ - No DCC peer authentication and no secure DCC encryption; the -e
+   password scramble is not protection.
  - No end-to-end encryption, including SED.
  - No privilege separation or sandbox; one process runs as your uid.
  - No resource limits against flooding servers or peers.
  - No audit of all inherited string handling.  source/ holds about
    470 calls to strcpy, strcat and sprintf.
- - DCC over TLS has no authentication, and two BitchX clients cannot
-   negotiate it with current OpenSSL defaults.
  - The built-in SOCKS client sends the destination to the proxy in
    plaintext and blocks input during the exchange.
  - DCC listeners accept the first connection from any address.

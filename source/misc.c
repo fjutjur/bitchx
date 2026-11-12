@@ -3206,14 +3206,6 @@ void BX_close_socketread(int s)
 		if (sock_manager.sockets[s].is_write)
 			new_close_write(s);
 		new_close(s);
-#ifdef HAVE_LIBSSL
-		/*
-		 * Drop the SSL reference dgets() held; the DCC owns its own.  The fd
-		 * is closed already and SSL_set_fd() does not close it again.
-		 */
-		SSL_free(sock_manager.sockets[s].ssl_fd);
-		SSL_CTX_free(sock_manager.sockets[s].ctx);
-#endif
 		memset(&sock_manager.sockets[s], 0, sizeof(SocketList));
 		sock_manager.count--;
 		if (s == sock_manager.max_fd)
@@ -3252,16 +3244,6 @@ int check_dcc_socket(int s)
 	return 0;
 }
 
-/* scripts and modules name the fd: a TLS DCC must go through dcc_write() */
-static int write_one_socket(int s, char *buf, int len)
-{
-#ifdef HAVE_LIBSSL
-	if (s < FD_SETSIZE && sock_manager.sockets[s].is_read && sock_manager.sockets[s].ssl_fd)
-		return dcc_write(s, buf, len);
-#endif
-	return write(s, buf, len);
-}
-
 int BX_write_sockets(int s, char *str, int len, int nl)
 {
 	if (s < 1)
@@ -3273,9 +3255,9 @@ int BX_write_sockets(int s, char *str, int len, int nl)
 		strcpy(buf, str);
 		strcat(buf, "\r\n");
 		len += 2;
-		return write_one_socket(s, buf, len);
+		return write(s, buf, len);
 	}
-	return write_one_socket(s, str, len);
+	return write(s, str, len);
 }
 
 int BX_read_sockets(int s, char *str, int len)

@@ -16,8 +16,6 @@ extern DCC_dllcommands *dcc_dllcommands;
 	 * a few other places as well. ie dcc.c
 	 */
 	int	BX_dcc_printf (int, char *, ...);
-	int	dcc_may_write (int);
-	int	dcc_write (int, const char *, int);
 	void	tandout_but (int, char *, ...);
 	void	chanout_but (int, char *, ...);
 	int	handle_tcl_chan (int, char *, char *, char *);
@@ -107,7 +105,6 @@ extern DCC_dllcommands *dcc_dllcommands;
 #define DCC_TDCC	0x00800000
 #define DCC_BOTCHAT	0x01000000
 #define DCC_ECHO	0x02000000
-#define DCC_SSL		0x04000000
 #define DCC_STATES	0xffffff00
 
 /* This collects together the various broken-out fields of a
