@@ -675,6 +675,10 @@ void	term_putchar (unsigned char c)
 	before = last;
 	last = sent;
 	more = need;
+	/* After E0, ED, F0 and F4 the next byte has a narrower range */
+	if ((before == 0xe0 && sent < 0xa0) || (before == 0xed && sent > 0x9f) ||
+	    (before == 0xf0 && sent < 0x90) || (before == 0xf4 && sent > 0x8f))
+		more = 0;
 	need = sent >= 0xc2 && sent <= 0xf4 ? (sent < 0xe0 ? 1 : sent < 0xf0 ? 2 : 3) :
 	       (sent >= 0x80 && sent < 0xc0 && more > 0) ? more - 1 : 0;
 	if (sent != c && (sent < 0x20 || sent == 0x7f))

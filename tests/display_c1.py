@@ -179,6 +179,13 @@ def exercise(session, tag):
     s.type(b"pasted" + RAW + ENCODED + UTF8_TEXT, end=b"")
     s.settle()
     s.type(b"\x15", end=b"")
+    # Nick completion redraws the line in one go; E0 9B starts no valid
+    # character, so its 9B is a C1 control.
+    s.send(b":nq\xe0\x9b6n!u@h JOIN :" + chan + b"\r\n")
+    s.sync(tag + "-completion")
+    s.type(b"nq\t", end=b"")
+    s.settle()
+    s.type(b"\x15", end=b"")
     s.type("/lastlog 20")
     s.sync(tag + "-lastlog")
     # ^L redraws the screen from what is stored for each window.
