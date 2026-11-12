@@ -96,6 +96,5 @@ Credits
 License
 -------
  This is an independent fork. Original notices are kept in COPYRIGHT
- and individual files; some plugins (see dll/README) and bundled
- scripts in script/ carry their own notices. The client is under the
- 3-clause BSD license in COPYRIGHT.
+ and individual files; some plugins carry their own notices (see
+ dll/README). The client is under the 3-clause BSD license in COPYRIGHT.

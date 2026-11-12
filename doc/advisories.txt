@@ -123,6 +123,7 @@ Backdoored 1.0c19 tarballs (no CVE).  2002 and 2003.  configure.
    Evidence: The added code used setjmp, longjmp, SOCK_STREAM and
              sleep (3600).  None of these strings occurs in configure,
              configure.in, aclocal.m4, autogen.sh or Makefile.in here.
+             autogen.sh was removed after FJUTJUR-2.2.0.
    Source:   https://seclists.org/bugtraq/2002/Jul/0
              https://seclists.org/bugtraq/2003/Apr/196
 
@@ -299,8 +300,9 @@ CVE-2007-4399.  2007.  xmms.bx script.
 CVE-2007-5922.  2007.  Cypress 1.0k script, modules/mdop.m.
    What:     A copy of the Cypress script on a download site had a file
              added that mailed host and account data to a fixed address.
-   Status:   not applicable.  The added file is not in the copy here.
-   Evidence: script/cyp1.0k.tar.gz has been in the tree since 28febcf.
+   Status:   not applicable.  The added file was not in the copy here.
+   Evidence: script/cyp1.0k.tar.gz was in the tree from 28febcf until it
+             was removed after FJUTJUR-2.2.0.
              Its sha256 is
              bfe9a2f94508487d9cc1f5cc4cd376dff5ee22c599741b6d65b15781296a75fb
              It has 122 files dated 1999 to 2003.  There is no mdop.m.
@@ -461,7 +463,7 @@ Not checked
  - Format strings built at run time and passed with arguments (status
    formats, timestamps, the /names column format) were not traced.
  - Bundled archives in script/ other than cyp1.0k.tar.gz were not
-   opened.
+   opened.  All of them were removed after FJUTJUR-2.2.0.
  - Only x86_64 Linux with gcc was built.  Tcl, GUI, SOCKS and builds
    without TLS were not built for this table, except the control build
    of the upstream base, which had no TLS.
