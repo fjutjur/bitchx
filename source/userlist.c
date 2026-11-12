@@ -208,9 +208,9 @@ char * convert_flags(unsigned long flags)
 void prepare_addshit(UserhostItem *stuff, char *nick, char *args)
 {
 	char *uh;
-	char *channels, *reason;
-	char listbuf[BIG_BUFFER_SIZE+1];
-	int thetype = 0, shit = 0;
+	char *channels, *reason, *list, *chan;
+	char listbuf[BIG_BUFFER_SIZE+1], longest[BAN_NICK_MAX+1];
+	int thetype = 0, shit = 0, fits = 1;
 	
 	if (!stuff || !stuff->nick || !strcmp(stuff->user, "<UNKNOWN>") || my_stricmp(stuff->nick, nick))
 	{
@@ -229,17 +229,21 @@ void prepare_addshit(UserhostItem *stuff, char *nick, char *args)
 	while (strlen(uh) > 7) uh++;
 	/*
 	 * The shitlist bans and ignores with this mask: the checks of a ban
-	 * mask (banlist.c), and room in the MODE line that sets it.
+	 * mask (banlist.c), and room on each channel for the MODE line that
+	 * sets it on a nick as long as any.
 	 */
-	if (!ban_part_ok(uh, BAN_USERHOST_RESERVED) || !*stuff->host ||
-	    !ban_part_ok(stuff->host, BAN_USERHOST_RESERVED) ||
-	    strlen(uh) + strlen(stuff->host) + (channels ? strlen(channels) : 0) + BAN_NICK_MAX + 14 > MAX_PROTOCOL_SIZE)
+	snprintf(listbuf, sizeof listbuf, "*!*%s@%s", uh, stuff->host);
+	memset(longest, 'n', BAN_NICK_MAX);
+	longest[BAN_NICK_MAX] = 0;
+	for (list = LOCAL_COPY(channels ? channels : "*"); (chan = next_in_comma_list(list, &list)) && *chan; )
+		fits = fits && ban_line(NULL, chan, longest, 1, listbuf);
+	if (!fits || !ban_part_ok(uh, BAN_USERHOST_RESERVED) || !*stuff->host ||
+	    !ban_part_ok(stuff->host, BAN_USERHOST_RESERVED))
 	{
 		say("The user@host of %s cannot be used in a shitlist mask; shitlist not changed", nick);
 		return;
 	}
-	snprintf(listbuf, sizeof listbuf, "*%s@%s", uh, stuff->host);
-	add_to_a_list(listbuf, thetype, "*", channels, reason, shit);
+	add_to_a_list(listbuf + 2, thetype, "*", channels, reason, shit);
 }
 
 void add_userhost_to_userlist(char *nick, char *uhost, char *channels, char *passwd, unsigned int flags) 

@@ -476,18 +476,20 @@ char *cluster_ban(char *nick, char *userhost)
  * The MODE line that sets mask, taking the op from nick first when deop
  * is set, in line (BAN_LINE_SIZE bytes).  The server code cuts a longer
  * line, and the mask at its end with it: refuse that, and tell the user.
+ * With line NULL, only check, quietly.
  */
 int ban_line(char *line, const char *channel, const char *nick, int deop, const char *mask)
 {
 	int n;
 
 	if (deop)
-		n = snprintf(line, BAN_LINE_SIZE, "MODE %s -o+b %s %s", channel, nick, mask);
+		n = snprintf(line, line ? BAN_LINE_SIZE : 0, "MODE %s -o+b %s %s", channel, nick, mask);
 	else
-		n = snprintf(line, BAN_LINE_SIZE, "MODE %s +b %s", channel, mask);
+		n = snprintf(line, line ? BAN_LINE_SIZE : 0, "MODE %s +b %s", channel, mask);
 	if (n > 0 && n < BAN_LINE_SIZE)
 		return 1;
-	say("The ban for %s on %s does not fit in a MODE line; no ban set", nick, channel);
+	if (line)
+		say("The ban for %s on %s does not fit in a MODE line; no ban set", nick, channel);
 	return 0;
 }
 

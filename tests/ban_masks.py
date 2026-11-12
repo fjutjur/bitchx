@@ -458,6 +458,30 @@ class BanMasks(Fixture, unittest.TestCase):
                     self.assertIn(b"cannot be used in a shitlist mask", output)
                     self.assertNotIn(b"@" + host[:20].encode(), listing)
 
+    def test_addshit_mask_at_the_limit(self):
+        # "MODE #c -o+b <64-byte nick> *!*u@<host>" is 510 bytes with a
+        # host of 427: such an entry is taken and enforced; one more
+        # byte and it is refused.  A list of channels is checked one
+        # channel at a time, as the bans are sent.
+        c = self.client
+        synced = (b":s 353 bxreview = #c :@bxreview\r\n:s 366 bxreview #c :End\r\n"
+                  b":s 324 bxreview #c +nt\r\n:s 368 bxreview #c :End\r\n"
+                  b":s 349 bxreview #c :End\r\n")
+        self.join_as_op([], listed=synced)
+        channels = ",".join(f"#channel{n:02}" for n in range(20))
+        for target, host, taken in (("#c", "h" * 427, True), ("#c", "g" * 428, False),
+                                    (channels, "k" * 220, True)):
+            nick = host[0] * 64
+            with self.subTest(channels=target[:10], host=len(host)):
+                lines, output = self.sent([f"/addshit sh {target} 3 bye"],
+                                          f":s 302 x :sh=+u@{host}\r\n".encode())
+                self.assertEqual(b"cannot be used in a shitlist mask" in output, not taken, output[-800:])
+                if target == "#c":
+                    lines, output = self.sent([], f":{nick}!u@{host} JOIN #c\r\n".encode())
+                    mask = f"*!*u@{host}".encode()
+                    self.assertEqual([c[2] for c in self.changes if c[1] == b"b"],
+                                     [mask] if taken else [])
+
     def test_join_flood(self):
         c = self.client
         c.command("/set FLOOD_PROTECTION ON")
