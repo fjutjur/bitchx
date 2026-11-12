@@ -370,12 +370,15 @@ ChannelList *chan = NULL;
 			if ((!nick_isop(Nick) || get_cset_int_var(chan->csets, KICK_OPS_CSET)) && HAS_USERHOST(Nick->host))
 			{
 				char *ban, *u, *h;
+				char line[BAN_LINE_SIZE];
 				u = LOCAL_COPY(Nick->host);
 				h = strchr(u, '@');
 				*h++ = 0;
+				/* ban_it() and ban_line() refuse a mask that cannot be sent whole */
 				ban = ban_it(Nick->nick, u, h, Nick->ip);
-				if (!ban_is_on_channel(ban, chan) && !eban_is_on_channel(ban, chan))
-					send_to_server("MODE %s +b %s", chan->channel, ban);
+				if (ban && !ban_is_on_channel(ban, chan) && !eban_is_on_channel(ban, chan) &&
+				    ban_line(line, chan->channel, Nick->nick, 0, ban))
+					send_to_server("%s", line);
 			}
 		}
 	}
@@ -412,7 +415,7 @@ int BX_flood_prot(char *nick, char *userhost, enum flood_type flood_type, int ig
 					if (kick_on_flood && (Nick = find_nicklist_in_channellist(nick, chan, 0)))
 					{
 						if (chan->have_op && (!Nick->userlist || (Nick->userlist && !(Nick->userlist->flags & ADD_FLOOD))))
-							if (!nick_isop(Nick) || get_cset_int_var(chan->csets, KICK_OPS_CSET))
+							if ((!nick_isop(Nick) || get_cset_int_var(chan->csets, KICK_OPS_CSET)) && ban_nick_ok(nick))
 								send_to_server("KICK %s %s :\002%s\002 flooder", chan->channel, nick, flood_table[flood_type].text);
 					} 
 				}
@@ -428,8 +431,9 @@ int BX_flood_prot(char *nick, char *userhost, enum flood_type flood_type, int ig
 				{
 					if (chan->have_op && (Nick = find_nicklist_in_channellist(nick, chan, 0)))
 					{
+						/* A KICK goes to one whole nick (see ban_nick_ok()) */
 						if ((!Nick->userlist || (Nick->userlist && !(Nick->userlist->flags & ADD_FLOOD))))
-							if (!nick_isop(Nick) || get_cset_int_var(chan->csets, KICK_OPS_CSET))
+							if ((!nick_isop(Nick) || get_cset_int_var(chan->csets, KICK_OPS_CSET)) && ban_nick_ok(nick))
 								send_to_server("KICK %s %s :\002%s\002 flooder", chan->channel, nick, flood_table[flood_type].text);
 					}
 				}
@@ -441,6 +445,16 @@ int BX_flood_prot(char *nick, char *userhost, enum flood_type flood_type, int ig
 	/* fjutjur (FJU-57): uh goes into a /TIMER command line below */
 	if (!uh || strpbrk(uh, " \t\r\n;"))
 		return 0;
+	/*
+	 * The checks of a ban mask (banlist.c): from "*@*" this made
+	 * "*!**@*", which ignores everyone, and a mask cut to fit tmp
+	 * would be a different one.
+	 */
+	if (!ban_userhost_ok(uh) || strlen(uh) + 40 > sizeof tmp)
+	{
+		say("The user@host of %s cannot be used in an ignore mask; not ignored", nick);
+		return 0;
+	}
 	snprintf(tmp, sizeof tmp, "*!*%s", uh);
 	old_window_display = window_display;
 	window_display = 0;

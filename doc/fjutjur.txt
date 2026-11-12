@@ -38,9 +38,29 @@ Differences you may notice
  - Nicks that no IRC server allows (containing a space, ',', ';' or '$',
    or starting with your command character) are not offered by nick
    completion, ^R or ^].
- - /mop and the other mode commands drop a batch whose MODE line would
-   not fit in a buffer (only possible with nicks far longer than any
-   server allows); nicks in the same batch are then not changed either.
+ - /mop and the other mode commands start a new MODE line before one
+   would be longer than the 510 bytes a line may have, and leave out a
+   nick or ban that does not fit even on a line of its own (only
+   possible with nicks or bans far longer than any server allows),
+   saying so.  /unban and /tban batch their bans the same way; a ban
+   left out stays listed and can be tried again.  /mb puts no more bans
+   in a line than NUM_BANMODES.  (BitchX does not read the server's
+   MODES limit; set NUM_BANMODES and NUM_OPMODES to suit.)
+ - Ban masks made from what the server says about a user (/ban, /kb and
+   its siblings, /mb, /fuck and its shitlist entry, the automatic bans
+   for floods, protected users, lame idents and zmodem) are sent whole
+   or not at all.  BitchX says when it does not ban: when the nick, user
+   or host holds a space, a control character, a comma, '!', '@', a
+   wildcard ('*', '?', and in the user or host '%' or '\'), when the
+   nick starts with ':' or is longer than 64 bytes, when the mask would
+   be too long, or when its MODE line would be longer than 510 bytes.
+   The same applies to bans from the shitlist and the ban list.  Until
+   now such a mask was cut to fit, and a mask cut before its host banned
+   the user from every host.  A kick that goes with an automatic ban, or
+   with /kb, is still sent when only the mask is refused, but never to a
+   nick that is not one whole nick ("alice,bob" would kick two users).
+   The same checks apply to the ignore that flood protection sets (from
+   "*@*" it used to ignore everyone) and to /addshit of a nick.
  - Wildcard patterns with \[ \] groups have a work limit: a pattern whose
    alternatives would need more than 4096 sub-matches stops matching.
    Ordinary patterns are far below it.

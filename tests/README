@@ -100,7 +100,8 @@ What is covered
    and dcc_erase_hook (DCC GET, resume, rename, short and failed writes).
  - Parsing of hostile input: network_regression (malformed and overlong
    server lines, ANSI expansion), display-boundaries (screen and UTF-8
-   width code), identd-request, test_sasl.
+   width code), identd-request, test_sasl, ban_masks (ban masks made
+   from hostile nicks, users and hosts).
  - Server handling: server_hook_identity (hooks that delete or replace
    servers), nonblocking and nonblocking_runtime (pending connects,
    timeouts, reconnects).

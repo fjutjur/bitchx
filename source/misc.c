@@ -700,13 +700,20 @@ int t = 0;
 				get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET) && HAS_USERHOST(nick->host) && !nick->sent_kick++)
 			{
 				char *t1, *host, *banstr;
+				char line[BAN_LINE_SIZE];
 				t1 = LOCAL_COPY(nick->host);
 				host = strchr(t1, '@');
 				*host++ = 0;
-				banstr = ban_it(nick->nick, t1, host, nick->ip);
-				send_to_server("MODE %s -o+b %s %s", chan->channel, nick->nick, banstr); 
-				send_to_server("KICK %s %s :\002Join flood\002 (%d joins in %dsecs of %dsecs)", chan->channel, nick->nick, get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET), t, get_cset_int_var(chan->csets, JOINFLOOD_TIME_CSET));
-				if (get_int_var(AUTO_UNBAN_VAR))
+				/* A mask that cannot be sent whole is not; the kick still is, to a whole nick */
+				if ((banstr = ban_it(nick->nick, t1, host, nick->ip)) &&
+				    ban_line(line, chan->channel, nick->nick, 1, banstr))
+					send_to_server("%s", line);
+				else
+					banstr = NULL;
+				/* ban_it() has said so when the nick is not one whole nick */
+				if (ban_nick_ok(nick->nick))
+					send_to_server("KICK %s %s :\002Join flood\002 (%d joins in %dsecs of %dsecs)", chan->channel, nick->nick, get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET), t, get_cset_int_var(chan->csets, JOINFLOOD_TIME_CSET));
+				if (banstr && get_int_var(AUTO_UNBAN_VAR))
 					add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, chan->channel, banstr), NULL, current_window->refnum, "join-flood");
 			}
 			break;
@@ -2970,7 +2977,7 @@ static void cluster_ipv6 (char *host)
  * Set by cluster() when the host did not fit its result.  A caller that
  * must not use a cut mask looks at this right after the call.
  */
-static int cluster_cut;
+int cluster_cut;
 
 char *cluster (char *hostname)
 {
@@ -3900,8 +3907,10 @@ int	count = 0,
 	sortl = sorted_nicklist(chan, sorted);
 	for (nicks = sortl; nicks; nicks = nicks->next)
 	{
-		sprintf(modebuf, "%s!%s", nicks->nick,
-		      nicks->host ? nicks->host : "<UNKNOWN@UNKNOWN>");
+		/* Too long for any real nick!user@host, and room for an ip */
+		if (snprintf(modebuf, sizeof modebuf - 64, "%s!%s", nicks->nick,
+		      nicks->host ? nicks->host : "<UNKNOWN@UNKNOWN>") >= (int)sizeof modebuf - 64)
+			continue;
 		if (msg == 7 && nicks->ip)
 		{
 			strcat(modebuf, space); 
@@ -3929,7 +3938,8 @@ int	count = 0,
 				}
 				case 5:	 /* mass kick */
 				{
-					if (!isme(nicks->nick))
+					/* One whole nick, and short: msgbuf is checked after */
+					if (!isme(nicks->nick) && ban_nick_ok(nicks->nick))
 					{
 						if (*msgbuf)
 							strcat(msgbuf, ",");
@@ -3937,7 +3947,9 @@ int	count = 0,
 						num_kicks++;
 					} else 
 						count--;
-					if ((get_int_var(NUM_KICKS_VAR) && (num_kicks == get_int_var(NUM_KICKS_VAR))) || strlen(msgbuf) >= 450)
+					if ((get_int_var(NUM_KICKS_VAR) && (num_kicks == get_int_var(NUM_KICKS_VAR))) ||
+					    strlen(msgbuf) + strlen(chan->channel) + strlen((args && *args) ? args : "-=punt=-") +
+					    BAN_NICK_MAX + 9 > MAX_PROTOCOL_SIZE)
 					{
 						my_send_to_server(server, "KICK %s %s :%s", chan->channel,
 							       msgbuf, (args && *args) ? args :
@@ -3966,10 +3978,13 @@ int	count = 0,
 				case 1:
 				case 2:
 				{
+					if (!ban_nick_ok(nicks->nick))
+						break;
 					if (*msgbuf)
 						strcat(msgbuf, ",");
 					strcat(msgbuf, nicks->nick);
-					if (strlen(msgbuf)+strlen(args) >= 490)
+					/* Sent while the longest nick still fits the line */
+					if (strlen(msgbuf) + strlen(args) + BAN_NICK_MAX + 11 > MAX_PROTOCOL_SIZE)
 					{
 						put_it("%s", convert_output_format(fget_string_var((msg == 1)?FORMAT_SEND_MSG_FSET:FORMAT_SEND_NOTICE_FSET), "%s %s %s %s", update_clock(GET_TIME),msgbuf, get_server_nickname(from_server), args));
 						my_send_to_server(server, "%s %s :%s", (msg == 1) ? "PRIVMSG" : "NOTICE", msgbuf, args);

@@ -208,9 +208,9 @@ char * convert_flags(unsigned long flags)
 void prepare_addshit(UserhostItem *stuff, char *nick, char *args)
 {
 	char *uh;
-	char *channels, *reason;
-	char listbuf[BIG_BUFFER_SIZE+1];
-	int thetype = 0, shit = 0;
+	char *channels, *reason, *list, *chan;
+	char listbuf[BIG_BUFFER_SIZE+1], longest[BAN_NICK_MAX+1];
+	int thetype = 0, shit = 0, fits = 1;
 	
 	if (!stuff || !stuff->nick || !strcmp(stuff->user, "<UNKNOWN>") || my_stricmp(stuff->nick, nick))
 	{
@@ -227,8 +227,23 @@ void prepare_addshit(UserhostItem *stuff, char *nick, char *args)
 	
 	uh = clear_server_flags(stuff->user);
 	while (strlen(uh) > 7) uh++;
-	snprintf(listbuf, sizeof listbuf, "*%s@%s", uh, stuff->host);
-	add_to_a_list(listbuf, thetype, "*", channels, reason, shit);
+	/*
+	 * The shitlist bans and ignores with this mask: the checks of a ban
+	 * mask (banlist.c), and room on each channel for the MODE line that
+	 * sets it on a nick as long as any.
+	 */
+	snprintf(listbuf, sizeof listbuf, "*!*%s@%s", uh, stuff->host);
+	memset(longest, 'n', BAN_NICK_MAX);
+	longest[BAN_NICK_MAX] = 0;
+	for (list = LOCAL_COPY(channels ? channels : "*"); (chan = next_in_comma_list(list, &list)) && *chan; )
+		fits = fits && ban_line(NULL, chan, longest, 1, listbuf);
+	if (!fits || !ban_part_ok(uh, BAN_USERHOST_RESERVED) || !*stuff->host ||
+	    !ban_part_ok(stuff->host, BAN_USERHOST_RESERVED))
+	{
+		say("The user@host of %s cannot be used in a shitlist mask; shitlist not changed", nick);
+		return;
+	}
+	add_to_a_list(listbuf + 2, thetype, "*", channels, reason, shit);
 }
 
 void add_userhost_to_userlist(char *nick, char *uhost, char *channels, char *passwd, unsigned int flags) 
@@ -1049,7 +1064,7 @@ NickList *check_auto(char *channel, NickList *nicklist, ChannelList *chan)
 	ShitList *shitptr = NULL;
 	UserList *userptr = NULL;
 	ChannelList *chan_ptr =  NULL;
-	char *ban;
+	char *ban, line[BAN_LINE_SIZE];
 	
 	if (!channel || !*channel || !nicklist)
 		return NULL;
@@ -1098,9 +1113,10 @@ NickList *check_auto(char *channel, NickList *nicklist, ChannelList *chan)
 				break;
 			case 3: /* kick ban the offender */
 			case 4:	/* perm ban on offender */
-				if (nicklist->sent_deop < 4)
+				if (nicklist->sent_deop < 4 && ban_nick_ok(nicklist->nick) &&
+				    ban_line(line, channel, nicklist->nick, 1, shitptr->filter))
 				{
-					send_to_server("MODE %s -o+b %s %s", channel, nicklist->nick, shitptr->filter);
+					send_to_server("%s", line);
 					nicklist->sent_deop++;
 					nicklist->sent_deop_time = now;
 					if (get_int_var(AUTO_UNBAN_VAR) && shitptr->level != 4)
@@ -1283,13 +1299,19 @@ int check_prot(char *from, char *person, ChannelList *chan, BanList *thisban, Ni
 					send_to_server("MODE %s -o %s", chan->channel, from);
 				else 
 				{
-					char *h, *u;
+					char *h, *u, *mask;
+					char line[BAN_LINE_SIZE];
 					u = LOCAL_COPY(kicker->host);
 					h = strchr(u, '@');
 					*h++ = 0;
-					send_to_server("MODE %s -o+b %s %s", chan->channel, kicker->nick, ban_it(kicker->nick, u, h, kicker->ip));
-					if (get_int_var(AUTO_UNBAN_VAR))
-						add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, chan->channel, ban_it(kicker->nick, u, h, kicker->ip)), NULL, -1, "auto-unban");
+					/* ban_it() and ban_line() refuse a mask that cannot be sent whole */
+					if ((mask = ban_it(kicker->nick, u, h, kicker->ip)) &&
+					    ban_line(line, chan->channel, kicker->nick, 1, mask))
+					{
+						send_to_server("%s", line);
+						if (get_int_var(AUTO_UNBAN_VAR))
+							add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, chan->channel, mask), NULL, -1, "auto-unban");
+					}
 				}
 			}
 			if (user->flags & PROT_KICK)

@@ -223,14 +223,26 @@ int annoy_kicks(int list_type, char *to, char *from, char *ptr, NickList *nick)
 			malloc_sprintf(&buffer, "KICK %s %s :%s", to, from, "autokick for CAPS LOCK");
 		else if (strstr(ptr, "0000027fed"))
 		{
-			char *host = NULL, *p;
+			char *host = NULL, *p, *mask;
+			char line[BAN_LINE_SIZE];
 			malloc_strcpy(&host, FromUserHost);
 			if ((p = strchr(host, '@')))	/* fjutjur (FJU-57) */
 				*p++ = '\0';
-			send_to_server("MODE %s -o+b %s *!*%s", to, from, cluster(FromUserHost));
-			send_to_server("KICK %s %s :%s", to, from, "\002Zmodem rocks\002");
-			if (get_int_var(AUTO_UNBAN_VAR))
-				add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s *!*%s", from_server, to, cluster(FromUserHost)), NULL, current_window->refnum, "auto-unban");
+			/*
+			 * A mask that cannot be made whole is not sent; the
+			 * kick still is, but only to one whole nick.
+			 */
+			if (!ban_nick_ok(from))
+				say("The nick %s cannot be used in a KICK; not kicked or banned", from);
+			else if ((mask = cluster_ban(from, FromUserHost)) &&
+			    ban_line(line, to, from, 1, mask))
+			{
+				send_to_server("%s", line);
+				if (get_int_var(AUTO_UNBAN_VAR))
+					add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, to, mask), NULL, current_window->refnum, "auto-unban");
+			}
+			if (ban_nick_ok(from))
+				send_to_server("KICK %s %s :%s", to, from, "\002Zmodem rocks\002");
 			new_free(&host);
 			kick_em = 1;
 		}
@@ -1141,8 +1153,22 @@ static	void p_channel(char *from, char **ArgList)
 						"\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a";
 					if (strpbrk(FromUserHost, lame_chars) && HAS_USERHOST(FromUserHost))	/* fjutjur (FJU-57) */
 					{
-						char *host = strchr(FromUserHost, '@') + 1;
-						send_to_server("MODE %s +b *!*@%s\r\nKICK %s %s :\002Lame Ident detected\002", chan->channel, cluster(host), chan->channel, from);
+						char *host = strchr(FromUserHost, '@') + 1, *mask;
+						char line[BAN_LINE_SIZE];
+
+						/*
+						 * A mask that cannot be made whole is not
+						 * sent; the kick still is, to one whole nick.
+						 */
+						if (!ban_nick_ok(from))
+							say("The nick %s cannot be used in a KICK; not kicked or banned", from);
+						else
+						{
+							if ((mask = cluster_ban(from, host)) &&
+							    ban_line(line, chan->channel, from, 0, mask))
+								send_to_server("%s", line);
+							send_to_server("KICK %s %s :\002Lame Ident detected\002", chan->channel, from);
+						}
 					}
 				}
 			}

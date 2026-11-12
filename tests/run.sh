@@ -129,6 +129,7 @@ run python3 tests/format_args.py "$client"
 run python3 tests/xlink_auth.py "$client"
 run python3 tests/userhost_ignore.py "$client"
 run python3 tests/cluster_masks.py "$client"
+run python3 tests/ban_masks.py "$client"
 run python3 tests/help_pager.py "$client"
 run python3 tests/dumb_eof.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
