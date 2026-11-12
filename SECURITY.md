@@ -64,7 +64,8 @@ are not treated as new reports:
 
 `doc/threat-model.txt` describes what the fork defends against.
 
-## How the fork is made
+## Review
 
-The owner directs the fork, which is written with AI coding agents.
-No independent human security audit has been done.
+The code has been reviewed and reworked by Fable, Opus, Sonnet and
+astra, under the owner's direction. No independent human security audit
+has been done. /sigh

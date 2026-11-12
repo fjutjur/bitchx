@@ -1,7 +1,7 @@
 Releases of the FJUTJUR fork of BitchX 1.2.1
 ============================================
 
-Upstream history up to eaf6456 (2019-12-28) is in doc/Changelog,
+Upstream history up to eaf6456 (2019-12-28) is in doc/changelog,
 unchanged.
 
 Version numbers: patch = fixes only, minor = new or changed behavior,
@@ -51,7 +51,7 @@ Unreleased
  Build
 
  - Source layout: the installed data files are in data/, the upstream
-   Changelog is in doc/, and install-sh, mkinstalldirs and
+   Changelog is doc/changelog, and install-sh, mkinstalldirs and
    gitversion.sh are in macros/.  Installed files are unchanged.
 
 
