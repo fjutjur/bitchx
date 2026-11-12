@@ -103,10 +103,6 @@ SHLIB_LD = @SHLIB_LD@
 SHLIB_CFLAGS = @SHLIB_CFLAGS@
 SHLIB_SUFFIX = @SHLIB_SUFFIX@
 
-# This command will be used to install the BitchX files on Win32/OS2EMX
-# systems.
-WINNT_INSTALL = @WINNT_INSTALL@
-
 # This program allows you to use screen/xterm's to put new BitchX windows
 # on new screen/xterm windows.
 INSTALL_WSERV = @INSTALL_WSERV@

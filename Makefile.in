@@ -23,7 +23,6 @@
 #   distclean		- remove all files geneated by compilation/installation
 #   bxconf		- compiles and runs bx-configure
 #   distrib		- makes a tarball of the BitchX binaries
-#   windistrib		- makes a tarball of the BitchX binaries on Win32
 #   package		- makes a tarball of the BitchX source
 #   depend		- computes the dependencies
 
@@ -120,10 +119,6 @@ PLUGINDIR = @PLUGINDIR@
 SHLIB_LD = @SHLIB_LD@
 SHLIB_CFLAGS = @SHLIB_CFLAGS@
 SHLIB_SUFFIX = @SHLIB_SUFFIX@
-
-# This command will be used to install the BitchX files on Win32/OS2EMX
-# systems.
-WINNT_INSTALL = @WINNT_INSTALL@
 
 # This program allows you to use screen/xterm's to put new BitchX windows
 # on new screen/xterm windows.
@@ -240,7 +235,6 @@ installirc: installdirs $(_VERSION_)
 	$(INSTALL_DATA) $(top_srcdir)/BitchX.quit $(DESTDIR)$(IRCLIB)/$(DEFAULT_BITCHX_QUIT_FILE)
 	$(INSTALL_DATA) $(top_srcdir)/BitchX.reasons $(DESTDIR)$(IRCLIB)/$(DEFAULT_BITCHX_KICK_FILE)
 	$(INSTALL_DATA) $(top_srcdir)/BitchX.kill $(DESTDIR)$(IRCLIB)/$(DEFAULT_BITCHX_KILL_FILE)
-	$(WINNT_INSTALL)
 
 install_local: all local_installdirs installdll_local
 	$(INSTALL) source/$(_VERSION_)$(EXEEXT) $(local_dir)/bin/$(VERSION)$(EXEEXT)
@@ -345,10 +339,6 @@ distrib: export source/$(_VERSION_)$(EXEEXT)
 	strip --strip-all $(_VERSION_)$(EXEEXT); gzip $(_VERSION_)$(EXEEXT)
 	tar -cvf $(VERSION)-bin.tar dll/*$(SHLIB_SUFFIX) \
 		dll/hint/BitchX.hints BitchX.*; gzip $(VERSION)-bin.tar
-
-windistrib: install
-	tar -cvf $(VERSION).tar \"($IRCLIB)\"; gzip $(VERSION).tar
-	tar --use bzip2 -cvf $(VERSION).tar \"($IRCLIB)\"; bzip2 $(VERSION).tar
 
 dep: depend
 
