@@ -1,0 +1,494 @@
+Threat model for the fjutjur build of BitchX
+============================================
+
+This covers master after FJUTJUR-2.1.0 (the tree of FJUTJUR-2.2.0).
+Defences are listed where code or tests support them, with file and
+function references.  "Inherited" means upstream code (eaf6456)
+unchanged by the fork.
+
+BitchX is about 120,000 lines of C from the ircII/EPIC line, written
+between 1990 and 2019.  The fork has fixed the defects it found on the
+paths below.  The whole program has not been audited.  There has been
+no independent audit of any part.  "Defended" means known problems
+were fixed; it does not establish safety.
+
+
+What is trusted
+---------------
+
+ - You, your terminal, your home directory and your BitchX directory
+   (CTOOLZ_DIR, normally ~/.BitchX).
+ - Every script you /LOAD, every plugin you /LOADDLL and every Tcl file,
+   and your own /ON hooks, aliases and formats.  This is trusted code
+   with your full authority to read and write files, run programs
+   (/EXEC, $exec()) and send anything to any server.  It is not
+   sandboxed.  Hostile scripts and plugins are outside this model.
+ - The system: libc, the resolver, OpenSSL and its trust store, and
+   root.
+ - Files loaded at startup: the installed script/bxglobal, saved
+   settings in the BitchX directory, and ~/.bitchxrc or ~/.ircrc
+   (load_scripts() in notice.c).  IRCRC and IRCPATH can point these
+   elsewhere (irc.c).
+
+All socket input is treated as hostile.
+
+
+The common input path
+---------------------
+
+dgets() (newio.c) reads server and DCC CHAT lines.  parse_server()
+(parse.c) splits server lines.  The fork changed both:
+
+ - Lines of 2047 bytes or more are dropped whole (dgets()).  Upstream
+   returned them in pieces and parsed the tail as a new line.
+ - NUL bytes no longer hide later data in the read buffer (dgets()).
+ - Server lines containing CR are dropped (parse_server()).  Command
+   lines split at CR; remote text reaches command lines through timers.
+ - Lines exceeding the buffer during MANGLE_INBOUND conversion are
+   dropped (parse_server()).
+ - The parser keeps the line's source connection when a hook changes
+   the server list (restore_server_source() in parse.c).
+
+Window text passes through strip_ansi() (screen.c, called from the
+line splitter and from status.c and input.c).  It passes only colour
+and attribute escape sequences (CSI ... m), and converts cursor-right
+to spaces.  It removes other CSI sequences, OSC (title) sequences and
+DCS strings.  Bare ESC and 0x9b appear as a reversed '['.  This is
+inherited EPIC code.  The fork fixed argument-parsing overflows and
+preserved valid UTF-8.  Width and wrapping are computed per UTF-8
+character (utf8.c).
+
+
+A hostile or compromised IRC server
+-----------------------------------
+
+Entry points: parse.c (commands), numbers.c (numeric replies), notice.c
+(server notices), who.c, names.c, banlist.c, and through them misc.c,
+status.c and the format code.
+
+A server controls every received line, including message attribution,
+channel membership, nicks, hosts, channel names, topics, modes and bans.
+The client cannot detect false server data.  The fork has fixed cases
+where that data became commands or caused memory errors.
+
+Fixed by the fork, with comments at each fix:
+
+ - Text becoming commands: a JOIN to a "channel" containing a comma,
+   space or control character (p_channel()), an invalid nick in a NICK
+   change (p_nick()), user@host in a timer command (flood.c, misc.c),
+   and nicks offered by completion (input.c).
+ - Missing arguments causing crashes: CAP, AUTHENTICATE, SILENCE,
+   MODE with an empty argument, ban and exempt list entries without
+   a mask, short STATS and WHO replies, and others found by fuzzing
+   parse.c and numbers.c.
+ - Buffers too small: mode compression (p_mode()), batched MODE
+   and KICK lines (banlist.c), channel keys, format expansion headroom
+   (misc.c), and the status bar.
+ - Server times that ctime() or localtime() cannot represent.
+ - USERHOST user and host fields entered a stack buffer and ignore
+   masks unchecked (userhost_ignore() in misc.c).  Masks are now
+   bounded.  Empty fields and fields containing mask syntax are
+   refused.  A reply such as "v=+,u@a" produced the mask "*", matching
+   everybody.
+ - Ban masks made from a nick, user or host the server supplied are
+   sent whole or not at all.  A name holding a space, control
+   character, comma, '!', '@' or wildcard, a mask or MODE line too
+   long, and a kick target that is not one nick are refused or left
+   out (ban_line() and related code in banlist.c).  Previously masks
+   were cut to fit; a cut mask could ban a user from every host.
+ - Ban, ignore and user-list masks made from hosts without a dot,
+   including most IPv6 addresses, became "*" (cluster() in misc.c).
+   Such hosts are now kept whole; an IPv6 address with its first four
+   groups written out gets a /64 mask.
+   The mask uses the server's text and does not match the same network
+   written another way.
+ - The terminal title (XTERM_TITLE, off by default) used unfiltered
+   nick, server and channel names.  clean_xterm_title() in screen.c
+   removes control bytes, CSI sequences and, in a UTF-8 locale,
+   malformed UTF-8 after applying the /SET TRANSLATION table.
+
+Dumb mode (-d, or stdin not a terminal) has no display code.  Its
+output goes through dumb_write() in screen.c, which removes control
+characters the way cat -v shows them, keeps valid UTF-8 and colour
+sequences (while DISPLAY_ANSI is on), and drops a byte from 0x80 to
+0x9f unless it is inside a UTF-8 character in a UTF-8 locale.  Full-
+screen output shows C1 controls (0x80 to 0x9f) from the network in
+reverse instead of sending them on.
+
+Not defended:
+
+ - A server can cause outgoing lines on its connection: PING replies,
+   WHO and USERHOST lookups, rejoin after a kick (AUTO_REJOIN is on
+   by default), reconnect after a KILL (AUTO_RECONNECT is on), and,
+   for channel operators, the flood, deop and ban reactions under
+   "Other IRC users".
+ - A server can disconnect or flood the client, or keep it busy.
+   There are no memory or CPU limits on server-driven activity.
+ - About 470 calls to strcpy, strcat and sprintf remain in source/.
+   Those on the paths above were read; the rest were not individually
+   audited.  Numerics for rarely used server features (links maps,
+   oper views, stats, trace) are the least reviewed part of numbers.c.
+ - Hooks (/ON) and formats run script code on server text.  Scripts
+   passing $-expanded remote text to commands can be made to run
+   commands.  Scripts are trusted; this is a script defect.
+   EXEC_PROTECTION, on by default, refuses /EXEC inside an /ON
+   (exec.c).
+ - There is no defence against a hook that changes state during a
+   command (see the limitations at the end).
+
+
+A network attacker
+------------------
+
+On plaintext connections, an attacker in the path has a hostile
+server's capabilities and can read everything, including server PASS.
+Plaintext is the default without -SSL or a +port.  The compiled-in
+default server list is plaintext.  The client gives no warning.
+SASL PLAIN is never sent on plaintext: p_cap() and p_authenticate()
+in parse.c require is_server_tls_verified().
+
+On TLS connections (tls.c, server.c; described in tls.txt):
+
+ - The certificate is checked after the handshake, before IRC reads
+   or writes (tls_verify_peer(), called from server.c; reads are gated
+   by tls_ready()).  It must match a pin for the host and port, or
+   chain to the system trust store, be in date and match the name
+   entered.  No setting skips this check.
+ - TLS 1.2 is the minimum.  Renegotiation is disabled
+   (tls_client_ctx()).  Ciphers follow system OpenSSL policy.
+ - Stalled handshakes are abandoned after CONNECT_TIMEOUT.
+ - After a refusal, the client does not reconnect to that server
+   automatically.  After a TLS server fails, it tries only another TLS
+   entry (next_server() in server.c).
+ - Saved TLS entries retain their TLS marker.  Omitting -SSL does not
+   downgrade them.
+
+Limits:
+
+ - No revocation checking (CRL or OCSP).
+ - A matching pin overrides chain, name and expiry checks.  /TLS ACCEPT
+   is trust on first use; an attacker present then gets pinned.
+ - No STARTTLS.  TLS is selected before connecting.
+ - No client certificates (SASL EXTERNAL).  PLAIN is the only SASL
+   mechanism.
+ - DNS is unauthenticated.  This does not matter for TLS, which verifies
+   the name entered.  It matters for plaintext.
+ - /NSLOOKUP and AUTO_NSLOOKUP (off by default) use a private resolver
+   in misc.c to parse UDP DNS answers.  The fork bounded record parsing
+   (ar_procanswer()); the rest is inherited.  It falls back to a
+   compiled-in public resolver address if the system lists none.
+ - The built-in SOCKS4/5 client (network.c, enabled by /SET SOCKS_HOST
+   or -S) is inherited.  The fork bounded it: complete reply frames are
+   required, the whole exchange has one CONNECT_TIMEOUT deadline, and
+   the host name in a SOCKS5 reply is not printed.  It uses plaintext
+   to the proxy, which is reached over IPv4, and the proxy sees the
+   destination.  The proxy is honoured in IPv6 builds too.  Server TLS
+   certificate checks still apply through a proxy.  The exchange
+   blocks input until it ends or the deadline passes.
+ - The local address (IRCHOST, -H, /HOSTNAME), if set, is bound for
+   every connect.  If it cannot be bound the connect fails; it does
+   not fall back to the default address.
+
+
+Other IRC users
+---------------
+
+Entry points: p_privmsg() and the notice path (parse.c, notice.c),
+do_ctcp() and its handlers (ctcp.c), flood.c, userlist.c, and
+handle_dcc_offer() (dcc.c) for DCC offers.
+
+Other users control message text, CTCP requests, their nicks and,
+within server restrictions, user names and channel names.
+
+Defended:
+
+ - Message text passes through strip_ansi().
+ - Inline CTCP expansion uses its own buffer (p_privmsg()).
+ - Completion excludes nicks that could act as commands (input.c).
+   Wildcard matching against remote names has a work limit
+   (wild_match() in reg.c).
+ - CTCP INVITE, OPS and UNBAN act only on a named channel on the
+   request's source network (ctcp.c).
+ - CTCP replies are limited to one per CTCP_DELAY (3 seconds) per
+   server while NO_CTCP_FLOOD is on.  Senders exceeding
+   CTCP_FLOOD_AFTER in CTCP_FLOOD_RATE are ignored (do_ctcp(),
+   flood.c).  Both are on by default.
+
+Answered automatically by default (CLOAK is off):
+
+ - VERSION: client version, system name and kernel release from uname().
+ - FINGER: real-name field, login name and idle time.  PING,
+   ECHO (to you only, 60 characters), TIME, USERINFO, CLIENTINFO.
+ - INVITE, OPS, UNBAN, WHOAMI from users outside the user list receive
+   an "Access Denied" notice.
+ /SET CLOAK 1 stops all of these except PING; 2 stops PING as well.
+
+When you are a channel operator the client kicks and bans, by default,
+for CTCP, join, nick, kick and deop floods (FLOOD_KICK, CTCP_FLOOD_BAN,
+KICK_ON_*, DEOP_ON_*).  The user list and shit list (USERLIST,
+SHITLIST: on, empty until entries are added) provide auto-op,
+auto-invite and auto-kick for listed hosts.  This is inherited
+channel-war logic driven by server events.  Users are matched by
+nick!user@host masks, which are only as trustworthy as the server.
+
+User-list passwords use traditional crypt() (checkpass() in ircaux.c).
+Stored fields rejected by crypt() count as mismatches.  When crypt()
+cannot hash, cryptit() stores "*", which matches nothing.  "PASS old new"
+replaces a stored password only if the old password matches
+(change_pass() in userlist.c).
+
+Other inherited features, not reviewed beyond fixes listed in the log:
+
+ - CTCP SED and /ENCRYPT (encrypt.c): keyed XOR, providing no useful
+   encryption.
+ - CDCC/XDCC (cdcc.c): answers remote requests only after packs are
+   offered.
+ - CTCP XLINK (bot link request): refused unless BOT_PASSWD is set and
+   the request carries exactly that password; the DCC BOT offer goes
+   to the sender.
+
+
+DCC
+---
+
+Entry points: handle_dcc_offer(), dcc_create(), the *_socketread
+functions in dcc.c; bot_link.c for /DCC BOT.
+
+Offers arrive as CTCP from another user and specify an address and
+port.  The address is not checked against the sender's host.  Accepting
+connects to that address and reveals your address to the peer.
+Connections require acceptance unless auto-get is on.
+
+Offers you send carry an IPv4 address only: NAT_ADDRESS if usable,
+else the gateway or local address.  When none is known, nothing is
+sent.  0.0.0.0 and 255.255.255.255 are never offered.
+
+Defended:
+
+ - Malformed addresses, ports or sizes, the addresses 0 and
+   255.255.255.255, and ports below 1024 are ignored
+   (parse_offer_params()).
+ - Offered file names are reduced to the last path component, with
+   a leading dot replaced (handle_dcc_offer()).  Files go to DCC_DLDIR,
+   which defaults to your home directory.
+ - Downloads require a regular file owned by you with one link and no
+   final symlink (bx_open_download() in private_file.c).  Automatic GET
+   creates the file exclusively.
+ - GET stops at the offered size and reports short transfers.  Resume
+   checks the local length.
+ - DCC CHAT write errors are reported; the line is not shown as sent
+   (new_dcc_message_transmit()).  On a DCC CHAT over TLS a line that
+   cannot be written closes the chat.  FTP downloads are stored in full
+   or report failure and close the data connection (read_ftp_file()).
+ - The TLS handshake of a DCC runs from the main loop with a deadline
+   of CONNECT_TIMEOUT.  Nothing is written to the DCC until it has
+   finished, and every write to a DCC CHAT or BOT socket uses
+   dcc_write(), which uses TLS when the DCC does.  TLS 1.2 or later is
+   required (tls_require_tls12()).  The TLS objects of a DCC are freed
+   when its socket closes.
+ - Only the main loop frees DCC records.  Hooks and peer disconnects
+   no longer leave dangling records.
+ - DCC CHAT uses the same dgets() limits and display path as server
+   text.
+
+Not defended:
+
+ - DCC is unauthenticated.  Listening sockets accept the first
+   connection from any address as the peer (start_dcc_chat(),
+   start_dcc_send()).
+ - DCC is plaintext unless both sides use -ssl.  DCC over TLS uses
+   anonymous Diffie-Hellman without any certificate check.  It
+   prevents only passive eavesdropping.  Anonymous Diffie-Hellman
+   needs OpenSSL security level 0, so with the default configuration
+   of current systems two BitchX clients cannot negotiate it.
+ - Received file contents are not examined.
+ - Outgoing DCC connects block for up to CONNECT_TIMEOUT.
+ - DCC over IPv6 is not supported; /DCC FTP uses IPv4 only.
+ - /DCC BOT and the bot link (bot_link.c) let linked peers run client
+   commands through tand_command(), which calls the command parser.
+   This is part of the protocol.  The fork bounded descriptors and
+   argument handling.  Linked peers are fully trusted, requiring the
+   same trust as shell access.
+ - /DCC FTP (dcc.c) is an inherited, unreviewed plaintext FTP client.
+
+
+Other local users on a shared host
+----------------------------------
+
+ - Saved settings, aliases, formats, the server list (which may hold
+   passwords), the user list, /SET LOG logs, the away message log
+   (MSGLOG, on by default; logmsg() in lastlog.c), /LASTLOG -FILE,
+   the saved URL list (commands2.c) and the CDCC save file (cdcc.c)
+   use bx_fopen_private() (private_file.c): mode 0600, regular file,
+   owned by you, one link, no final symlink.  The TLS pins file is
+   replaced atomically with mode 0600 (tls.c).
+ - Script files opened with $open(), identd lock files under
+   ~/.identwd (if that directory exists), the ident file of IDENT_FAKE
+   builds, and plugin files use your umask without that check.
+   The BitchX directory is created 0700 on first save (userlist.c);
+   older directories need their mode checked.
+ - /WINDOW CREATE starts wserv through xterm or screen.  It waits on
+   a Unix socket in a new 0700 directory made by mkdtemp() under /tmp.
+   The socket and directory are removed when wserv connects or after
+   ten seconds (create_additional_screen() in screen.c).  No TCP port
+   is opened.  WSERV_PATH is compiled in.
+ - Nothing else in the terminal client uses /tmp.  The native detach
+   listener and cookie files were removed in 2.0.0.
+ - The default load path includes "." (configure.in, IRCPATH).
+   /LOAD and /LOADDLL search the current directory for bare names
+   absent from the BitchX directory.  Do not start BitchX in a
+   directory writable by others.
+ - The built-in ident responder (server.c) is compiled only on Cygwin
+   or with WANT_IDENTD.  The fork bounded and tested its request
+   parsing and reply.  On Linux, by default, the client answers no
+   ident queries; the system's identd, if any, does.
+ - /EXEC and compressed-script loading start child processes with your
+   environment.
+ - Server and SASL passwords remain in memory and, when the server
+   list is saved, on disk in clear text (0600).
+ - With plugins or scripts loaded, all of the above depends on them.
+
+
+Settings that widen the surface
+-------------------------------
+
+Compiled defaults (include/config.h, source/vars.c).
+
+  Setting               Default  When changed
+  INPUT_ALIASES         off      typed lines, including completed
+                                 nicks, are expanded as script
+  EXEC_PROTECTION       on       off: /ON hooks may /EXEC
+  DCC_AUTOGET           off      on: file offers up to
+                                 DCC_MAX_AUTOGET_SIZE are fetched
+                                 unasked; nicks on /DCC EXEMPT are
+                                 fetched unasked even when off
+  DCC_AUTORESUME        off      on: appends to existing files
+  BOT_MODE, BOT_PASSWD  off      on: DCC chats from user-list hosts
+                                 are accepted unasked; XLINK answered
+  CLOAK                 off      on is safer (see above)
+  AUTO_JOIN_ON_INVITE   off      on: anyone can make you join
+  AUTO_NSLOOKUP         off      on: the private resolver runs unasked
+  HTTP_GRAB, FTP_GRAB   off      on: URLs from channel text are stored
+  XTERM_TITLE           off      on: nick, server and channel names
+                                 are written to the terminal title
+                                 with control bytes removed
+                                 (clean_xterm_title() in screen.c)
+  AOP, AINV             off      on: automatic op and invite
+  LOG                   off      on: everything shown goes to a file
+  MSGLOG                on       messages while away go to a file
+  CDCC                  on       inactive until packs are offered
+  DISPLAY_ANSI          on       off: colour sequences are stripped too
+  AUTO_REJOIN,          on       off: the server cannot make you
+  AUTO_RECONNECT                 rejoin or reconnect
+
+
+Build-time facts
+----------------
+
+ - configure tests -fPIE -pie, full RELRO (-z relro -z now),
+   non-executable stack, -fstack-protector-strong,
+   -fstack-clash-protection, -fcf-protection and _FORTIFY_SOURCE (3,
+   else 2, none without optimisation).  Accepted compiler and linker
+   flags go into HARDEN_CFLAGS and HARDEN_LDFLAGS in source/Makefile
+   for BitchX and wserv.  Linux x86_64 with glibc and gcc 12 or later
+   uses all of them.  Other platforms are untested.
+   --disable-hardening passes none.  Plugins do not use these flags.
+ - --without-ssl disables all TLS.  Connections are plaintext, TLS
+   server entries are refused, and SASL PLAIN is never sent.  Without
+   either option, configure enables TLS if it finds OpenSSL.
+   --with-ssl makes missing OpenSSL an error.  OpenSSL older than
+   1.1.0h does not compile.
+ - Plugins (dll/, 21 directories, 17 in the default list) require
+   --with-plugins, as does /LOADDLL.  The fork has not changed or
+   reviewed their source.  Several parse network input (nap, cavlink,
+   fserv, identd, qbx).  They contain about 200 further
+   strcpy/strcat/sprintf calls and are unaudited third-party code.
+ - Tcl (--with-tcl) is off by default.  tcl.c and tcl_public.c are
+   inherited apart from two small fixes.  No test builds them.
+ - --with-socks=4|5 links an external SOCKS library and keeps TCP
+   connects blocking.  It is separate from the built-in SOCKS client
+   and is also untested here.
+ - IPv6 requires --enable-ipv6.  A server name with several addresses
+   is tried address by address, within CONNECT_TIMEOUT.  The fork
+   bounded the IPv6 resolver helpers and fixed the SOCKS branch.  DCC
+   and /DCC FTP are IPv4 only.  Most of the IPv6 code is inherited and
+   has had less review than the IPv4 paths.
+ - The GUI front ends and the OS/2 and native Windows code were removed.
+   Cygwin builds use the Unix layout and are untested.
+ - PUBLIC_ACCESS (config.h, undefined) compiles out /EXEC, logging
+   and file functions for shared installations.  It is inherited
+   and untested here.
+
+
+What the tests cover
+--------------------
+
+tests/run.sh uses a built tree, fixtures compiled with address and
+undefined-behaviour sanitizers, and loopback peers only.  It covers
+private and download file checks, display boundaries (strip_ansi, UTF-8
+width), the ident request parser, SASL framing, hostile server lines
+and private saves (including the message log, /LASTLOG -FILE and the
+URL list), server identity across hooks, nonblocking connects, DCC
+downloads, early EOF and write faults, DCC CHAT and FTP write faults,
+DCC teardown from a hook, ignore commands with over-long and unusable
+USERHOST replies, host masks from cluster(), password checks and
+changes, bot link argument handling, /EHELP, the /EXEC write path,
+the terminal title, dumb-mode output, C1 controls on the display,
+detach removal, TLS pins and policy, TLS connections including
+refusals and pending handshakes, DCC over TLS (handshake deadline,
+writes, teardown), the SOCKS client against fake proxies, local
+address binding, connects to several addresses, DCC offer addresses,
+ban mask checks, XLINK and the userlist password reload.  IPv6 cases
+run only in builds configured with --enable-ipv6.
+window_helper.py and window_real_screen.py cover /WINDOW CREATE but
+are not run by run.sh.
+
+No tests cover: the CTCP handlers other than the password checks of
+IDENT, INVITE and XLINK; flood and user-list actions; the bot link
+beyond argument handling; CDCC; the resolver beyond the IPv6 helpers;
+real SOCKS proxies; /DCC FTP beyond write faults and the control
+connection; Tcl; plugins; most of numbers.c.
+Earlier server-line parser fuzzing led to fixes in the tree.
+The fuzzing harness is absent.
+
+
+Non-goals and known limitations
+-------------------------------
+
+ - No protection from loaded scripts, plugins or Tcl.
+ - Server protection is limited to reviewed cases of text becoming
+   commands or causing memory errors.
+ - No privacy on plaintext connections, and no warning about them.
+ - No DCC peer authentication, with or without -ssl.
+ - No end-to-end encryption, including SED.
+ - No privilege separation or sandbox; one process runs as your uid.
+ - No resource limits against flooding servers or peers.
+ - No audit of all inherited string handling.  source/ holds about
+   470 calls to strcpy, strcat and sprintf.
+ - DCC over TLS has no authentication, and two BitchX clients cannot
+   negotiate it with current OpenSSL defaults.
+ - The built-in SOCKS client sends the destination to the proxy in
+   plaintext and blocks input during the exchange.
+ - DCC listeners accept the first connection from any address.
+ - "." is in the script load path.
+ - Plugins and Tcl are unreviewed.
+ - IPv6 is opt-in at build time and less reviewed than IPv4.
+ - No independent audit; all review was by the fork.
+ - Scripts, plugins and some helpers do not create private files
+   (see above).
+ - There is no defence against a hook that changes state during a
+   command.  Examples: a SEND_TO_SERVER hook that issues /op
+   while an unban batch is being sent, or a STATUS_UPDATE hook that
+   deletes servers.  Several such cases were fixed (server_hook_identity
+   tests them); others may remain.
+ - Layout width can be one column off when a TRANSLATION table
+   replaces a wide character in a UTF-8 locale.
+ - Tested only on Linux x86_64 with gcc.  Other platforms are untested.
+
+
+Reporting a vulnerability
+-------------------------
+
+See SECURITY.md in the top directory.  Report privately to
+fjutjur@fjutjur.io, not in a public issue.  Include the version
+(/version) and how it was built.

@@ -186,7 +186,7 @@ TLS entry with a plaintext one, disconnect it, delete the entry with
 can read and save TLS entries but refuses to connect to them.
 
 The server list may contain passwords.  /SERVER -SAVE writes it with mode
-0600 and refuses unsafe file destinations (see private-files.txt).
+0600 and refuses unsafe file destinations (see fjutjur.txt).
 
 
 SASL PLAIN credentials

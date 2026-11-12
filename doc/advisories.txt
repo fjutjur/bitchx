@@ -1,0 +1,465 @@
+Published BitchX security advisories and their status in this tree
+==================================================================
+
+This file lists every security advisory for BitchX that could be found in
+public sources, and advisories for ircII and EPIC4 where BitchX inherited
+the code.  For each one it says whether the problem is in this tree, and
+gives the evidence.  A status here is about that advisory only.  It does
+not say that no similar bug exists.
+
+
+Method
+------
+
+ - Code state: the tree at a0a60c7 (FJUTJUR-2.1.0 plus later merges).
+   The upstream base is eaf6456 (2019-12-28).  The replays below ran on
+   53371e0; the merges after it were not replayed.
+ - Sources searched: the NVD database through its API, by the keywords
+   BitchX, ircII, EPIC4, EPIC5, "epic irc", ircii-pana and scrollz; the
+   Debian security tracker and bug tracker; Debian, FreeBSD and Gentoo
+   advisories; Bugtraq, Full-Disclosure and oss-security archives;
+   exploit-db; and the Changelog in this tree.  CVE text was read at
+   https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=<id>.
+   Every URL given below was opened in November 2026.
+ - Each status comes from reading the current code and the git history.
+   Upstream history in git starts with the import of 1.1-final (28febcf,
+   2008-02-25).  A fix older than that has no commit.  The entry then
+   cites the Changelog and the code as imported.
+ - Replay: where a trigger was published, or could be built from the
+   advisory text, it was sent from a loopback test server to a client
+   built with AddressSanitizer and UBSan.  The same input was sent to an
+   AddressSanitizer build of the upstream base as a control.  "Replay:
+   clean" means the sanitizer build stayed up and reported nothing.  The
+   control build failed on the three inputs marked "control fails".  The
+   client ran in dumb mode (-d), so screen drawing was not exercised.
+ - Format strings: in a scratch copy, printf format attributes were added
+   to put_it, say, bitchsay, yell, error, serversay, send_to_server and
+   its variants, logmsg, putlog, do_hook, convert_output_format,
+   malloc_sprintf, m_sprintf, dcc_printf, send_ctcp and irc_exit, and the
+   core was compiled with -Wformat-security.  Nine calls pass a
+   non-literal format without arguments.  All nine pass local text: the
+   empty string, compiled-in revision strings, the digraph table and a
+   descriptor list.  None passes text from the network.  This check ran
+   on d707f41; the commits from there to a0a60c7 add output calls, all
+   with literal formats.
+
+Status words:
+
+   fixed upstream   fixed before eaf6456
+   fixed by fork    still present at eaf6456, fixed here
+   not applicable   the affected code or file is not in this tree
+   undetermined     the sources do not say enough to decide
+
+
+Summary
+-------
+
+   Entries                 21
+   fixed upstream          10
+   fixed by fork            3
+   not applicable           5
+   undetermined             3
+   still present            0
+
+ One related weakness that is not itself an advisory is still present.
+ It is in the optional xmms plugin and is described under CVE-2007-4399.
+
+
+BitchX advisories
+-----------------
+
+Bugtraq 1998-05-25 (no CVE).  1998.  source/newio.c, dgets().
+   What:     A line longer than about 2 KB read by dgets() overflowed a
+             buffer.  Reported for 74p4 with a long .plan line read by
+             /finger.
+   Status:   fixed upstream, before the import.
+   Evidence: The maintainer answered that 75 already had the fix.
+             BX_dgets() takes the size of the caller's buffer and copies
+             at most that many bytes less one.  Every caller in source/
+             passes a size no larger than its buffer.
+   Source:   https://seclists.org/bugtraq/1998/May/186
+             https://seclists.org/bugtraq/1998/May/195
+
+CVE-2000-0594.  2000.  source/parse.c, p_invite().
+   What:     An INVITE to a channel whose name holds printf conversions
+             crashed the client.  The name was used as a format string.
+   Status:   fixed upstream, before the import.
+   Evidence: Changelog, 1.0c19 to 1.0a1: "Included RoboHak's patch for
+             the /invite #%s bug as well as numerous other non remote
+             exploitable similar problems."  p_invite() passes the name
+             only as an argument, at 28febcf and now.  See also the
+             format string check under Method.
+   Replay:   clean.  INVITE, KICK, TOPIC, PRIVMSG, NOTICE, NICK, JOIN,
+             PART, QUIT, CTCP and several numerics with %s, %n, %x and
+             %hhn in every field.
+   Source:   https://www.freebsd.org/security/advisories/
+             FreeBSD-SA-00:32.bitchx.asc
+             https://www.exploit-db.com/raw/20060
+
+CVE-2001-0050.  2000.  source/misc.c, ar_procanswer().
+   What:     A crafted DNS answer overflowed the stack.  The length of
+             an A record was taken from the packet and used in a copy
+             into a four-byte variable.  Records of unknown type were
+             not skipped.
+   Status:   fixed upstream, before the import.
+   Evidence: Changelog, 1.0c19 to 1.0a1: "Fix for the DNS bug."  At
+             28febcf and now, an A record whose length is not
+             sizeof(struct in_addr) ends the parse, and the default
+             case skips the record.  Both are the changes in the
+             published patch.  The fork added further bounds on the same
+             parser (555c6ca, af323af, e1214a8).
+   Replay:   not done.  There is no test resolver.
+   Source:   https://seclists.org/bugtraq/2000/Dec/109
+             https://seclists.org/bugtraq/2000/Dec/181
+             https://www.freebsd.org/security/advisories/
+             FreeBSD-SA-00:78.bitchx.asc
+
+Backdoored 1.0c19 tarballs (no CVE).  2002 and 2003.  configure.
+   What:     Copies of ircii-pana-1.0c19.tar.gz served by the project's
+             download site had code added to configure that opened a
+             shell to a remote host.
+   Status:   not applicable.  This was a compromise of a download site,
+             not a bug in the source.
+   Evidence: The added code used setjmp, longjmp, SOCK_STREAM and
+             sleep (3600).  None of these strings occurs in configure,
+             configure.in, aclocal.m4, autogen.sh or Makefile.in here.
+   Source:   https://seclists.org/bugtraq/2002/Jul/0
+             https://seclists.org/bugtraq/2003/Apr/196
+
+CVE-2003-1450.  2003.  source/funny.c, funny_namreply().
+   What:     A 353 (RPL_NAMREPLY) numeric with missing fields crashed
+             the client with a NULL dereference.
+   Status:   fixed upstream, before the import.
+   Evidence: funny_namreply() returns when the channel or the name list
+             is missing, at 28febcf and now.  This is the check from the
+             published patch.
+   Replay:   clean.  353 with zero to four fields.
+   Source:   https://seclists.org/fulldisclosure/2003/Feb/246
+             https://seclists.org/fulldisclosure/2003/Feb/306
+
+CVE-2003-0321.  2003.  Six functions, listed below.
+   What:     Buffer overflows reachable by a malicious server through
+             long nicks, hosts and channel names.
+   Status:   fixed by fork for part 4.  The other five parts are fixed
+             upstream.
+   Evidence: Changelog, 1.1-final: "fixes for buffer handling problems
+             with overlong server reponses (reported by Timo Sirainen)".
+             The security changes of the Debian patch for DSA-306 are
+             all in the code as imported.  Per part:
+             1. source/ctcp.c, send_ctcp().  Returns before alloca()
+                when the target is too long for a reply.  At 28febcf.
+             2. source/numbers.c, cannot_join_channel().  Uses strlcpy
+                and strlcat with the buffer size.  At 28febcf.
+             3. source/misc.c, cluster().  The ident part is cut to ten
+                bytes and the host is appended with strlcat.  At
+                28febcf.
+             4. source/names.c, BX_do_compress_modes().  The upstream
+                fix bounded the two loops by "strlen(nmodes) + 2", but
+                one pass of the second loop appends up to six bytes.
+                At eaf6456 nmodes[16] could still be overrun by a
+                server MODE line when the COMPRESS_MODES channel
+                setting is on.  It is off by default.  Fixed here in
+                b7ad2c0 and 5531a1b: larger buffers and a bound that
+                matches what one pass appends.
+             5. source/notice.c, handle_oper_vision().  Rewritten
+                upstream in df2e250 (2016).  All 32 sscanf() calls in
+                the file give a field width that fits the destination.
+             6. source/banlist.c, ban_it().  Uses snprintf with the
+                buffer size.  At 28febcf.
+   Replay:   clean for parts 1, 2, 3, 4 and 6.  Part 4: control fails
+             (stack overflow of nmodes in BX_do_compress_modes).  Part 5
+             was sent, but it was not confirmed that the oper notice
+             parser was reached.
+   Source:   https://marc.info/?l=bugtraq&m=104766521328322&w=2
+             https://marc.info/?l=bugtraq&m=104852615211913&w=2
+             https://lists.debian.org/debian-security-announce/2003/
+             msg00096.html
+             https://archive.debian.org/debian-security/pool/updates/
+             main/i/ircii-pana/  (ircii-pana_1.0-0c19-1.1.diff.gz)
+
+CVE-2003-0322.  2003.  source/ctcp.c, send_ctcp().
+   What:     "Integer overflow" that lets a server crash the client.
+             The CVE text names no function.  DSA-306 describes it as
+             allocating a negative amount of memory.
+   Status:   fixed upstream, before the import.
+   Evidence: The only length computation changed by the Debian patch
+             for DSA-306 is in send_ctcp(): the buffer length is 500
+             less the length of the target, and was passed to alloca()
+             when negative.  The check is in the code at 28febcf and
+             now.  That this is the bug the CVE means is inferred from
+             the DSA text and the patch.
+   Replay:   clean.  CTCP PING, VERSION, CLIENTINFO, TIME, FINGER,
+             USERINFO, ECHO, ERRMSG and DCC from nicks of 490 to 1900
+             bytes.
+   Source:   https://security-tracker.debian.org/tracker/CVE-2003-0322
+             https://lists.debian.org/debian-security-announce/2003/
+             msg00096.html
+
+CVE-2003-0328.  2003.  source/ctcp.c, send_ctcp().
+   What:     A CTCP request from a very long nick gives a wrong length.
+             Filed for EPIC4.  DSA-306 lists it for BitchX as well.
+   Status:   fixed upstream, before the import.
+   Evidence: Changelog, 1.1-final: "If a rogue server sends us a ctcp
+             request from an extremely large nickname (over about 512
+             bytes), we may attempt to alloca() a negative value".  The
+             code is the same check as for CVE-2003-0322.
+   Replay:   clean.  Same input as CVE-2003-0322.
+   Source:   https://security-tracker.debian.org/tracker/DSA-306-1
+             https://security-tracker.debian.org/tracker/DSA-399-1
+
+CVE-2003-0334.  2003.  source/names.c.
+   What:     "Certain channel mode changes" made the client dump core.
+             The report does not say which.
+   Status:   undetermined.  Believed fixed upstream, before the import.
+   Evidence: The report says the fix went into CVS as names.c revision
+             1.9 on 2003-05-08.  1.1-final is later, and its Changelog
+             has "Fixed segfault with channel mode parsing."  No
+             trigger was published, so the original input could not be
+             sent.  apply_channel_modes() now checks for a missing
+             argument on every mode letter that takes one.
+   Replay:   clean, for what it shows.  MODE and 324 lines with missing,
+             empty, zero, negative and oversized arguments for o, v, b,
+             e, k, l, h and c.
+   Source:   https://marc.info/?l=bugtraq&m=105259643606984&w=2
+
+exploit-db 586 and 950 (no CVE).  2004 and 2005.  Command line.
+   What:     A 2 KB argument after -c overflowed a stack buffer in
+             1.0c19 and 1.0c20cvs.  Local, and only of use against a
+             set-uid binary.  The exploits do not name the buffer.
+   Status:   fixed upstream, before the import.
+   Evidence: parse_args() keeps the -c argument with malloc_strcpy(), at
+             28febcf and now.  The later JOIN is cut to the protocol
+             line length.
+   Replay:   clean.  -c with 2088 to 70000 bytes, without a server and
+             with a loopback server.  The same for -n, -l, -L, -H, -z,
+             -p and a bare argument, without a server.
+   Source:   https://www.exploit-db.com/raw/586
+             https://www.exploit-db.com/raw/950
+
+CVE-2007-3360.  2006 and 2007.  source/parse.c, source/hook.c.
+   What:     A numeric command below zero from the server was used as
+             an index into hook_functions[] in BX_do_hook().  First
+             published as a crash (exploit-db 1947), then as command
+             execution.
+   Status:   fixed upstream, a9267d0.
+   Evidence: parse_server() calls numbered_command() only when the
+             numeric is greater than zero.  BX_do_hook() refuses an
+             index of HOOK_COUNT or more.
+   Replay:   clean.  Numerics -1, -2, -100, -268435455, -2147483648,
+             4294967295 and others, in the line form of exploit-db
+             1947.
+   Source:   https://www.exploit-db.com/exploits/4087
+             https://www.exploit-db.com/raw/1947
+
+CVE-2007-4584.  2007.  source/misc.c, convert_output_format_raw().
+   What:     A long MODE line from the server overflowed a buffer while
+             the line was formatted for display.
+   Status:   fixed upstream, 9beb1dc.
+   Evidence: The output buffer is now allocated per recursion level and
+             grows when less than 100 bytes are free.  The fork bounded
+             the argument buffer as well (a947a89) and kept the headroom
+             after a $-expansion (9be811a).  The strcpy() in p_mode() is
+             safe because a server line is at most 2047 bytes and the
+             buffer is 2049.
+   Replay:   clean.  MODE for the user and for a channel with 1900
+             bytes of %, $, colour codes and ANSI sequences, and lines
+             in the form of the published exploit (repeated address
+             bytes after "MODE nick :aaa").
+   Source:   https://www.exploit-db.com/exploits/4321
+             https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=443544
+             https://security.gentoo.org/glsa/200807-12
+
+CVE-2007-5839.  2007.  source/commands.c, e_hostname().
+   What:     /HOSTNAME and /IRCHOST wrote the output of ifconfig to a
+             file named by tmpnam().  A local user could point that
+             name at another file.
+   Status:   fixed upstream, ee2fe05.
+   Evidence: e_hostname() gets the addresses from get_local_addrs(),
+             which uses getifaddrs() or an ioctl.  It runs no command
+             and writes no file.
+   Source:   https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=449149
+             https://security.gentoo.org/glsa/200807-12
+
+CVE-2007-4399.  2007.  xmms.bx script.
+   What:     The xmms.bx 1.0 script sent the title of the playing song
+             to the server without removing CR and LF.  A crafted file
+             name could add IRC commands.
+   Status:   not applicable.  The script is not in this tree.
+   Related:  The same weakness is still present in the xmms plugin,
+             dll/xmms/xmms.c, command /xmms INFOCHANNEL.  The title
+             from the player is put into a 512-byte stack buffer with
+             sprintf() and sent without removing CR or LF.
+             vsend_to_server() does not remove them either.  The
+             plugin is not in the default plugin list and builds only
+             against the XMMS 1 library.  It was read, not built or
+             run.
+   Source:   https://seclists.org/fulldisclosure/2007/Aug/211
+
+CVE-2007-5922.  2007.  Cypress 1.0k script, modules/mdop.m.
+   What:     A copy of the Cypress script on a download site had a file
+             added that mailed host and account data to a fixed address.
+   Status:   not applicable.  The added file is not in the copy here.
+   Evidence: script/cyp1.0k.tar.gz has been in the tree since 28febcf.
+             Its sha256 is
+             bfe9a2f94508487d9cc1f5cc4cd376dff5ee22c599741b6d65b15781296a75fb
+             It has 122 files dated 1999 to 2003.  There is no mdop.m.
+             No file contains the strings of the published backdoor:
+             /etc/passwd, /etc/hosts, .bash_history, /tmp/ or the
+             mail address.
+   Source:   https://seclists.org/bugtraq/2007/Nov/89
+
+CVE-2021-29376.  2021.  source/ctcp.c, do_utc(); source/ircaux.c.
+   What:     CTCP UTC with a time that ctime() cannot represent crashed
+             the client.  Any user can send it, to a nick or a channel.
+             The report names BitchX, ircII and ScrollZ and says there
+             was no BitchX fix.
+   Status:   fixed by fork, 5c15d23.
+   Evidence: At eaf6456 BX_my_ctime(), called by do_utc(), passed the
+             NULL from ctime() to chop().  It now returns "(invalid
+             time)" instead.  The same commit covers numerics 317 and
+             329.
+   Replay:   clean.  Control fails (NULL dereference in BX_chop, called
+             from BX_my_ctime and do_utc).
+   Source:   https://www.openwall.com/lists/oss-security/2021/03/24/2
+             https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=986214
+
+
+Advisories for inherited code
+-----------------------------
+
+CVE-2000-0183.  2000.  ircII 4.4, DCC CHAT.
+   What:     A long line from a DCC CHAT peer overflowed a buffer.
+   Status:   not applicable.  The ircII DCC code is not in this tree.
+   Evidence: DCC CHAT lines are read here by BX_dgets() with a limit of
+             2047 bytes into buffers of 2049, and a longer line is
+             dropped (befac62).  What happens to a line after it is
+             read was not reviewed for this table.
+   Source:   https://www.exploit-db.com/raw/19801
+
+CVE-2003-0323.  2003.  ircII 20020912, four places.
+   What:     Overflows through my_strcat(): 1. the CTCP buffer, by
+             inline UTC or SED; 2. cannot_join_channel(); 3. status bar
+             drawing; 4. create_server_list().
+   Status:   fixed by fork for part 1.  Part 2 is fixed upstream.
+             Parts 3 and 4 are not applicable.
+   Evidence: 1. source/ctcp.c, do_ctcp() and do_notice_ctcp().  At
+                eaf6456 the expanded message was written back over the
+                caller's line, which could be shorter.  A message of
+                about 1950 bytes with four inline "UTC 1" requests
+                overran the line buffer in do_server().  Any user could
+                send it.  Fixed in 4b25576 and 59c7211: the callers
+                pass a full-size buffer of their own.
+             2. The same function as CVE-2003-0321 part 2.
+             3. source/status.c differs.  make_status() uses snprintf
+                and justify_status() bounds its padding.  There is no
+                status_make_printable().
+             4. There is no create_server_list() in this tree.
+   Replay:   Part 1: clean.  Control fails (stack overflow of the line
+             buffer in do_server).  Part 2: clean.  Part 3: long runs
+             of control characters and tabs in 001, NICK, TOPIC, 221,
+             305 and 306 were clean, but dumb mode draws no status bar.
+   Source:   https://marc.info/?l=bugtraq&m=104766521328322&w=2
+
+CVE-2003-0324.  2003.  EPIC4 1.0.1, two places.
+   What:     1. userhost_cmd_returned() builds a string with strcpy and
+             strcat.  EPIC4 accepted server lines longer than that
+             buffer.  2. A TAB at the end of a nearly full status bar
+             buffer wrote past it.
+   Status:   not applicable.
+   Evidence: 1. source/who.c has the same function with the same
+                strcpy and strcat into 2049 bytes.  The nick, user and
+                host come from one server line of at most 2047 bytes
+                (a 302 reply, or the line that put the nick on a
+                channel list), and the function adds six bytes to
+                them, so the buffer cannot be overrun.  The function
+                has no bound of its own and depends on that line limit.
+             2. The TAB expansion is not in source/status.c.
+   Replay:   Part 1: clean.  /userhost -cmd answered by 302 lines of
+             about 2030 bytes.
+   Source:   https://marc.info/?l=bugtraq&m=104766521328322&w=2
+
+EPIC4 1.1.7 alpha, MANGLE_INBOUND with ANSI (no CVE).  2003.
+   What:     With mangle_inbound set to ANSI, a PRIVMSG overflowed a
+             heap buffer.  The report gives no function.
+   Status:   undetermined.  It is not known whether BitchX had this
+             bug.
+   Evidence: BitchX has its own BX_strip_ansi().  The fork bounded its
+             numeric arguments (1e06f61) and drops a line that becomes
+             too long while it is converted (3b66033).
+   Replay:   The regression suite sends lines that expand under
+             MANGLE_INBOUND ANSI (tests/network_regression.py).
+   Source:   https://marc.info/?l=bugtraq&m=104766521328322&w=2
+
+CVE-1999-0939.  1999.  EPIC4 pre1.034 to pre2.004.
+   What:     The client "walks off of a string" and crashes.  The
+             advisory names neither the input nor the function.
+   Status:   undetermined.
+   Evidence: None that ties it to code here.  The fork fixed display
+             escapes that read past the end of their input (3b66033),
+             which fits the description, but nothing shows it is the
+             same bug.
+   Source:   https://lists.debian.org/debian-security-announce/1999/
+             msg00027.html
+
+ Two NVD entries matched the searches and are not listed as entries.
+ CVE-1999-0661 covers trojaned copies of several packages, among them
+ ircII 2.2.9, on their download sites.  CVE-2002-0984 is a bug in the
+ Light script for EPIC.  Neither concerns code in this tree.
+
+
+Upstream fixes without an advisory
+----------------------------------
+
+ The Changelog and the upstream commit log record other fixes with a
+ security bearing.  They are fixed upstream by definition.  They were not
+ checked one by one unless they also appear above.
+
+ In git (commit in brackets):
+ - Overflow in say() on a maximum-length client message [93d06b0].
+ - Sanity checking of incoming nicknames [b99118c].
+ - Out-of-bounds access in cryptit() [df8328c, b26e295].
+ - Off-by-one in the FD_SETSIZE check for sockets [bad477f].
+ - FORMAT_DCC output used as a sprintf format [8a04cbe]; format strings
+   in CDCC [a7f2462].
+ - fserv plugin: mkstemp() instead of tmpnam() [718e53d].
+ - Colour codes checked before use [780ac2c].
+ - Crash on .cmsg [ef503e3]; crash on a QUIT from an unexpected source
+   [147ea72].
+ - Group privileges dropped before user privileges on exec [6dc8924].
+
+ Before the import (Changelog only, no commit):
+ - Off-by-one at the end of a buffer in screen.c.
+ - convert_output_format not honouring MAX_RECURSE.
+ - Possible overrun in /away; underrun in reconnect_server().
+ - "Fixed some crashes in parse.c."
+ - Overrun with /set mangle; overrun of the BitchX.url buffer; overflow
+   in uzfopen() at startup; overruns in bot_link.c; overflow on a long
+   topic.
+
+
+Not checked
+-----------
+
+ - Sources not read: the SecurityFocus (BID), OSVDB, Secunia, X-Force
+   and neohapsis links in the NVD records, and the Red Hat, Caldera,
+   Mandrake, Conectiva and Slackware advisories they point to.  The
+   2003 Full-Disclosure link in NVD is dead; the same post was read at
+   seclists.org.  cvedetails.com refused the request.  The NVD and
+   Debian advisory web pages did not return their text; the NVD API and
+   the Debian mailing list were used instead.  An advisory that exists
+   only in one of the unread places is missing here.
+ - No search was made for bugs beyond the advisories.  The fork's own
+   findings are in the git history, not in this file.
+ - The DNS answer parser (CVE-2001-0050) was read, not run.
+ - CVE-2003-0334 has no published trigger.
+ - Status bar and screen drawing were not run: the replay used dumb
+   mode.
+ - Plugins under dll/ were not reviewed, apart from the title handling
+   in dll/xmms/xmms.c.  The format string check did not cover them.
+ - Format strings built at run time and passed with arguments (status
+   formats, timestamps, the /names column format) were not traced.
+ - Bundled archives in script/ other than cyp1.0k.tar.gz were not
+   opened.
+ - Only x86_64 Linux with gcc was built.  Tcl, GUI, SOCKS and builds
+   without TLS were not built for this table, except the control build
+   of the upstream base, which had no TLS.
