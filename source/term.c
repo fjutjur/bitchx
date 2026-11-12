@@ -41,6 +41,7 @@ CVS_REVISION(term_c)
 #endif
 
 #include <sys/ioctl.h>
+#include "utf8.h"
 
 #if defined(HAVE_NCURSES_TERM_H)
 #include <ncurses/term.h>
@@ -645,6 +646,11 @@ int	term_echo (int flag)
  */
 void	term_putchar (unsigned char c)
 {
+	static unsigned char last;
+	static int need;
+	unsigned char sent, before, show = 0;
+	int width, more;
+
 	if (!term_echo_flag)
 	{
 		putchar_x(' ');
@@ -653,6 +659,27 @@ void	term_putchar (unsigned char c)
 	/* Sheer, raving paranoia */
 	if (!(newb.c_cflag & CS8) && (c & 0x80))
 		c &= ~0x80;
+	/*
+	 * What reaches the terminal is the byte after the TRANSLATION
+	 * table, which putchar_x() applies.  0x80 to 0x9f are C1 controls
+	 * on an 8-bit terminal.  In a UTF-8 locale they continue a
+	 * character; one that continues none, or one after 0xc2 (U+0080
+	 * to U+009F, which a UTF-8 terminal acts on as well) is shown
+	 * as a control too.  need counts the bytes the last lead byte
+	 * still wants.  This is how text pasted into the input line is
+	 * echoed, one byte at a time.
+	 */
+	sent = xlate_char(c);
+	before = last;
+	last = sent;
+	more = need;
+	need = sent >= 0xc2 && sent <= 0xf4 ? (sent < 0xe0 ? 1 : sent < 0xf0 ? 2 : 3) :
+	       (sent >= 0x80 && sent < 0xc0 && more > 0) ? more - 1 : 0;
+	if (sent != c && (sent < 0x20 || sent == 0x7f))
+		show = '?';
+	else if (sent >= 0x80 && sent < 0xa0 &&
+		 (!utf8_char("\303\251", &width) || before == 0xc2 || !more))
+		show = (sent | 0x40) & 0x7f;	/* as 0x9b below */
 	/* 
 	 * This mangles all the unprintable control characters
 	 * except for the escape character.  This will only support
@@ -661,7 +688,13 @@ void	term_putchar (unsigned char c)
 	 * While you can use a non-vt100 emulation, the output will
 	 * probably be mangled in several places.
 	 */
-	if (c < 0x20 || c == 0x9b) /* all ctl chars except ESC */
+	if (show)
+	{
+		term_standout_on();
+		putchar_x(show);
+		term_standout_off();
+	}
+	else if (c < 0x20) /* all ctl chars except ESC; 0x9b is above */
 	{
 		term_standout_on();
 		putchar_x((c | 0x40) & 0x7f); /* Convert to printable */

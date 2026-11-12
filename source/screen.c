@@ -93,6 +93,34 @@ static	char	display_altcharset	(int flag);
 
 static	void	put_color		(int, int);
 
+#ifdef TRANSLATE
+/*
+ * putchar_x() puts every byte through the TRANSLATION table as it goes
+ * out, after strip_ansi() has dealt with the controls in the text, and
+ * the table can make a control of a printable byte: most bundled tables
+ * turn 0x80-0x9f into C0 controls, so the 0x9b that ends a UTF-8
+ * character becomes ESC, and NEXT turns 0xc9 into 0x82.  Returns 1 when
+ * the character at ptr, n bytes, would reach the terminal as a control,
+ * or as anything but one whole UTF-8 character from U+00A0 up.
+ */
+static int translated_control(const char *ptr, int n)
+{
+	unsigned char t[5];
+	int i, w;
+
+	if (!translation || n < 1 || n > 4)	/* utf8_char() returns 1-4 */
+		return 0;
+	for (i = 0; i < n; i++)
+		t[i] = transToClient[(unsigned char)ptr[i]];
+	t[n] = 0;
+	if (n == 1)
+		return t[0] < 0x20 || t[0] == 0x7f || (t[0] >= 0x80 && t[0] < 0xa0);
+	return utf8_char((char *)t, &w) != n || (t[0] == 0xc2 && t[1] < 0xa0);
+}
+#else
+#define translated_control(ptr, n) 0
+#endif
+
 static void delchar(char **text, int cnum)
 {
 	int i;
@@ -1376,6 +1404,13 @@ int BX_output_with_count(const char *str, int clreol, int output)
 			 */
 			if (!(n = utf8_char(ptr, &w)))
 				n = w = 1;
+			if (output && translated_control(ptr, n))
+			{
+				/* Untranslated, so that it stays what it is */
+				fputc('?', current_ftarget);
+				ptr += n - 1;
+				n = 0;
+			}
 			while (n--)
 			{
 				if (output)
@@ -2409,6 +2444,25 @@ char *BX_skip_ctl_c_seq(const char *start, int *lhs, int *rhs, int proper)
 #define next_char() (eightbit ? *str++ : (*str++) & 0x7f)
 #define put_back() (str--)
 
+/*
+ * A byte from 0x80 to 0x9f is a C1 control on an 8-bit terminal: 0x9d
+ * starts an OSC (a title, a clipboard write) and 0x90 a DCS, as 0x9b
+ * starts a CSI.  Where a mode would pass the byte to the terminal as it
+ * is, show it as 0x9b always was: in reverse, as the character 0x40
+ * above its low seven bits (0x9d is "]").  The modes that translate it
+ * through gcxlate[] show a plain character and keep doing so.
+ */
+#define put_raw(c) do { \
+	if ((unsigned char)(c) >= 0x80 && (unsigned char)(c) < 0xa0) \
+	{ \
+		output[pos++] = REV_TOG; \
+		output[pos++] = ((c) & 0x7f) | 0x40; \
+		output[pos++] = REV_TOG; \
+	} \
+	else \
+		output[pos++] = (c); \
+} while (0)
+
 char *BX_strip_ansi(const char *str)
 {
 	/*
@@ -2545,6 +2599,18 @@ char *BX_strip_ansi(const char *str)
 		{
 			int width;
 			int bytes = utf8_char(str - 1, &width);
+			/*
+			 * U+0080 to U+009F are the C1 controls, written in
+			 * UTF-8: a UTF-8 terminal acts on them as on the raw
+			 * bytes.  Show them as below.
+			 */
+			if (bytes == 2 && (unsigned char)chr1 == 0xc2 &&
+			    (unsigned char)*str < 0xa0)
+			{
+				put_raw(*str);
+				str++;
+				continue;
+			}
 			if (bytes > 1)
 			{
 				memcpy(output + pos, str - 1, bytes);
@@ -2603,7 +2669,7 @@ char *BX_strip_ansi(const char *str)
 				 */
 				case 4:
 				{
-					output[pos++] = chr;
+					put_raw(chr);
 					break;
 				}
 
@@ -2613,7 +2679,7 @@ char *BX_strip_ansi(const char *str)
 				case 3:
 				{
 					if (termfeatures & TERM_CAN_GCHAR)
-						output[pos++] = chr;
+						put_raw(chr);
 					else
 						output[pos++] = gcxlate[(unsigned char)chr];
 					break;
@@ -2625,7 +2691,7 @@ char *BX_strip_ansi(const char *str)
 				case 2:
 				{
 					if (termfeatures & TERM_CAN_GCHAR)
-						output[pos++] = chr;
+						put_raw(chr);
 					else
 					{
 						output[pos++] = REV_TOG;
@@ -2645,7 +2711,7 @@ char *BX_strip_ansi(const char *str)
 				case 1:
 				{
 					if ((termfeatures & TERM_CAN_GCHAR) || (chr & 0x80))
-						output[pos++] = chr;
+						put_raw(chr);
 					else
 					{
 						output[pos++] = REV_TOG;

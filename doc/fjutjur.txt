@@ -79,6 +79,17 @@ Differences you may notice
    through a symlink is unchanged. Parent directories must be trusted,
    and saves still overwrite in place: keep backups. General script file
    I/O is unchanged. Checked writes require POSIX O_NOFOLLOW support.
+ - C1 controls (bytes 0x80 to 0x9f, and U+0080 to U+009F written in
+   UTF-8) in text from the network no longer reach the terminal: they
+   are shown in reverse, as 0x9b always was (0x9d, which starts a title
+   or clipboard sequence, shows as "]").  This covers the windows, the
+   status line, /LASTLOG, redraws and the input line, every
+   DISPLAY_PC_CHARACTERS setting that passed such bytes on, and
+   characters a TRANSLATION table turns into controls (shown as "?").
+   DISPLAY_PC_CHARACTERS 5, and 2 and 3 on most terminals, still show
+   them as the plain characters of their table.  In the input line a
+   UTF-8 character ending in 0x9b, such as U+015B, is no longer
+   shown as a control.
  - Malformed display escapes stop at the end of their input. ROM glyph
    markers require three digits. With MANGLE_INBOUND ANSI, lines that
    become too long during conversion are dropped as a whole.
