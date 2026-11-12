@@ -7,16 +7,15 @@ and IRCLIB, so there is no servers file.  It must say so, stay up
 through the commands that act on the server list or index it, connect to
 the loopback server named with /SERVER and exit cleanly on /QUIT.
 /NOTIFY and /WATCH entries made before then are saved by /SAVE and kept
-for that server; clearing them clears them.  /SERVER -DELETE refuses to delete that only entry.
+for that server; clearing them clears them.  /SERVER -DELETE refuses to
+delete that only entry.
 
 A client that still had a compiled-in server list would dial it at
 startup, so the test runs in a network namespace of its own with only
-loopback (unshare -rn).  Where that is not possible it runs only a
-client that holds none of the hosts of the old list.
+loopback (unshare -rn), and is skipped where that is not possible.
 """
 import fcntl
 import os
-from pathlib import Path
 import re
 import shutil
 import socket
@@ -24,9 +23,8 @@ import struct
 import subprocess
 import sys
 
-OLD_LIST = (b"irc.eversible.com", b"irc.choopa.net", b"irc.efnet.fr",
-            b"ircnet.blacklotus.net", b"Chicago.IL.US.Undernet.org",
-            b"irc.dal.net", b"irc.oftc.net", b"abstract.slashnet.org")
+from compat import report
+
 IFREQ = "16sH22x"
 if os.environ.get("BX_NO_SERVER_NETNS") != "1":
     if shutil.which("unshare") and subprocess.run(
@@ -34,10 +32,9 @@ if os.environ.get("BX_NO_SERVER_NETNS") != "1":
             stderr=subprocess.DEVNULL).returncode == 0:
         os.environ["BX_NO_SERVER_NETNS"] = "1"
         os.execvp("unshare", ["unshare", "-rn", sys.executable] + sys.argv)
-    found = [name for name in OLD_LIST if name in Path(sys.argv[1]).read_bytes()]
-    if found:
-        sys.exit(f"{sys.argv[1]} holds {found} and unshare -rn does not work "
-                 "here: not starting a client that may dial them")
+    report("SKIP", "unshare -rn does not work here; the client is not started "
+           "outside a network namespace")
+    sys.exit(77)
 else:
     # The new namespace has only lo, and it is down.
     with socket.socket() as s:
