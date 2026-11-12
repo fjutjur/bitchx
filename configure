@@ -12010,7 +12010,7 @@ _ACEOF
 
 
 
-                                                                                                                                            ac_config_files="$ac_config_files Makefile dll/Makefile dll/abot/Makefile dll/acro/Makefile dll/autocycle/Makefile dll/blowfish/Makefile dll/encrypt/Makefile dll/fserv/Makefile dll/hint/Makefile dll/possum/Makefile dll/qmail/Makefile dll/wavplay/Makefile source/Makefile"
+                                                                                                                                  ac_config_files="$ac_config_files Makefile dll/Makefile dll/abot/Makefile dll/acro/Makefile dll/autocycle/Makefile dll/blowfish/Makefile dll/encrypt/Makefile dll/fserv/Makefile dll/hint/Makefile dll/possum/Makefile dll/wavplay/Makefile source/Makefile"
 
           ac_config_commands="$ac_config_commands default"
 
@@ -12559,7 +12559,6 @@ do
   "dll/fserv/Makefile" ) CONFIG_FILES="$CONFIG_FILES dll/fserv/Makefile" ;;
   "dll/hint/Makefile" ) CONFIG_FILES="$CONFIG_FILES dll/hint/Makefile" ;;
   "dll/possum/Makefile" ) CONFIG_FILES="$CONFIG_FILES dll/possum/Makefile" ;;
-  "dll/qmail/Makefile" ) CONFIG_FILES="$CONFIG_FILES dll/qmail/Makefile" ;;
   "dll/wavplay/Makefile" ) CONFIG_FILES="$CONFIG_FILES dll/wavplay/Makefile" ;;
   "source/Makefile" ) CONFIG_FILES="$CONFIG_FILES source/Makefile" ;;
   "default" ) CONFIG_COMMANDS="$CONFIG_COMMANDS default" ;;

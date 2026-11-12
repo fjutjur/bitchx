@@ -2,9 +2,8 @@ Plugins
 =======
 
 The plugins in this directory are inherited from upstream BitchX. The
-qmail plugin is long obsolete. The plugins amp, arcfour, cavlink, cdrom,
-europa, identd, nap, nicklist, pkga, qbx and xmms were removed after
-FJUTJUR-2.2.0.
+plugins amp, arcfour, cavlink, cdrom, europa, identd, nap, nicklist,
+pkga, qbx, qmail and xmms were removed after FJUTJUR-2.2.0.
 
  - They are not built by default. ./configure builds them only when
    --with-plugins or --with-plugins=LIST is given.

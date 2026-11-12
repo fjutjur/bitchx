@@ -953,7 +953,6 @@ dll/encrypt/Makefile
 dll/fserv/Makefile
 dll/hint/Makefile
 dll/possum/Makefile
-dll/qmail/Makefile
 dll/wavplay/Makefile
 source/Makefile ])
 AC_CONFIG_COMMANDS([default],[[ echo timestamp > stamp-h 

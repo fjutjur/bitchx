@@ -148,9 +148,9 @@ MFLAGS = \
 
 ## Makefile starts here.
 
-ALL_PLUGINS = abot acro autocycle blowfish encrypt fserv hint possum qmail wavplay
+ALL_PLUGINS = abot acro autocycle blowfish encrypt fserv hint possum wavplay
 
-#PLUGINS = abot acro autocycle blowfish encrypt fserv hint possum qmail wavplay
+#PLUGINS = abot acro autocycle blowfish encrypt fserv hint possum wavplay
 PLUGINS = @PLUGINS@
 
 .c.o:

@@ -18,9 +18,10 @@ Unreleased
    message; scripts that pass it must drop the flag.  DCC has no
    secure encryption.  Server TLS is unchanged.
  - Plugins amp, arcfour, cavlink, cdrom, europa, identd, nap, nicklist,
-   pkga, qbx and xmms, and the configure checks only they used: XMMS
-   (--with-xmms-prefix, --with-xmms-exec-prefix), MySQL and mlock().
-   The built-in /CDPLAY (--enable-cdrom) is unchanged.
+   pkga, qbx, qmail and xmms, and the configure checks only they used:
+   XMMS (--with-xmms-prefix, --with-xmms-exec-prefix), MySQL and
+   mlock().  The built-in /CDPLAY (--enable-cdrom) is unchanged, and
+   with --with-maildir=PATH the client still counts Maildir mail itself.
  - contrib/ (old patches and archives), debian/ (stale packaging),
    bx-conf/ with "make bxconf", and the upstream FAQ, mailing list,
    site list and sample server list in doc/.  The client still reads
