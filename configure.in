@@ -532,28 +532,6 @@ AC_ARG_WITH(maildir,
   fi
 )
 
-dnl Check for default server list.
-AC_MSG_CHECKING(for default server list)
-AC_ARG_WITH(default-server,
-[  --with-default-server=SERVERNAME[:PORT:PASSWORD:NICK:SERVERNETWORK]
-                          Connect to SERVERNAME by default
-                          Additional servers can be separated by a comma],
-[ case "$withval" in
-    yes)
-      AC_MSG_RESULT(none)
-      ;;
-    no)
-      AC_MSG_RESULT(none)
-      ;;
-    *)
-      addl_servers="`echo "$withval" | sed -e 's/,/ /g'`"
-      AC_MSG_RESULT($addl_servers)
-      AC_DEFINE_UNQUOTED(DEFAULT_SERVER, "$addl_servers", Define a list of default servers here.)
-      ;;
-  esac ],
-AC_MSG_RESULT(none)
-)
-
 AC_MSG_CHECKING(whether to enable IPv6 support)
 AC_ARG_ENABLE(ipv6,
 [  --enable-ipv6           Enable IPv6 support (Linux only)],

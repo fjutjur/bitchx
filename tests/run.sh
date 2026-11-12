@@ -1,6 +1,7 @@
 #!/bin/sh
 # Configured/built tree required. Every client fixture uses temporary settings
-# and an explicit loopback server (or -N for disconnected connect tests).
+# and an explicit loopback server (or -N for disconnected connect tests;
+# no_server names its loopback server with /SERVER).
 #
 # The suite runs at low priority.  Where a systemd user session is usable it
 # also runs in a scope capped at two CPUs and 2G of memory; elsewhere only
@@ -132,6 +133,7 @@ run python3 tests/cluster_masks.py "$client"
 run python3 tests/ban_masks.py "$client"
 run python3 tests/help_pager.py "$client"
 run python3 tests/dumb_eof.py "$client"
+run python3 tests/no_server.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.

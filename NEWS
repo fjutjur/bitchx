@@ -8,6 +8,12 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+Unreleased
+----------
+ - No built-in server list.  Name a server on the command line, in
+   IRCSERVER or in ~/.ircservers; without one BitchX starts unconnected.
+
+
 FJUTJUR-2.2.0 (2026-11-12)
 --------------------------
  Behavior changes are in doc/fjutjur.txt.  Each fix marked "reachable"

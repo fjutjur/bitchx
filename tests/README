@@ -121,8 +121,9 @@ What is covered
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.
- - Server handling: server_hook_identity (hooks that delete or replace
-   servers), server_high_fd (sockets above FD_SETSIZE), nonblocking and
+ - Server handling: no_server (startup with no server known),
+   server_hook_identity (hooks that delete or replace servers),
+   server_high_fd (sockets above FD_SETSIZE), nonblocking and
    nonblocking_runtime (pending connects, timeouts, reconnects).
  - Connects: connect_fallback (a server name with several addresses),
    bind_address (the configured local address), socks_io and

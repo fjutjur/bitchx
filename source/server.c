@@ -2164,6 +2164,12 @@ void	BX_get_connected (int server, int old_server)
 {
 	int i, spawned_server;
 
+	/* No server list: say so and wait for /SERVER. */
+	if (!server_list)
+	{
+		try_connect(server, old_server);
+		return;
+	}
 	for(i=0; i<number_of_servers; i++)
 	{
 		if(get_server_reconnect(i) > 0)
