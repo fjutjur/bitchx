@@ -993,11 +993,7 @@ int 		text_to_process (int proc_index, const char *text, int show)
 	if (write(proc->p_stdin, my_buffer, strlen(my_buffer)) == -1)
 		write_errno = errno;
 
-	/*
-	 * Output can run a WINDOW hook, and a hook can /WAIT for the
-	 * process, which reaps and frees it.  Everything that needs proc
-	 * is done above; from here on only the saved window is used.
-	 */
+	/* a WINDOW hook may /WAIT and free proc: only the saved window from here */
 	message_to(refnum);
 	if (show)
 		put_it("%s%s", get_prompt_by_refnum(refnum), text);

@@ -1633,11 +1633,7 @@ char *BX_plural (int number)
 
 char *BX_my_ctime (time_t when)
 {
-	/*
-	 * fjutjur (FJU-57, BX-01): ctime() returns NULL for a time it
-	 * cannot represent, such as a huge CTCP UTC argument from any
-	 * user.  Never hand NULL to chop() or to our callers.
-	 */
+	/* ctime() is NULL for a time it cannot represent (CTCP UTC) */
 	static char invalid[sizeof "(invalid time)"];
 	char *t = ctime(&when);
 
@@ -2442,11 +2438,7 @@ char salt[3];
 	salt[0] = saltChars[random_number(0) % (sizeof(saltChars) - 1)];
 	salt[1] = saltChars[random_number(0) % (sizeof(saltChars) - 1)];
 	salt[2] = 0;
-	/*
-	 * crypt() returns NULL when it cannot hash, as where DES is not
-	 * available.  The result is stored as the user's password, so
-	 * return one that checkpass() never matches rather than nothing.
-	 */
+	/* crypt() can fail: store a password checkpass() never matches */
 	if (!(cpass = crypt(string, salt)))
 		cpass = "*";
 	return cpass;

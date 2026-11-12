@@ -523,7 +523,7 @@ int tcl_strftime STDVAR
 	BADARGS(3,3, " format time");
 	t = atol(argv[2]);
 	tm1 = localtime(&t);
-	if (tm1 && strftime(buf, sizeof(buf)-1, argv[1], tm1))	/* fjutjur (FJU-57) */
+	if (tm1 && strftime(buf, sizeof(buf)-1, argv[1], tm1))
 	{
 		Tcl_AppendResult(irp, buf, NULL);
 		return TCL_OK;

@@ -57,9 +57,8 @@ CVS_REVISION(irc_c)
 
 
 /*
- * fjutjur: irc_version is what others see (CTCP VERSION, the default quit
- * message, $J for scripts): the release, e.g. BitchX-1.2.1-FJUTJUR-1.0.0.
- * irc_version_full adds the commit between releases; /version and -v show it.
+ * irc_version is what others see (CTCP VERSION, quit, $J): the release.
+ * irc_version_full adds the commit between releases (/version, -v).
  */
 #ifndef PUBLIC_VERSION
 #define PUBLIC_VERSION VERSION
@@ -335,15 +334,8 @@ static SIGNAL_HANDLER(sig_refresh_screen)
 }
 
 /*
- * fjutjur (FJU-57): SIGHUP and SIGTERM used to run irc_exit() inside the
- * handler, that is inside whatever was executing.  When a tmux pane
- * closes, the tty EOF starts one irc_exit() and the SIGHUP a second one,
- * which freed the server buffers twice; a signal that lands inside
- * ctime() deadlocks on glibc's lock and leaves the client stuck forever.
- * The handler now only notes the signal and wakes the main loop through
- * a pipe; io() calls irc_exit().  A second signal while one is pending
- * ends the client at once, so a client that never gets back to the main
- * loop can still be stopped.
+ * SIGHUP and SIGTERM only note the signal and wake io() through a pipe:
+ * irc_exit() is not signal-safe.  A second signal exits at once.
  */
 static volatile sig_atomic_t exit_signal = 0;	/* 1: SIGHUP/SIGTERM, 2: 5x ^C */
 static volatile sig_atomic_t usr1_signal = 0;
@@ -364,10 +356,7 @@ static void wake_main_loop(void)
 
 static SIGNAL_HANDLER(irc_exit_old)
 {
-	/*
-	 * A child forked without exec (file_copy() and the like) inherits
-	 * this handler and the pipe: let the signal end it the default way.
-	 */
+	/* a child forked without exec inherits this: die the default way */
 	if (getpid() != exit_pid)
 	{
 		signal(unused, SIG_DFL);
@@ -381,9 +370,8 @@ static SIGNAL_HANDLER(irc_exit_old)
 }
 
 /*
- * Install an exit-type handler: SIGHUP, SIGTERM and SIGINT are blocked
- * while any of them runs, so they cannot interleave, and there is no
- * SA_RESTART, so a blocking call is interrupted and returns to io().
+ * Exit-type handler: the exit signals block each other; no SA_RESTART,
+ * so a blocking call returns to io().
  */
 static void exit_signal_handler(int sig, sigfunc *handler)
 {
@@ -416,10 +404,8 @@ static void init_exit_pipe(void)
 }
 
 /*
- * in io(), after select(): empty the pipe whenever it is readable, so a
- * byte written after a flag was handled cannot keep select() waking up;
- * then leave if an exit was asked for.  (Exiting from a nested io() is
- * fine: irc_exit() does not return.)
+ * In io(), after select(): drain the pipe so it cannot keep waking
+ * select(), then exit if asked.  irc_exit() does not return.
  */
 static void handle_signal_flags(void)
 {
@@ -437,9 +423,8 @@ static void handle_signal_flags(void)
 }
 
 /*
- * in main()'s loop, between io() turns: SIGUSR1 closes DCCs and EXEC
- * processes, which must not happen under a hook that is paused in a
- * nested io() and still uses them.
+ * From main()'s loop, between io() turns: a hook paused in a nested io()
+ * may still use the DCCs and processes SIGUSR1 closes.
  */
 static void handle_usr1_signal(void)
 {
@@ -480,10 +465,7 @@ void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 	char buffer[BIG_BUFFER_SIZE];
 	static int in_exit = 0;
 
-	/*
-	 * fjutjur (FJU-57): an exit started during the exit (from an EXIT
-	 * hook, or the main loop seeing a signal): the outer call finishes it.
-	 */
+	/* an exit during the exit (EXIT hook, signal): the outer call finishes it */
 	if (in_exit)
 		return;
 	in_exit = 1;
@@ -593,12 +575,12 @@ void irc_quit(char key, char * ptr)
 static SIGNAL_HANDLER(cntl_c)
 {
 
-	/* fjutjur (FJU-57): a forked helper ignores ^C, as it never exits the client */
+	/* a forked helper ignores ^C */
 	if (getpid() != exit_pid)
 		return;
 	if (cntl_c_hit++ >= 4)
 	{
-		/* fjutjur (FJU-57): exit from io(), as for SIGHUP/SIGTERM */
+		/* exit from io(), as for SIGHUP/SIGTERM */
 		if (exit_signal)
 			_exit(1);
 		exit_signal = 2;
@@ -608,7 +590,7 @@ static SIGNAL_HANDLER(cntl_c)
 		kill(getpid(), SIGALRM);
 }
 
-/* fjutjur (FJU-57): the work is done in main(), see handle_usr1_signal() */
+/* the work is done in main(), see handle_usr1_signal() */
 static SIGNAL_HANDLER(sig_user1)
 {
 	if (getpid() != exit_pid)
@@ -670,7 +652,7 @@ int old_strip_ansi = strip_ansi_in_echo;
  *
  * Sanity check:
  *   Supported flags: -b, -l, -v, -c, -p, -f, -F, -L, -a, -S, -z
- *   Native detach flags -B and -R are rejected with migration guidance.
+ *   -B and -R (native detach) are refused.
  *   New (changed) flags: -s, -I, -i, -n
  *
  * Rules:
@@ -1191,11 +1173,7 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
  */
 extern void set_screens (fd_set *, fd_set *);
 
-/*
- * fjutjur (FJU-57): how deep io() is nested now; see tls_user_command().
- * Counted on its own: upstream's 'level' is not undone on the nesting
- * warning's early return.
- */
+/* io() nesting depth, see tls_user_command(); 'level' leaks on early return */
 int io_depth = 0;
 
 void BX_io (const char *what)
@@ -1255,7 +1233,7 @@ void BX_io (const char *what)
 	set_process_bits(&rd);
 	set_socket_read(&rd, &wd);
 	set_nslookupfd(&rd);
-	/* fjutjur (FJU-57): SIGHUP/SIGTERM wake us through this pipe */
+	/* SIGHUP/SIGTERM wake us through this pipe */
 	if (exit_pipe[0] != -1)
 		FD_SET(exit_pipe[0], &rd);
 
@@ -1328,7 +1306,7 @@ void BX_io (const char *what)
 		} 
 	}
 
-	/* fjutjur (FJU-57): signals noted by the handlers, handled here */
+	/* signals noted by the handlers, handled here */
 	if (exit_signal || (rc > 0 && exit_pipe[0] != -1 && FD_ISSET(exit_pipe[0], &rd)))
 		handle_signal_flags();
 
@@ -1538,7 +1516,7 @@ int main(int argc, char *argv[], char *envp[])
 	exit_signal_handler(SIGINT, cntl_c);
 	my_signal(SIGCHLD, child_reap, 0);
 	my_signal(SIGALRM, nothing, 0);
-	exit_signal_handler(SIGUSR1, sig_user1);	/* fjutjur (FJU-57): no SA_RESTART */
+	exit_signal_handler(SIGUSR1, sig_user1);	/* no SA_RESTART */
 	init_output();
 
 	if (!dumb_mode) 
@@ -1626,11 +1604,10 @@ int main(int argc, char *argv[], char *envp[])
 	for (;;)
 	{
 		io("main");
-		handle_usr1_signal();	/* fjutjur (FJU-57) */
+		handle_usr1_signal();
 		/*
-		 * fjutjur (FJU-57): free closed DCCs here, between main-loop
-		 * turns, when no command, hook or DCC code is on the stack.
-		 * (io() also runs nested, and from startup scripts.)
+		 * Free closed DCCs here, with no command, hook or DCC code on the stack
+		 * (io() also runs nested).
 		 */
 		dcc_reap();
 	}

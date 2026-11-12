@@ -50,12 +50,7 @@ static char xmms_volbar[] = "==========";
 
 static int xmms_session = 0;
 
-/*
- * Playlist titles come from tags in media files and are not to be
- * trusted.  Blank out control characters, CR, LF and the CTCP delimiter
- * among them, so that a title can end neither the line sent to the
- * server nor the CTCP it is sent in.
- */
+/* titles come from media tags: blank controls, CR, LF and \001 */
 static char *xmms_title(int pos)
 {
 	char *title = xmms_remote_get_playlist_title(xmms_session, pos);
@@ -290,11 +285,8 @@ BUILT_IN_DLL(xmms_cmd)
 
 				title = xmms_title(pl_pos);
 				/*
-				 * The line goes out as "PRIVMSG <target> :\001ACTION
-				 * <message>\001" and is cut at MAX_PROTOCOL_SIZE.
-				 * Shorten the title until the closing delimiter fits,
-				 * without splitting a UTF-8 character, and send
-				 * nothing if no part of the title fits.
+				 * Shorten the title, on a UTF-8 boundary, until the closing \001 fits
+				 * in MAX_PROTOCOL_SIZE; send nothing if no part of it fits.
 				 */
 				for (;;)
 				{
