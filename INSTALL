@@ -10,32 +10,31 @@ Requirements
  - The terminfo or termcap library, normally from ncurses. Packages
    are named ncurses-devel (Fedora, CentOS, openSUSE) or libncurses-dev
    (Debian, Ubuntu). configure stops if it finds neither.
- - OpenSSL development files, 1.1.0h or later, for server TLS. Without
-   them, or with --without-ssl, the client builds without TLS.
+ - OpenSSL development files, 1.1.0h or later, for server TLS. Use
+   --without-ssl to build without TLS. The minimum version is checked
+   when compiling, not by configure.
  - Tcl development files, only with --with-tcl.
- - python3 and the openssl command, only for make check.
+ - For make check: Python 3.8 or later as python3, with its ssl module,
+   and an openssl command that supports req -addext. See tests/README.
 
 Build
 -----
      ./configure --with-ssl
      make
 
---with-ssl fails if OpenSSL is not found. Without it configure uses
-OpenSSL when present. Run ./configure --help for the full list. The
-options that matter:
+configure enables TLS when its OpenSSL checks pass; --with-ssl makes a
+failed check fatal. Run ./configure --help for all options. The ones
+that matter:
 
  --with-ssl[=PATH]      TLS for server connections; PATH is an OpenSSL
                         prefix.
  --enable-ipv6          IPv6; off by default.
  --with-plugins         build the plugins under dll/.
- --with-tcl             Tcl scripting; most users do not need it.
- --with-termcap         use termcap in preference to terminfo.
+ --with-tcl             Tcl scripting.
+ --with-termcap         require termcap instead of terminfo.
  --disable-hardening    build without the compiler and linker
                         hardening flags; see doc/fjutjur.txt.
  --prefix=DIR           installation prefix, default /usr/local.
-
-configure can be run from another directory to build outside the
-source tree: mkdir obj && cd obj && ../configure --with-ssl
 
 Run from the build tree
 -----------------------
@@ -48,19 +47,22 @@ Test
 ----
      make check
 
-This runs the regression suite against the built client, with
-loopback peers only; see tests/README.
+This runs the regression suite against the built client and its C
+fixtures. Network tests use loopback peers only. See tests/README.
 
 Install
 -------
-make install installs, under the prefix (default /usr/local):
+With the default directories, make install installs:
 
  - the client as bin/BitchX-<version>, with a symlink bin/BitchX;
  - wserv, the helper for /WINDOW CREATE, in lib/bx/;
  - the plugins, if built, in lib/bx/plugins;
- - the scripts, help files and translation tables in lib/bx/;
  - the default quit, kick, kill and ircname files in lib/bx/;
+ - the scripts in lib/bx/script, the help files in lib/bx/help and the
+   translation tables in lib/bx/translation (help files, tables and
+   the manual page are compressed when bzip2 or gzip is available);
  - the manual page in man/man1.
 
-make install_local installs the binary to ~/bin and the default text
-files and plugins to ~/.BitchX. DESTDIR is honoured by make install.
+make install_local copies the client to ~/bin, and BitchX.help and the
+default text files to ~/.BitchX. It installs no plugins and no wserv.
+make install supports DESTDIR.
