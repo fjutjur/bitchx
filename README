@@ -5,44 +5,26 @@ A fork of BitchX 1.2.1, the terminal IRC client, from the SourceForge
 tree at eaf6456 (2019-12-28). Commands, scripting and appearance are
 kept, apart from the changes listed below.
 
-FJUTJUR is the name of the fork's maintainer group; it appears in version
-strings and release tags.
+FJUTJUR is the name of this fork; it appears in version strings and
+release tags.
 
 Changes since upstream
 ----------------------
- - Server TLS verifies the certificate before any IRC traffic is sent: it
-   must match a SHA-256 pin, or chain to the system trust store, be in
-   date and match the host name. TLS 1.2 or later is required. There is
-   no option to skip the check. /TLS PIN and /TLS ACCEPT cover servers the
-   system cannot verify.
- - SASL PLAIN is sent only over verified TLS.
- - Fixes for hostile IRC and DCC input: command injection from server
-   lines, stack and heap overflows, use after free, and overlong or
-   malformed lines.
- - The ignore commands limit the length of masks built from USERHOST
-   replies and check their content. Ban, ignore and userlist masks made
-   from IPv6 and dotless hosts no longer match every host; an IPv6
-   address with its first four groups written out gets a /64 mask.
- - Changing a userlist password requires the correct old password.
-   A failing crypt() no longer crashes the password check.
- - With XTERM_TITLE on, control bytes are removed from the terminal title.
- - DCC downloads stop at the offered size, check resume offsets and
-   report incomplete transfers. Failed writes are reported for DCC CHAT
-   and FTP downloads.
- - Settings, logs, the message log, /LASTLOG -FILE, the URL list, CDCC
-   saves and downloads are written only to regular files owned by the
-   user, never through a final symlink.
- - UTF-8 display widths and wrapping, including wide and combining text.
-   Built-in CP437 formats and artwork are converted on UTF-8 terminals.
- - Server connects and TLS handshakes no longer block input or other
-   servers, except in SOCKS builds.
- - SIGHUP and SIGTERM are handled from the main loop.
- - /WINDOW CREATE reaches its wserv helper over a private Unix socket.
- - configure probes compiler and linker hardening flags and uses those
-   they accept.
- - Native detach and scr-bx removed; use tmux or screen for sessions that
-   must survive closing a terminal.
+ - Server TLS verifies the certificate before any IRC traffic is sent;
+   see doc/tls.txt. SASL PLAIN is sent only over verified TLS.
+ - Input from servers, channels, CTCP and DCC peers is bounded and
+   checked: overflows, command injection, use after free, and control
+   bytes reaching the terminal are fixed.
+ - Files the client writes are checked: regular, owned, no final
+   symlink, mode 0600.
+ - Server connects and DCC TLS handshakes no longer block input
+   (through a SOCKS proxy the wait is bounded). Binding the configured
+   local address fails closed.
+ - Native detach and scr-bx are removed (use tmux or screen). Code for
+   OS/2, native Windows and the GTK and PM front ends is removed.
  - Regression suite under tests/, run by make check.
+ NEWS lists the changes by release; doc/fjutjur.txt describes the
+ differences you may notice.
 
 What it does not do
 -------------------
@@ -58,6 +40,7 @@ Build and run
  protector and others) with the compiler and linker in use and passes
  those they accept. --disable-hardening builds without them.
  Only Linux x86_64 with gcc and glibc has been built and tested.
+ IPv6 is off unless you configure with --enable-ipv6.
 
      ./configure --with-ssl
      make
@@ -75,11 +58,9 @@ Build and run
 
 How it is made
 --------------
- The owner directs the fork; AI coding agents write it. Changes use small
- topic branches and are tested against loopback test servers, with ASan
- and UBSan where the compiler has them. A second model independently
- reviews them before or after merging. No independent human security
- audit has been done.
+ The fork is developed with AI coding assistants under the owner's
+ direction and review. No independent human security audit has been
+ done.
 
 Documentation
 -------------

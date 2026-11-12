@@ -18,9 +18,10 @@ What is trusted
 
  - You, your terminal, your home directory and your BitchX directory
    (CTOOLZ_DIR, normally ~/.BitchX).
- - Every script you /LOAD, every plugin you /LOADDLL and every Tcl file.
-   These have your full authority to read and write files, run programs
-   (/EXEC, $exec()) and send anything to any server.  They are not
+ - Every script you /LOAD, every plugin you /LOADDLL and every Tcl file,
+   and your own /ON hooks, aliases and formats.  This is trusted code
+   with your full authority to read and write files, run programs
+   (/EXEC, $exec()) and send anything to any server.  It is not
    sandboxed.  Hostile scripts and plugins are outside this model.
  - The system: libc, the resolver, OpenSSL and its trust store, and
    root.
@@ -89,6 +90,12 @@ Fixed by the fork, with comments at each fix:
    bounded.  Empty fields and fields containing mask syntax are
    refused.  A reply such as "v=+,u@a" produced the mask "*", matching
    everybody.
+ - Ban masks made from a nick, user or host the server supplied are
+   sent whole or not at all.  A name holding a space, control
+   character, comma, '!', '@' or wildcard, a mask or MODE line too
+   long, and a kick target that is not one nick are refused or left
+   out (ban_line() and related code in banlist.c).  Until then masks
+   were cut to fit; a cut mask could ban a user from every host.
  - Ban, ignore and user-list masks made from hosts without a dot,
    including most IPv6 addresses, became "*" (cluster() in misc.c).
    Such hosts are now kept whole; an IPv6 address with its first four
@@ -100,12 +107,16 @@ Fixed by the fork, with comments at each fix:
    removes control bytes, CSI sequences and, in a UTF-8 locale,
    malformed UTF-8 after applying the /SET TRANSLATION table.
 
+Dumb mode (-d, or stdin not a terminal) has no display code.  Its
+output goes through dumb_write() in screen.c, which removes control
+characters the way cat -v shows them, keeps valid UTF-8 and colour
+sequences (while DISPLAY_ANSI is on), and drops a byte from 0x80 to
+0x9f unless it is inside a UTF-8 character in a UTF-8 locale.  Full-
+screen output shows C1 controls (0x80 to 0x9f) from the network in
+reverse instead of sending them on.
+
 Not defended:
 
- - Dumb mode (-d) writes lines with puts() (add_to_screen() in
-   screen.c), without full-screen escape filtering.  Servers can send
-   control bytes to the terminal.  Dumb mode does not write the
-   terminal title.
  - A server can cause outgoing lines on its connection: PING replies,
    WHO and USERHOST lookups, rejoin after a kick (AUTO_REJOIN is on
    by default), reconnect after a KILL (AUTO_RECONNECT is on), and,
@@ -122,6 +133,8 @@ Not defended:
    commands.  Scripts are trusted; this is a script defect.
    EXEC_PROTECTION, on by default, refuses /EXEC inside an /ON
    (exec.c).
+ - A hook that changes state in the middle of a command is not
+   defended against (see the limitations at the end).
 
 
 A network attacker
@@ -165,10 +178,16 @@ Limits:
    (ar_procanswer()); the rest is inherited.  It falls back to a
    compiled-in public resolver address if the system lists none.
  - The built-in SOCKS4/5 client (network.c, enabled by /SET SOCKS_HOST
-   or -S) is inherited and unreviewed.  It uses plaintext to the proxy,
-   resolves names locally and uses fixed offsets in proxy replies
-   without checking their length.  Server TLS certificate checks still
-   apply through a proxy.
+   or -S) is inherited.  The fork bounded it: complete reply frames are
+   required, the whole exchange has one CONNECT_TIMEOUT deadline, and
+   the host name in a SOCKS5 reply is not printed.  It uses plaintext
+   to the proxy, which is reached over IPv4, and the proxy sees the
+   destination.  The proxy is honoured in IPv6 builds too.  Server TLS
+   certificate checks still apply through a proxy.  The exchange
+   blocks input until it ends or the deadline passes.
+ - The local address (IRCHOST, -H, /HOSTNAME), if set, is bound for
+   every connect.  If it cannot be bound the connect fails; it does
+   not fall back to the default address.
 
 
 Other IRC users
@@ -224,8 +243,9 @@ Other inherited features, not reviewed beyond fixes listed in the log:
    encryption.
  - CDCC/XDCC (cdcc.c): answers remote requests only after packs are
    offered.
- - CTCP XLINK (bot link request): refused unless BOT_PASSWD is set or
-   the sender matches a user-list entry with a password.
+ - CTCP XLINK (bot link request): refused unless BOT_PASSWD is set and
+   the request carries exactly that password; the DCC BOT offer goes
+   to the sender.
 
 
 DCC
@@ -239,10 +259,15 @@ port.  The address is not checked against the sender's host.  Accepting
 connects to that address and reveals your address to the peer.
 Connections require acceptance unless auto-get is on.
 
+Offers you send carry an IPv4 address only: NAT_ADDRESS if usable,
+else the gateway or local address.  When none is known, nothing is
+sent.  0.0.0.0 and 255.255.255.255 are never offered.
+
 Defended:
 
- - Malformed addresses, ports or sizes, zero addresses and ports below
-   1024 are ignored (parse_offer_params()).
+ - Malformed addresses, ports or sizes, the addresses 0 and
+   255.255.255.255, and ports below 1024 are ignored
+   (parse_offer_params()).
  - Offered file names are reduced to the last path component, with
    a leading dot replaced (handle_dcc_offer()).  Files go to DCC_DLDIR,
    which defaults to your home directory.
@@ -252,9 +277,15 @@ Defended:
  - GET stops at the offered size and reports short transfers.  Resume
    checks the local length.
  - DCC CHAT write errors are reported; the line is not shown as sent
-   (new_dcc_message_transmit()).  DCC CHAT over TLS does not check
-   writes.  FTP downloads are stored completely or report failure and
+   (new_dcc_message_transmit()).  On a DCC CHAT over TLS a line that
+   cannot be written closes the chat.  FTP downloads are stored completely or report failure and
    close the data connection (read_ftp_file()).
+ - The TLS handshake of a DCC runs from the main loop with a deadline
+   of CONNECT_TIMEOUT.  Nothing is written to the DCC until it has
+   finished, and every write to a DCC CHAT or BOT socket uses
+   dcc_write(), which uses TLS when the DCC does.  TLS 1.2 or later is
+   required (tls_require_tls12()).  The TLS objects of a DCC are freed
+   when its socket closes.
  - Only the main loop frees DCC records.  Hooks and peer disconnects
    no longer leave dangling records.
  - DCC CHAT uses the same dgets() limits and display path as server
@@ -266,13 +297,13 @@ Not defended:
    connection from any address as the peer (start_dcc_chat(),
    start_dcc_send()).
  - DCC is plaintext unless both sides use -ssl.  DCC over TLS uses
-   anonymous Diffie-Hellman without a certificate or minimum protocol
-   version (SSL_dcc_create()).  It prevents only passive eavesdropping.
-   Current OpenSSL policies may refuse it.  The handshake uses a
-   blocking socket without a deadline; a peer that connects and sends
-   nothing leaves the client waiting.
+   anonymous Diffie-Hellman without any certificate check.  It
+   prevents only passive eavesdropping.  Anonymous Diffie-Hellman
+   needs OpenSSL security level 0, so with the default configuration
+   of current systems two BitchX clients cannot negotiate it.
  - Received file contents are not examined.
  - Outgoing DCC connects block for up to CONNECT_TIMEOUT.
+ - DCC over IPv6 is not supported; /DCC FTP uses IPv4 only.
  - /DCC BOT and the bot link (bot_link.c) let linked peers run client
    commands through tand_command(), which calls the command parser.
    This is part of the protocol.  The fork bounded descriptors and
@@ -307,10 +338,10 @@ Other local users on a shared host
    /LOAD and /LOADDLL search the current directory for bare names
    absent from the BitchX directory.  Do not start BitchX in a
    directory writable by others.
- - The built-in ident responder (server.c) is compiled only on
-   Windows, OS/2 and Cygwin, or with WANT_IDENTD.  The fork bounded
-   and tested its request parsing and reply.  On Unix, by default, the client
-   answers no ident queries; the system's identd, if any, does.
+ - The built-in ident responder (server.c) is compiled only on Cygwin
+   or with WANT_IDENTD.  The fork bounded and tested its request
+   parsing and reply.  On Linux, by default, the client answers no
+   ident queries; the system's identd, if any, does.
  - /EXEC and compressed-script loading start child processes with your
    environment.
  - Server and SASL passwords remain in memory and, when the server
@@ -378,12 +409,13 @@ Build-time facts
  - --with-socks=4|5 links an external SOCKS library and keeps TCP
    connects blocking.  It is separate from the built-in SOCKS client
    and is also untested here.
- - IPv6 requires --enable-ipv6.  The inherited IPv6 code in network.c
-   connects to the first address returned by getaddrinfo(), without
-   fallback.  Its SOCKS branch is compiled out, so connections bypass
-   configured SOCKS proxies.  DCC is IPv4 only.
- - GUI front ends (gtkbitchx.c, pmbitchx.c, winbitchx.c) and Windows
-   and OS/2 builds are inherited and untested.
+ - IPv6 requires --enable-ipv6.  A server name with several addresses
+   is tried address by address, within CONNECT_TIMEOUT.  The fork
+   bounded the IPv6 resolver helpers and fixed the SOCKS branch.  DCC
+   and /DCC FTP are IPv4 only.  Most of the IPv6 code is inherited and
+   has had less review than the IPv4 paths.
+ - The GUI front ends and the OS/2 and native Windows code were removed.
+   Cygwin builds use the Unix layout and are untested.
  - PUBLIC_ACCESS (config.h, undefined) compiles out /EXEC, logging
    and file functions for shared installations.  It is inherited
    and untested here.
@@ -402,15 +434,21 @@ downloads, early EOF and write faults, DCC CHAT and FTP write faults,
 DCC teardown from a hook, ignore commands with over-long and unusable
 USERHOST replies, host masks from cluster(), password checks and
 changes, bot link argument handling, /EHELP, the /EXEC write path,
-the terminal title, detach removal, TLS pins and policy, and TLS
-connections including refusals and pending handshakes.
+the terminal title, dumb-mode output, C1 controls on the display,
+detach removal, TLS pins and policy, TLS connections including
+refusals and pending handshakes, DCC over TLS (handshake deadline,
+writes, teardown), the SOCKS client against fake proxies, local
+address binding, connects to several addresses, DCC offer addresses,
+ban mask checks, XLINK and the userlist password reload.  IPv6 cases
+run only in builds configured with --enable-ipv6.
 window_helper.py and window_real_screen.py cover /WINDOW CREATE but
 are not run by run.sh.
 
 No tests cover: the CTCP handlers other than the password checks of
 IDENT, INVITE and XLINK; flood and user-list actions; the bot link
-beyond argument handling; CDCC; the resolver; SOCKS; DCC over TLS;
-/DCC FTP beyond write faults; Tcl; plugins; IPv6; most of numbers.c.
+beyond argument handling; CDCC; the resolver beyond the IPv6 helpers;
+real SOCKS proxies; /DCC FTP beyond write faults and the control
+connection; Tcl; plugins; most of numbers.c.
 Earlier server-line parser fuzzing led to fixes in the tree.
 The fuzzing harness is absent.
 
@@ -428,17 +466,25 @@ Non-goals and known limitations
  - No resource limits against flooding servers or peers.
  - No audit of all inherited string handling.  source/ holds about
    470 calls to strcpy, strcat and sprintf.
- - DCC over TLS has no handshake deadline or authentication.
- - The built-in SOCKS client is inherited and loosely parsed.
+ - DCC over TLS has no authentication, and two BitchX clients cannot
+   negotiate it with current OpenSSL defaults.
+ - The built-in SOCKS client sends the destination to the proxy in
+   plaintext and blocks input during the exchange.
  - DCC listeners accept the first connection from any address.
  - "." is in the script load path.
- - Dumb mode may print server-supplied control bytes.
  - Plugins and Tcl are unreviewed.
- - IPv6 is opt-in at build time, with the defects listed above.
+ - IPv6 is opt-in at build time and less reviewed than IPv4.
  - No independent audit; all review was by the fork.
  - Scripts, plugins and some helpers do not create private files
    (see above).
- - Platforms other than Linux x86_64 with gcc are untested.
+ - A hook that changes state in the middle of a command is not
+   defended against.  Examples: a SEND_TO_SERVER hook that issues /op
+   while an unban batch is being sent, or a STATUS_UPDATE hook that
+   deletes servers.  Several such cases were fixed (server_hook_identity
+   tests them); others may remain.
+ - Layout width can be one column off when a TRANSLATION table
+   replaces a wide character in a UTF-8 locale.
+ - Tested only on Linux x86_64 with gcc.  Other platforms are untested.
 
 
 Reporting a vulnerability

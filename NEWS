@@ -10,138 +10,178 @@ behavior.
 
 FJUTJUR-2.2.0 (unreleased)
 --------------------------
- Security fixes.  "Default" says whether the problem could be reached
- without changing any setting.
+ Behavior changes are described in doc/fjutjur.txt.  Where a fix says
+ "reachable", it names the condition; the user list and the optional
+ settings mentioned are off or empty by default.
 
- - Stack overflow in /IG, /IGH, /IGT, /IGHT, /UNIG and /UNIGH.  The user
-   and host from a USERHOST reply or cached channel member were formatted
-   into a 2049-byte buffer with sprintf(); a user of about 2000 bytes
-   overran it.  Default: yes, when you run one of these commands on a nick
-   whose reply the server controls.  Masks that do not fit are refused,
-   leaving the ignore list unchanged.  Timed ignore command lines are
-   sized to fit; previously they could lose NONE and never expire.
- - Ignore masks that matched everyone.  A user or host from the server
-   was used unchanged, and the ignore code splits masks at commas:
-   the reply "v=+,u@a" to /IG v made the masks "*" and "u@*a".
-   Default: yes, same condition.  A user or host that is empty or contains
-   a space, control byte, comma, '!', '@', '*', '?', '%' or '\' is refused.
- - Ban, ignore and userlist masks that matched every host.  cluster()
-   returned "*" for a host without a dot that ends in a digit, which
-   includes most IPv6 addresses, and "*host" for other hosts without a
-   dot.  /BAN and /MB gave "*!*ident@*", the lame-ident ban "+b *!*@*",
-   /ADDUSER -PPP "ident@*", /IGH "*!*@*".  Default: yes, whenever a
-   server shows such a host.  Hosts without a dot are now kept whole.
-   IPv6 addresses get a /64 mask (see below).  Numeric hosts with 128 or
-   more dots also gave "*" or "192.*", because dots were counted in a
-   char.  The result is now marked as cut and refused by ignore commands.
- - A userlist password could be replaced by a sender who gave the wrong
-   old password: "/msg <you> PASS wrong new" from a matching user@host
-   stored "new" and reported success.  Default: no.  Requires a userlist
-   entry with a password and a matching user@host; the userlist is empty
-   by default.
- - Crash in password checks when crypt() fails.  checkpass() passed
-   crypt()'s NULL to strcmp(), and read one byte past a stored password
-   shorter than two bytes.  A stored field rejected by crypt() (an old
-   or hand-edited save file entry) made a CTCP IDENT, INVITE or XLINK
-   with a password crash the client.  Default: no, same condition as
-   above.  When crypt() cannot hash, cryptit() stores "*" instead of
-   removing the password.  No password matches "*".
- - Terminal title escape injection.  With XTERM_TITLE on, the nick, the
-   server's name for itself and the channel name were written unfiltered
-   inside a terminal escape sequence.  A BEL, ESC or 8-bit control byte
-   in a name ended it; the rest was read as terminal commands.
-   Default: no (XTERM_TITLE is off).  Control bytes and CSI sequences
-   are removed after the /SET TRANSLATION table is applied.
- - The message log, /LASTLOG -FILE, the URL list (/URL SAVE) and /CDCC
-   SAVE used fopen(): they followed a final symlink and took their mode
-   from the umask.  The CDCC file holds pack passwords.
-   Default: the message log is on; the others are commands you run.
-   All four require a local attacker who can place a file or symlink at
-   the path.  They now use the same checks as other private files:
-   an owned regular file with one link, mode 0600.
- - Bot link handlers (/DCC BOT) built "name@nick" in an uncleared stack
-   buffer, sending stack contents to other linked bots.  Several handlers
-   also passed a missing word to printf as NULL.  A linked bot sending
-   "who x other 0" got six bytes of a pointer forwarded.
-   Default: no; requires an established bot link.  Short lines are now
-   dropped or filled in with empty words.
- - The /EXEC child, compressed-file child and wserv launcher now exit
-   if setgid() or setuid() fails.  They previously ignored the failure.
-   Default: no; only a set-id installation can fail there.
+ Security
 
- Fixes.
-
- - DCC CHAT and FTP downloads reported success after a failed write.
-   With DCC_FAST on, a DCC CHAT line was shown as sent when the socket
-   did not take the whole line because the peer stopped reading.
-   An FTP download lost data on a short write or full disk and was
-   reported complete.  Both failures are now reported; see below.
- - /EHELP: with HELP_PAGER off, nothing was shown and the pager prompted
-   forever; in dumb mode this exhausted the stack and crashed.
-   In dumb mode a long help file also crashed with the pager on.
-   A help line starting with a NUL byte made show_help() read before its
-   buffer.  /EHELP now returns to its starting directory or reports an
-   error.  If it cannot enter the help directory, it no longer offers
-   files from the current directory as topics.
- - wserv relays whole buffers.  A short or interrupted write dropped the
-   rest of the block.  The helper must be installed with the client;
-   see doc/fjutjur.txt.
- - /EXEC: a failed write prints "Unable to write to process N".
-   The message and sent-text echo no longer read the process record
-   after output that can run a WINDOW hook.  A hook using /WAIT %proc
-   could free the record, causing a use after free.
- - /IG, /IGH and the other ignore commands built the USERHOST request
-   from an uninitialised array when given an unknown option.
- - DCC SEND, $fexist(), $fsize() and $ftime() check getcwd() before
-   using it to build a path.
- - A failed read of /dev/urandom no longer returns an uninitialised
-   number from randd(); it falls back to randm().
- - /CDCC LOAD no longer parses the previous line as the rest of a pack
-   when the save file ends in the middle of a record.
- - Key binding names are sized for any META_STATES value; /SAVE wrote the
-   wrong key for a state above 999.
-
- Changes in behavior.
-
- - The ignore commands stop silently at an unknown option ("/IG +bogus
-   nick").  An unusable mask prints "The user@host of <nick>
-   cannot be used in an ignore mask; ignore list not changed", or "...
-   is too long for an ignore mask; ignore list not changed".  /UNIG and
-   /UNIGH remove every matching entry, including entries longer than the
-   old command buffer.
- - Generated host masks (/BAN, /MB, the lame-ident ban, /ADDUSER -PPP,
-   /IG, /IGH, $cluster()) keep a host without a dot whole: "localhost"
-   stays "localhost".  An IPv6 address whose first four groups are
-   written out gets a /64 mask, such as "2001:db8:0:1:*".  It does not
-   match the same network written another way.  Loopback, link-local and
-   addresses with an all-zero prefix keep the whole address, as do
-   addresses with "::" in the first four groups.  Masks for dotted names
-   and IPv4 addresses are unchanged.
- - Password changes by CTCP or message require the right old password.
-   A password can be created this way only when none is stored.  An entry
-   whose stored field matches no password ("*", or a field that is not a
-   hash) can be changed only by its owner, with /ADDUSER.
- - If the message log cannot be opened, BitchX prints "Couldn't open
-   logfile <file>: <reason>" and turns MSGLOG off.  Previously it turned
-   MSGLOG off silently.  Existing logs, lastlog files, URL lists and CDCC
-   files are set to mode 0600; files that are not owned regular files
+ - Stack overflow in /IG, /IGH, /IGT, /IGHT, /UNIG and /UNIGH: a user
+   and host of about 2000 bytes from a USERHOST reply overran a
+   2049-byte buffer.  Reachable when you run one of them on a nick
+   whose reply the server controls.  Masks that do not fit are refused.
+   Timed ignore command lines are sized to fit.
+ - Overflow in /users and /users -kick, -msg and -notice: long nicks
+   and hosts from the server overran a 2049-byte buffer.  Batches of
+   KICK targets could pass 510 bytes and be cut.  Nicks over 64 bytes
    are refused.
- - A DCC CHAT line that cannot be written prints "DCC CHAT to <user>
-   not sent: write failed"; the byte count and "sent" echo are skipped.
-   A failed FTP download prints "FTP write to local file failed" and
-   closes the data connection.
+ - Masks that matched everyone: a USERHOST reply such as "v=+,u@a" made
+   the ignore masks "*" and "u@*a"; cluster() returned "*" for hosts
+   without a dot, most IPv6 addresses among them, so /BAN, /MB, the
+   lame-ident ban, /ADDUSER -PPP and /IGH matched every host.  Such
+   replies are refused; dotless hosts are kept whole; IPv6 gets a /64
+   mask.  Numeric hosts with 128 or more dots also gave "*"; they are
+   now marked as cut and refused.
+ - Ban masks, kicks and shitlist bans made from server text (/BAN, /KB,
+   /MB, /FUCK, flood, protected-user, lame-ident and zmodem bans,
+   /ADDSHIT, the ban list) were cut to fit 510 bytes, so a long user
+   could ban every host, and "alice,bob" in a KICK kicked two users.
+   They are now sent whole or not at all, and a nick must be one nick.
+   Flood protection no longer installs an ignore of everyone.
+ - A userlist password could be replaced with a wrong old password
+   ("PASS wrong new").  Requires a userlist entry with a password.
+ - checkpass() crashed when crypt() failed or a stored field was
+   shorter than two bytes.  cryptit() now stores "*" when crypt()
+   cannot hash.
+ - /RELOAD and /LOAD of the save file hashed stored userlist passwords
+   again, so the old hash became the password and "*" accepted "*".
+   Passwords from the save file are now read as stored.
+ - CTCP XLINK accepted BOT_PASSWD in any letter case and sent the DCC
+   BOT offer to whichever nick the request named.  It now needs the
+   exact password and offers only to the sender.  Userlist passwords
+   never worked for it and no longer count.
+ - XTERM_TITLE (off by default) wrote nick, server and channel names
+   into the title unfiltered.  Control bytes are removed.
+ - The message log, /LASTLOG -FILE, /URL SAVE and /CDCC SAVE followed a
+   final symlink and used the umask.  They use the private-file checks
+   (owned regular file, one link, mode 0600).
+ - Bot link handlers (/DCC BOT) sent uncleared stack bytes to linked
+   bots and passed missing words to printf as NULL.
+ - The /EXEC child, compressed-file child and wserv launcher now exit
+   if setgid() or setuid() fails.
+ - C1 control bytes (0x80 to 0x9f, also as UTF-8) in network text no
+   longer reach the terminal on the full-screen display; they are
+   shown in reverse.
+ - Dumb mode (-d) wrote network text to stdout unfiltered, so escape
+   sequences reached the terminal.  Control characters are shown as
+   "cat -v" shows them.  /XECHO and /WINDOW ECHO use the same writer;
+   /WINDOW ECHO crashed in dumb mode.
+ - /DC and /DIGRAPH passed user text as a format string; "%n" aborted
+   a FORTIFY build.  Reachable from the network only through a script
+   that hands server text to /DC.
+ - /XMMS INFOCHANNEL (xmms plugin) overflowed two 512-byte buffers with
+   a long playlist title, and CR, LF or \001 in a title injected
+   commands.  Titles are bounded and cleaned.  Plugin builds only.
+ - Built-in SOCKS client: replies were used at fixed offsets without
+   length checks, each read had its own timer, and the host name in a
+   SOCKS5 reply was printed as received.  Frames are read whole and
+   checked, the exchange has one CONNECT_TIMEOUT deadline, and the name
+   is not printed.
+ - DCC over TLS: the handshake blocked the whole client for as long as
+   the peer kept silent.  It now runs from the main loop with a
+   CONNECT_TIMEOUT deadline, requires TLS 1.2 or later, and checks the
+   setup calls.  Writes to a TLS DCC CHAT or BOT, from scripts and
+   modules too, used to put plaintext into the TLS stream; they now go
+   through TLS and wait for the handshake.  A failed TLS write closes
+   the chat.  Module I/O hooks are skipped for a TLS DCC.
+ - IPv6 builds: lookup_host() read 12 bytes past each getaddrinfo()
+   result, and add_addrs_proc_net() never listed any address.
+   $convert() with no argument read one byte before an empty string
+   (all builds).  Both bounded.
+ - DCC offers: an incoming offer for 255.255.255.255 was accepted;
+   outgoing requests could carry 0.0.0.0, 255.255.255.255 or, on an
+   IPv6 server connection, a stale address.  All are refused.
+ - A local address you set (IRCHOST, -H, /HOSTNAME) that could not be
+   used was skipped and the connect left from the default address.
+   The connect now fails.
+ - Hooks and server entries: a WINDOW or STATUS_UPDATE hook run by a
+   connect message could delete the entry, causing a use after free or
+   a connect to the wrong server.  The entry is looked up again after
+   each message, and refnums kept in other entries and in the
+   QUEUE_SENDS queue move when an entry is deleted.
+
+ Fixes
+
+ - Dumb mode: end of input on stdin left the client spinning on a whole
+   CPU; it now quits.  An empty input line used to end it.
+ - SOCKS: a proxy that stalls held the client for two timeouts; one
+   deadline now covers the connect and both protocol attempts.  A
+   SOCKS4 retry is bound to the chosen local address.  With IPv6
+   compiled in, /SET SOCKS_HOST and -S were ignored without a message;
+   the proxy is used, SOCKS5 sends IPv6 destinations as such, and
+   SOCKS4 is not tried for them.  No direct connection is made.
+ - A server name with several addresses is tried address by address
+   (IPv6 builds), sharing CONNECT_TIMEOUT.
+ - Server sockets above FD_SETSIZE are refused instead of overflowing
+   the descriptor sets.
+ - DCC: a repeated request named a byte-swapped port; a DCC request
+   before the NAT address was known carried address 0; /DCC FTP in
+   IPv6 builds could log in and never transfer, and leaked its
+   password when refused; an offer dropped at registration left its
+   download file open; the TLS objects of a closed DCC were leaked.
+   NAT_ADDRESS is stored before the message about it.
+ - DCC CHAT and FTP downloads reported success after a failed write.
+ - /EHELP: with HELP_PAGER off it showed nothing and prompted for ever;
+   in dumb mode it crashed.  A help line starting with NUL read before
+   its buffer.  It now returns to its starting directory.
+ - wserv relays whole buffers; a short write dropped the rest.
+ - /EXEC: a failed write prints "Unable to write to process N"; a
+   WINDOW hook using /WAIT %proc could free the record in use.
+ - The ignore commands built the USERHOST request from an uninitialised
+   array on an unknown option.
+ - DCC SEND, $fexist(), $fsize() and $ftime() check getcwd().
+ - randd() no longer returns an uninitialised number when
+   /dev/urandom cannot be read.
+ - /CDCC LOAD no longer parses the previous line as part of a pack.
+ - Key binding names are sized for any META_STATES value.
+ - "/mop" and the other mode commands start a new MODE line before it
+   passes 510 bytes; /unban and /tban mark as sent only the bans taken;
+   /mb puts at most NUM_BANMODES bans in a line.
+
+ Changes in behavior
+
+ - The ignore commands stop at an unknown option and refuse masks that
+   are empty, hold mask syntax, or are too long, with a message.
+ - Host masks keep dotless hosts whole; IPv6 hosts get a /64 mask.
+ - Password changes by message need the right old password.
+ - If the message log cannot be opened, BitchX says so and turns MSGLOG
+   off.  Existing log and list files are set to mode 0600.
+ - A failed DCC CHAT or FTP write is reported and not counted as sent.
  - With HELP_PAGER off, /EHELP shows the whole file.
- - With XTERM_TITLE on, terminal titles show names with control bytes
-   removed; valid UTF-8 is kept.
- - Build: configure tries each compiler and linker hardening flag and
-   passes those accepted.  Non-x86_64 and older compilers no longer fail
-   on the fixed list.  --disable-hardening builds without these flags.
-   _FORTIFY_SOURCE is passed as 3 where the compiler and glibc allow it,
-   else 2, and not at all when CFLAGS does not optimise.
- - Tests: "make check" runs the regression suite and works from a build
-   directory.  The suite no longer needs systemd-run or GNU tools, reports
-   every skipped or reduced check at the end, and fails on them with
-   BX_TEST_STRICT=1.  See tests/README.
+ - A DCC request is refused, with a message, when there is no IPv4
+   address to offer; /SET NAT_ADDRESS can supply one.
+ - A set local address that cannot be bound fails the connect.
+
+ Removed
+
+ - Code for OS/2, native Windows, the GTK and PM front ends, and the
+   configure options --with-gtk, --with-win, --with-pm and
+   --enable-sound.  Cygwin builds use the Unix layout.
+ - Conditionals for IRIX, ULTRIX, Tru64, BSD/OS, SunOS 4 and UnixWare;
+   replacements in compat.c that every current libc provides (tparm,
+   strtoul, setenv, inet_aton, snprintf, setsid, memmove, alloca); the
+   empty threaded DNS module; blocks under "#if 0" and symbols that
+   nothing defined.  About 25,700 lines in all.  The object files
+   were compared before and after and were identical, except that
+   cdns.o is gone.
+
+ Build and tests
+
+ - configure tries each compiler and linker hardening flag and passes
+   those accepted.  Non-x86_64 and older compilers no longer fail on
+   the fixed list.  --disable-hardening builds without them.
+   _FORTIFY_SOURCE is 3 where the compiler and glibc allow it, else 2,
+   and off when CFLAGS does not optimise.
+ - IPv6 is still opt-in: configure --enable-ipv6.
+ - "make check" runs the regression suite and works from a build
+   directory.  The suite no longer needs systemd-run or GNU tools,
+   reports every skipped or reduced check, and fails on them with
+   BX_TEST_STRICT=1.  Tests for the fixes above were added; see
+   tests/README.  The IPv6 tests run only in --enable-ipv6 builds.
+ - Tested on Linux x86_64 with gcc only.  The xmms plugin was tested
+   with a stand-in for the xmms library, not the library or a running
+   player.  The Tcl change to putdcc, putbot and putallbots was
+   checked by reading; Tcl is not built here.
 
 
 FJUTJUR-2.1.0 (2026-11-10)

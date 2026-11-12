@@ -114,17 +114,31 @@ What is covered
    and the masks built from it), checkpass and checkpass_ctcp (password
    checks when crypt() fails or a stored field is unusable), pass_change
    (change of a stored password).
- - Terminal output: xterm_title (control bytes in the terminal title).
+ - Terminal output: xterm_title (control bytes in the terminal title),
+   dumb_output (control characters from the network in -d output),
+   dumb_eof (end of input in -d mode) and display_c1 (C1 controls on a
+   full-screen terminal).
+ - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
+   XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
+   password handling.
  - Server handling: server_hook_identity (hooks that delete or replace
-   servers), nonblocking and nonblocking_runtime (pending connects,
-   timeouts, reconnects).
+   servers), server_high_fd (sockets above FD_SETSIZE), nonblocking and
+   nonblocking_runtime (pending connects, timeouts, reconnects).
+ - Connects: connect_fallback (a server name with several addresses),
+   bind_address (the configured local address), socks_io and
+   socks_proxy (the built-in SOCKS client against fake proxies),
+   resolver_bounds and proc_net_addresses (IPv6 helpers).  The
+   fallback and the IPv6 cases run only in builds configured with
+   --enable-ipv6.
+ - DCC offers: dcc_offer_address (addresses in outgoing and incoming
+   offers) and ftp_control_family (/DCC FTP control connection).
  - TLS, in --with-ssl builds: test_tls_pins, test_tls_policy,
    test_tls_connections (verification, pins, saved entries, refusal to
-   send credentials) and test_tls_pending.  A --without-ssl build runs
+   send credentials), test_tls_pending and dcc_tls (DCC over TLS:
+   handshake deadline, failed setup, writes during the handshake,
+   cleanup, minimum protocol version).  A --without-ssl build runs
    the part of test_tls_connections that checks TLS requests are refused.
- - native_display (CP437 art and UTF-8 terminal output), dumb_output
-   (control characters from the network in -d output), display_c1 (C1
-   controls from the network on a full-screen terminal) and
+ - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
 
 
@@ -132,9 +146,12 @@ What is not covered
 -------------------
 
  - Most of BitchX.  The suite follows the fork's patches; the bulk of the
-   upstream commands, the scripting language, the plugins in dll/, Tcl,
-   SOCKS and the bundled scripts have no tests here.
- - IPv6, real IRC servers and real certificate authorities.
+   upstream commands, the scripting language, the plugins in dll/, Tcl
+   and the bundled scripts have no tests here.  The SOCKS tests use
+   fake proxies, and the DCC TLS tests use a Python peer.
+ - Real IRC servers, real SOCKS proxies and real certificate
+   authorities.  IPv6 is tested only on loopback and only in builds
+   configured with --enable-ipv6.
  - /WINDOW CREATE and wserv.  window_helper.py and window_real_screen.py
    test them but need a prepared scratch prefix and, for the second, a
    Linux sandbox with GNU screen; run.sh does not run them.  Read their

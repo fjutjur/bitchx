@@ -55,6 +55,9 @@ are not treated as new reports:
 - DCC over TLS is encrypted but does not authenticate the peer;
 - `/dcc bot` accepts the first connection to its port and can run
   commands;
+- a script or `/on` hook that changes state in the middle of a command
+  (for example, deletes servers) is not defended against; your own
+  scripts are trusted code;
 - `INPUT_ALIASES` expands text taken from other users. It is off by
   default; leave it off.
 

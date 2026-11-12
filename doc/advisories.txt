@@ -11,8 +11,8 @@ not say that no similar bug exists.
 Method
 ------
 
- - Code state: master at a0a60c7 (FJUTJUR-2.1.0 plus later merges).  The
-   upstream base is eaf6456 (2019-12-28).  The replays below ran on
+ - Code state: the tree at a0a60c7 (FJUTJUR-2.1.0 plus later merges).
+   The upstream base is eaf6456 (2019-12-28).  The replays below ran on
    53371e0; the merges after it were not replayed.
  - Sources searched: the NVD database through its API, by the keywords
    BitchX, ircII, EPIC4, EPIC5, "epic irc", ircii-pana and scrollz; the
@@ -304,8 +304,8 @@ CVE-2007-5922.  2007.  Cypress 1.0k script, modules/mdop.m.
              bfe9a2f94508487d9cc1f5cc4cd376dff5ee22c599741b6d65b15781296a75fb
              It has 122 files dated 1999 to 2003.  There is no mdop.m.
              No file contains the strings of the published backdoor:
-             /etc/passwd, /etc/hosts, .bash_history, /tmp/ or a mail
-             address at gmail.
+             /etc/passwd, /etc/hosts, .bash_history, /tmp/ or the
+             mail address.
    Source:   https://seclists.org/bugtraq/2007/Nov/89
 
 CVE-2021-29376.  2021.  source/ctcp.c, do_utc(); source/ircaux.c.
