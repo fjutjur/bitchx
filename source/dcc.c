@@ -38,7 +38,6 @@ CVS_REVISION(dcc_c)
 #endif
 
 #include "ctcp.h"
-#include "encrypt.h"
 #include "cdcc.h"
 #include "dcc.h"
 #include "hook.h"
@@ -227,10 +226,10 @@ static const DCC_commands dcc_commands[] =
 	{ "CHAT",	dcc_chat,		"[nick]\n- Starts a dcc chat connection" },
 	{ "CLOSE",	dcc_close,		NULL },
 	{ "CLOSEALL",	dcc_closeall,		NULL },
-	{ "SEND",	BX_dcc_filesend,		"[-b block] [-e passwd] [-p port] [nick|nick1,nick2] filename(s)\n- Send list of files to nick(s)" },
-	{ "RESEND",	BX_dcc_resend,		"[-b block] [-e passwd] [-p port] [nick|nick1,nick2] filename(s)\n- Send list of files to nick(s)" },
-	{ "TSEND",	BX_dcc_filesend,		"[-b block] [-e passwd] [-p port] [nick|nick1,nick2] filename(s)\n- Send list of files to nick(s)" },
-	{ "TRESEND",	BX_dcc_resend,		"[-b block] [-e passwd] [-p port] [nick|nick1,nick2] filename(s)\n- Send list of files to nick(s)" },
+	{ "SEND",	BX_dcc_filesend,		"[-b block] [-p port] [nick|nick1,nick2] filename(s)\n- Send list of files to nick(s)" },
+	{ "RESEND",	BX_dcc_resend,		"[-b block] [-p port] [nick|nick1,nick2] filename(s)\n- Send list of files to nick(s)" },
+	{ "TSEND",	BX_dcc_filesend,		"[-b block] [-p port] [nick|nick1,nick2] filename(s)\n- Send list of files to nick(s)" },
+	{ "TRESEND",	BX_dcc_resend,		"[-b block] [-p port] [nick|nick1,nick2] filename(s)\n- Send list of files to nick(s)" },
 #ifdef MIRC_BROKEN_DCC_RESUME
 	{ "RESUME",	dcc_resume,		NULL },
 #endif
@@ -406,7 +405,7 @@ void dcc_reap(void)
 		{
 			new_free(&n->user);
 			new_free(&n->userhost);
-			new_free(&n->encrypt);
+			new_free(&n->password);
 			new_free(&n->filename);
 			new_free(&n->othername);
 			new_free(&n);
@@ -576,6 +575,7 @@ struct stat buf;
 	send(s, (const char *)&n->transfer_orders, sizeof(struct transfer_struct), 0);
 } 
 
+/* passwd is ignored; it stays so the module table keeps this type */
 DCC_int *BX_dcc_create(char *nick, char *filename, char *passwd, unsigned long filesize, int port, int type, unsigned long flags, void (*func)(int))
 {
 
@@ -748,8 +748,6 @@ DCC_List		*new_i;
 			from_server = ofs;
 			return new;
 		}			
-		if (passwd)
-			new->encrypt = m_strdup(passwd);
 		if (filename)
 		{
 			char *p;
@@ -843,8 +841,6 @@ int	show;
 			dcc_types[type]->name,
 			nick, n->userhost?n->userhost:"u@h",
 			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port)));
-	if ((type == DCC_BOTMODE) && n->encrypt)
-		new_free(&n->encrypt);
 	get_time(&n->starttime);
 	close_socketread(s);
 
@@ -907,7 +903,6 @@ void BX_dcc_chat_socketread(int s)
 				*p = 0;
 			if ((p = strrchr(tmp, '\n')))
 				*p = 0;
-			my_decrypt(tmp, strlen(tmp), n->encrypt);
 			n->bytes_read += bytesread;
 			set_display_target(nick, LOG_DCC);
 			uhost = alloca(200);
@@ -1030,8 +1025,6 @@ int		type;
 				*p = 0;
 			if ((p = strrchr(tmp, '\n')))
 				*p = 0;
-
-			my_decrypt(tmp, strlen(tmp), n->encrypt);
 			n->bytes_read += bytesread;
 			set_display_target(nick, LOG_DCC);
 			handle_dcc_bot(s, tmp);
@@ -1099,8 +1092,6 @@ char		thing = 0;
 	}
 
 	len = strlen(tmp);
-	my_encrypt(tmp, len, n->encrypt);
-
 	if (dcc_types[type]->dcc_ops->output)
 		(*dcc_types[type]->dcc_ops->output)(type, s->is_read, tmp, len);
 	else
@@ -1704,7 +1695,9 @@ void	process_dcc(char *args)
 }
 
 
-char *get_dcc_args(char **args, char **passwd, char **port, int *blocksize)
+/* -e (a repeating-key XOR of the data) is gone: refused where it was parsed.
+ * The empty nick returned then makes every caller do nothing. */
+char *get_dcc_args(char **args, char **port, int *blocksize)
 {
 char *user = NULL;
 	while (args && *args && **args)
@@ -1717,7 +1710,11 @@ char *user = NULL;
 			{
 				argument++;
 				if (*argument == 'e')
-					*passwd = next_arg(*args, args);
+				{
+					put_it("%s", convert_output_format("$G %RDCC%n -e is not supported: DCC is plaintext only", NULL, NULL));
+					*args = empty_string;
+					return empty_string;
+				}
 				else if (*argument == 'p')
 					*port = next_arg(*args, args);
 				else if (*argument == 'b')
@@ -1736,7 +1733,6 @@ void dcc_chat(char *command, char *args)
 	char	*user;
 	char 	*nick;
 	
-	char	*passwd = NULL;
 	char	*port 	= NULL;
 	char	*equal_user = NULL;
 	DCC_int *new 	= NULL;
@@ -1759,7 +1755,7 @@ void dcc_chat(char *command, char *args)
 			return;
 		}
 	}
-	user = get_dcc_args(&args, &passwd, &port, &blocksize);
+	user = get_dcc_args(&args, &port, &blocksize);
 	if (!user)
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n You must supply a nickname for DCC chat", NULL, NULL));
@@ -1782,7 +1778,7 @@ void dcc_chat(char *command, char *args)
 				dcc_repeat_request(s, nick, dcc_types[DCC_CHAT]->name, "chat");
 			continue;
 		}
-		if ((new = dcc_create(nick, "chat", passwd, 0, port? atol(port) : 0, bot?DCC_BOTMODE:DCC_CHAT, DCC_TWOCLIENTS, start_dcc_chat)))
+		if ((new = dcc_create(nick, "chat", NULL, 0, port? atol(port) : 0, bot?DCC_BOTMODE:DCC_CHAT, DCC_TWOCLIENTS, start_dcc_chat)))
 		{
 			new->blocksize = dcc_clamp_blocksize(blocksize);
 			if (!bot)
@@ -1958,7 +1954,6 @@ void BX_dcc_send_socketread(int snum)
 	if ((bytesread = read(n->file, buffer, n->blocksize)) > 0)
 	{
 		int num;
-		my_encrypt(buffer, bytesread, n->encrypt);
 		num = send(snum, buffer, bytesread, 0);
 		if (num != bytesread)
 		{
@@ -2112,7 +2107,7 @@ void start_dcc_send(int s)
 	reset_display_target();
 }
 
-void real_file_send(char *nick, char *filename, char *passwd, char *port, int tdcc, unsigned long type, int blocksize) 
+void real_file_send(char *nick, char *filename, char *port, int tdcc, unsigned long type, int blocksize) 
 {
 	DCC_int *new 	= NULL;
 	SocketList *s	= NULL;
@@ -2181,7 +2176,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 					dcc_repeat_request(s, nick, dcc_types[type]->name, filebuf);
 				continue;
 			}
-			if ((new = dcc_create(nick, filebuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
+			if ((new = dcc_create(nick, filebuf, NULL, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
 				new->blocksize = dcc_clamp_blocksize(blocksize);
 			
 			count++;
@@ -2221,7 +2216,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 			dcc_repeat_request(s, nick, dcc_types[type]->name, FileBuf);
 		return;
 	}
-	if ((new = dcc_create(nick, FileBuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
+	if ((new = dcc_create(nick, FileBuf, NULL, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
 		new->blocksize = dcc_clamp_blocksize(blocksize);
 }
 
@@ -2230,13 +2225,12 @@ void BX_dcc_filesend(char *command, char *args)
 	char	*user;
 	char 	*nick;
 	
-	char	*passwd = NULL;
 	char	*filename = NULL;
 	char	*port 	= NULL;
 	int tdcc = 0;
 	int blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 		
-	user = get_dcc_args(&args, &passwd, &port, &blocksize);
+	user = get_dcc_args(&args, &port, &blocksize);
 	if (!user)
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n You must supply a nickname for DCC send", NULL, NULL));
@@ -2257,7 +2251,7 @@ void BX_dcc_filesend(char *command, char *args)
 		{
 			if (!filename || !*filename)
 				break;
-			real_file_send(nick, filename, passwd, port, tdcc, DCC_FILEOFFER, blocksize);
+			real_file_send(nick, filename, port, tdcc, DCC_FILEOFFER, blocksize);
 		}
 		doing_multi++;
 	}
@@ -2269,13 +2263,12 @@ void BX_dcc_resend(char *command, char *args)
 	char	*user;
 	char 	*nick;
 	
-	char	*passwd = NULL;
 	char	*filename = NULL;
 	char	*port 	= NULL;
 	int tdcc = 0;
 	int blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 		
-	user = get_dcc_args(&args, &passwd, &port, &blocksize);
+	user = get_dcc_args(&args, &port, &blocksize);
 	if (!user)
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n You must supply a nickname for DCC resend", NULL, NULL));
@@ -2296,7 +2289,7 @@ void BX_dcc_resend(char *command, char *args)
 		{
 			if (!filename || !*filename)
 				break;
-			real_file_send(nick, filename, passwd, port, tdcc, DCC_REFILEOFFER, blocksize);
+			real_file_send(nick, filename, port, tdcc, DCC_REFILEOFFER, blocksize);
 		}
 		doing_multi++;
 	}
@@ -2332,7 +2325,6 @@ void start_dcc_get(int snum)
 			reset_display_target();
 			return;
 	}	
-	my_decrypt(buffer, bytes_read, n->encrypt);
 	/* check the size before writing, in 64 bits: near 4 GB the sums wrap */
 	if (n->filesize && (unsigned long long)n->bytes_read + (unsigned)bytes_read + n->transfer_orders.byteoffset > n->filesize)
 	{
@@ -2384,7 +2376,7 @@ void start_dcc_get(int snum)
 	reset_display_target();
 }
 
-void real_get_file(char *user, char *filename, char *port, char *passwd, int tdcc, int blocksize)
+void real_get_file(char *user, char *filename, char *port, int tdcc, int blocksize)
 {
 DCC_int *new 	= NULL;
 SocketList *s	= NULL;
@@ -2407,7 +2399,7 @@ char *nick;
 		}
 		else
 			continue;
-		if ((new = dcc_create(nick, filename, passwd, 0, port? atol(port) : 0, DCC_FILEREAD, (tdcc?DCC_TDCC:0) | DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get)))
+		if ((new = dcc_create(nick, filename, NULL, 0, port? atol(port) : 0, DCC_FILEREAD, (tdcc?DCC_TDCC:0) | DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get)))
 		{
 			char *tmp = NULL;	
 			char *fullname = NULL;
@@ -2436,13 +2428,12 @@ void dcc_getfile(char *command, char *args)
 {
 char	*user;
 	
-char	*passwd = NULL;
 char	*filename = NULL;
 char	*port 	= NULL;
 int	tdcc = 0;
 int	blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 		
-	user = get_dcc_args(&args, &passwd, &port, &blocksize);
+	user = get_dcc_args(&args, &port, &blocksize);
 	if (!user)
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n You must supply a nickname for DCC get", NULL, NULL));
@@ -2454,7 +2445,7 @@ int	blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 		tdcc = 1;
 
 	if (!args || !*args)
-		real_get_file(user, NULL, port, passwd, tdcc, blocksize);
+		real_get_file(user, NULL, port, tdcc, blocksize);
 	else
 	{
 		char *u = alloca(strlen(user)+1);
@@ -2463,13 +2454,13 @@ int	blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 			if (!filename || !*filename)
 				break;
 			strcpy(u, user);
-			real_get_file(u, filename, port, passwd, tdcc, blocksize);
+			real_get_file(u, filename, port, tdcc, blocksize);
 		}
 	}
 	doing_multi = 0;
 }
 
-void real_reget_file(char *user, char *filename, char *port, char *passwd, int tdcc, int blocksize)
+void real_reget_file(char *user, char *filename, char *port, int tdcc, int blocksize)
 {
 DCC_int *new 	= NULL;
 SocketList *s	= NULL;
@@ -2502,7 +2493,7 @@ char *nick;
 			malloc_strcpy(&fullname, tmp);
 		if ((new->file = bx_open_download(fullname, O_CREAT)) != -1)
 		{
-			if ((new = dcc_create(nick, new->filename, passwd, 0, port? atol(port) : 0, DCC_REFILEREAD, (tdcc?DCC_TDCC:0) | DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get)))
+			if ((new = dcc_create(nick, new->filename, NULL, 0, port? atol(port) : 0, DCC_REFILEREAD, (tdcc?DCC_TDCC:0) | DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get)))
 				new->blocksize = dcc_clamp_blocksize(blocksize);
 		}
 		new_free(&fullname);
@@ -2514,13 +2505,12 @@ char *nick;
 void dcc_regetfile(char *command, char *args)
 {
 char	*user;
-char	*passwd = NULL;
 char	*filename = NULL;
 char	*port 	= NULL;
 int 	tdcc = 0;
 int 	blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 		
-	user = get_dcc_args(&args, &passwd, &port, &blocksize);
+	user = get_dcc_args(&args, &port, &blocksize);
 	if (!user)
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n You must supply a nickname for DCC reget", NULL, NULL));
@@ -2531,7 +2521,7 @@ int 	blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 	if (command && *command == 'T')
 		tdcc = 1;
 	if (!args || !*args)
-		real_reget_file(user, NULL, port, passwd, tdcc, blocksize);
+		real_reget_file(user, NULL, port, tdcc, blocksize);
 	else
 	{
 		char *u = alloca(strlen(user)+1);
@@ -2540,7 +2530,7 @@ int 	blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 			if (!filename || !*filename)
 				break;
 			strcpy(u, user);
-			real_reget_file(u, filename, port, passwd, tdcc, blocksize);
+			real_reget_file(u, filename, port, tdcc, blocksize);
 		}
 	}
 	doing_multi = 0;
@@ -2650,12 +2640,12 @@ void dcc_glist(char *command, char *args)
 				n->dccnum, type_name,
 				c->sock.server,
 				dcc_get_state(s),
-				"N/A", strip_path(filename), n->encrypt?"E":empty_string))
+				"N/A", strip_path(filename), empty_string))
 		{				
 			put_it("%s", convert_output_format(DCC_FORMAT_STAT_PENDING, "%d %s %s %s %s %s %s", 
 				n->dccnum, 
 				type_name, 
-				n->encrypt ? "E" : "ÿ",
+				"ÿ",
 				c->sock.server,
 				dcc_get_state(s),
 				"N/A", 
@@ -2696,11 +2686,11 @@ void dcc_glist(char *command, char *args)
 			if (do_hook(DCC_STAT_LIST, "%d %s %s %s %s %s %s", 
 					n->dccnum, type_name, s->server,
 					dcc_get_state(s),
-					"N/A", strip_path(filename), n->encrypt?"E":empty_string))
+					"N/A", strip_path(filename), empty_string))
 				put_it("%s", convert_output_format(DCC_FORMAT_STAT, "%d %s %s %s %s %s %s %s", 
 					n->dccnum, 
 					type_name, 
-					n->encrypt ? "E" : "ÿ",
+					"ÿ",
 					s->server,
 					dcc_get_state(s),
 					convert_time(xtime),
@@ -2751,12 +2741,12 @@ void dcc_glist(char *command, char *args)
 			if (do_hook(DCC_STATF_LIST, "%d %s %s %s %s %s %s", 
 				n->dccnum, type_name, s->server, dcc_get_state(s),
 				kilobytes, strip_path(filename), 
-				n->encrypt?"E":empty_string))
+				empty_string))
 			{
 				const char *stat_format = get_stat_format(pcomplete);
 
 				put_it("%s", convert_output_format(stat_format, "%d %s %s %s %s %s %s %s %s", 
-					n->dccnum, type_name, n->encrypt ? "E":"ÿ",
+					n->dccnum, type_name, "ÿ",
 					s->server, dcc_get_state(s), percent, eta, kilobytes, 
 					strip_path(filename)));
 			}
@@ -3648,13 +3638,12 @@ char		*user, *nick;
 char		*filename = NULL;
 char		*fullname = NULL;
 char		*tmp = NULL;
-char		*passwd = NULL;
 char		*port = NULL;
 struct stat	sb;
 int		old_dp, old_dn, old_dc;
 int		blocksize = 0;
 
-	user = get_dcc_args(&args, &passwd, &port, &blocksize);
+	user = get_dcc_args(&args, &port, &blocksize);
 	if (!user)
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n You must supply a nickname for DCC RESUME", NULL));
@@ -3714,9 +3703,6 @@ int		blocksize = 0;
 			put_it("%s", convert_output_format("$G %RDCC%n Cannot use DCC RESUME if the file doesn't exist [$0|$1-]", "%s %s", fullname, strerror(errno)));
 			continue;
 		}
-
-		if (passwd)
-			n->encrypt = m_strdup(passwd);
 
 		n->bytes_sent = 0L;
 		n->blocksize = dcc_clamp_blocksize(blocksize);
@@ -3913,13 +3899,13 @@ DCC_int *n;
 			s->flags &= ~DCC_WAIT;
 			return 0;
 		case 331:
-			if (n->encrypt)
+			if (n->password)
 			{
-				err = dcc_printf(snum, "pass %s\r\n", n->encrypt);
+				err = dcc_printf(snum, "pass %s\r\n", n->password);
 				if (err != -1)
 					err = dcc_printf(snum, "type I\r\n");
 			}
-			new_free(&n->encrypt); new_free(&n->othername);
+			new_free(&n->password); new_free(&n->othername);
 			break;
 		case 230:
 		{
@@ -3930,7 +3916,7 @@ DCC_int *n;
 				if (do_hook(FTP_LIST, "%d Changing directory to %s", comm, n->othername))
 					put_it("%s", convert_output_format("%gFTP%n Changing directory to $0-", "%s", n->othername));
 			}
-			new_free(&n->encrypt);
+			new_free(&n->password);
 			new_free(&n->userhost);
 			new_free(&n->othername);
 			new_free(&dir);
@@ -4323,7 +4309,7 @@ SocketList *s;
 		get_time(&new->starttime);
 		get_time(&new->lasttime);
 		malloc_strcpy(&new->userhost, user);
-		new->encrypt = pass; /* these are not a mem leak */
+		new->password = pass; /* these are not a mem leak */
 		new->user = host; /* free'd in handle_ftp() */
 		malloc_strcpy(&new->filename, "ftpopen");
 		new->othername = dir;

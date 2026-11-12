@@ -15,8 +15,11 @@ behavior.
  - DCC over TLS: /dcc chat -ssl, /dcc bot -ssl and /chat -ssl.  It
    checked no certificate, and two BitchX clients could not negotiate
    it with default OpenSSL settings.  -ssl is now refused with a
-   message; scripts that pass it must drop the flag.  DCC has no
-   secure encryption.  Server TLS is unchanged.
+   message; scripts that pass it must drop the flag.  Server TLS is
+   unchanged.
+ - The -e password of /dcc chat, send, get and related commands.  It
+   scrambled DCC data with a repeating key and protected nothing.  -e
+   is now refused with a message.  DCC is plaintext.
  - Plugins amp, arcfour, cavlink, cdrom, europa, identd, nap, nicklist,
    pkga, qbx, qmail and xmms, and the configure checks only they used:
    XMMS (--with-xmms-prefix, --with-xmms-exec-prefix), MySQL and

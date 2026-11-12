@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""DCC CHAT against loopback peers: -SSL is refused, plain chat works, and
-an offer whose socket cannot be registered is dropped.
+"""DCC CHAT against loopback peers: -SSL and -e are refused, plain chat
+works, and an offer whose socket cannot be registered is dropped.
 
 Usage: python3 tests/dcc_chat.py /absolute/path/to/BitchX [case ...]
 Imports Client from network_regression.
@@ -175,6 +175,59 @@ def ssl_refused():
         finish(c)
 
 
+def e_refused():
+    """The -e password scramble was removed: every spelling the old option
+    parser took as -e is refused, connects nothing and offers nothing.
+    -e after the nick was never an option and still is not."""
+    c = start_client()
+    socks = []
+    try:
+        listener, port = chat_listener()
+        socks.append(listener)
+        offer(c, "CHAT", "peer", port)
+        offer(c, "BOT", "peerbot", port)
+        c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC SEND offered.bin 2130706433 {port} 10\x01\r\n".encode())
+        c.barrier("offers")
+        (c.path / "-e").write_bytes(b"file named -e\n")
+        sent = len(c.received)
+        for n, command in enumerate(("/dcc chat -e pass peer", "/chat -e pass peer", '/dcc chat "-e" pass peer',
+                                     "/dcc chat -epass peer", "/dcc chat -encrypt pass peer",
+                                     "/dcc chat -p 0 -e pass peer", "/dcc bot -e pass peerbot",
+                                     "/dcc send -e pass other -e", "/dcc tsend -b 512 -e pass other -e",
+                                     "/dcc resend -e pass other -e", "/dcc get -e pass peer",
+                                     "/dcc tget -e pass peer offered.bin", "/dcc reget -e pass peer")):
+            start = len(c.output)
+            c.command(command)
+            c.barrier(f"refused-{n}")
+            assert b"-e is not supported" in c.output[start:], (command, c.output[start:])
+        assert no_connection(listener), "connected for -e"
+        assert not any(b"\x01DCC " in line for line in c.received[sent:]), c.received[sent:]
+        assert b"DCC-CONNECTED" not in c.output
+
+        # After the nick, -e is a file name or ignored, as before.
+        start = len(c.output)
+        c.command("/dcc send other -e")
+        c.wait_wire(lambda l: l.startswith(b"PRIVMSG other :\x01DCC SEND -e "))
+        c.command("/dcc close send other")      # else /quit asks first
+        c.command("/dcc chat peer -e pass")
+        listener.settimeout(5)
+        conn, _ = listener.accept()
+        socks.append(conn)
+        conn.settimeout(5)
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        conn.sendall(b"hello-from-peer\n")
+        wait_output(c, b"hello-from-peer")
+        c.command("/msg =peer hello-from-client")
+        Stream(conn).expect(b"hello-from-client\n")
+        c.barrier("e-after-nick")
+        assert b"-e is not supported" not in c.output[start:], c.output[start:]
+        print("PASS -e refused where it was an option, nothing offered or connected; plain chat works", flush=True)
+    finally:
+        for sock in socks:
+            sock.close()
+        finish(c)
+
+
 def partyline():
     """Plaintext BOT link and partyline chats: a join reaches the bot and
     the other chats, .whom answers and asks the bot, /csay reaches both."""
@@ -297,6 +350,7 @@ def high_descriptor():
 
 CASES = {
     "ssl-refused": ssl_refused,
+    "e-refused": e_refused,
     "partyline": partyline,
     "high-descriptor": high_descriptor,
 }

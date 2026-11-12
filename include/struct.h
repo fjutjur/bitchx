@@ -1041,7 +1041,7 @@ typedef struct _dcc_internal {
 	char		*user;			/* user being dcc'd */ 
 	char		*userhost;		/* possible userhost */
 	int		server;			/* server from which this user came from */
-	char		*encrypt;		/* password used */
+	char		*password;		/* /DCC FTP login password */
 	char		*filename;		/* filename without path or type*/
 	char		*othername;		/* possible other info */
 	u_32int_t	bytes_read;		/* number of bytes read */
