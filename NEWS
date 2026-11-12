@@ -8,7 +8,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-FJUTJUR-2.2.0 (unreleased)
+FJUTJUR-2.2.0 (2026-11-12)
 --------------------------
  Behavior changes are in doc/fjutjur.txt.  Each fix marked "reachable"
  states the condition.  The user list and optional settings mentioned
