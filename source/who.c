@@ -400,7 +400,7 @@ void whoreply (char *from, char **ArgList)
 		nick    = ArgList[4];
 		stat    = ArgList[5];
 		PasteArgs(ArgList, 6);
-		name    = ArgList[6] ? ArgList[6] : empty_string;	/* fjutjur (FJU-57) */
+		name    = ArgList[6] ? ArgList[6] : empty_string;
 		voice = (strchr(stat, '+') != NULL);
 		opped = (strchr(stat, '@') != NULL);
 		set_display_target(channel, LOG_CRAP);
@@ -445,7 +445,7 @@ do
 	nick    = ArgList[4];
 	stat    = ArgList[5];
 	PasteArgs(ArgList, 6);
-	name    = ArgList[6] ? ArgList[6] : empty_string;	/* fjutjur (FJU-57) */
+	name    = ArgList[6] ? ArgList[6] : empty_string;
 	voice = (strchr(stat, '+') != NULL);
 	opped = (strchr(stat, '@') != NULL);
 	*buf_data = 0;
@@ -471,11 +471,7 @@ do
 
 	if (new_w->who_mask)
 	{
-		/*
-		 * fjutjur (FJU-57): the status field can be shorter than the
-		 * offsets read below; test a zero-padded copy (stat itself is
-		 * used after this block).
-		 */
+		/* stat can be shorter than the offsets read: test a padded copy */
 		char st[5] = { 0, 0, 0, 0, 0 };
 		char *stat = st;
 
@@ -616,7 +612,6 @@ static IsonEntry *get_new_ison_entry (void)
 	ison_queue_add(new_w);
 	return new_w;
 }
-
 
 BUILT_IN_COMMAND(isoncmd)
 {
@@ -871,11 +866,7 @@ void BX_userhostbase(char *args, void (*line) (UserhostItem *, char *, char *), 
 	}
 }
 
-/*
- * fjutjur (FJU-57): an RPL_USERHOST entry is nick[*]=[+-]user@host; the
- * code below assumes the '=', the sign and the '@'.  Anything else is
- * treated like a nick that is not on IRC.
- */
+/* RPL_USERHOST entries are nick[*]=[+-]user@host; else as not on IRC */
 static int userhost_reply_ok(const char *s)
 {
 	const char *sp = strchr(s, ' '), *eq = strchr(s, '='), *at;

@@ -113,7 +113,6 @@
 #define	M_MASK		0xffff
 #define	M_ASCII		0x00ff
 
-                    
 typedef u_short Char;
 
 #define	CHAR(c)		((Char)((c)&M_ASCII))
@@ -609,7 +608,6 @@ static int glob3		(	Char *pathbuf,
 	{
 		register u_char *sc;
 		register Char *dc;
-
 
 		/* Initial DOT must be matched literally. */
 		if (dp->d_name[0] == DOT && *pattern != DOT)

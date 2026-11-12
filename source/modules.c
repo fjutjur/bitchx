@@ -86,7 +86,6 @@ extern char *(*check_ext_mail)(void);
 
 int BX_check_module_version(unsigned long);
 
-
 void null_function(void)
 {
 }

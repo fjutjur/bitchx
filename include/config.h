@@ -211,7 +211,6 @@
  * and its related features.  If you dont want it, youll save some code,
  * and you wont need 'wserv', and if you do want it, you can have it in
  * all of its broken glory (no, i dont have plans to fix it =)
- * window create doesn't make any sense on Windows 95/NT.
  */
 #define WINDOW_CREATE
 
@@ -299,11 +298,6 @@
  * Define this if you want support for ircII translation tables.
  */
 #define TRANSLATE
-
-/*
- * WinNT and EMX probably need an ident server, so define this unless you have
- * an external one, or don't want ident support (bad idea).
- */
 
 /*
  * Define the name of your ircrc file here.

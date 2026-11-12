@@ -226,12 +226,9 @@ int annoy_kicks(int list_type, char *to, char *from, char *ptr, NickList *nick)
 			char *host = NULL, *p, *mask;
 			char line[BAN_LINE_SIZE];
 			malloc_strcpy(&host, FromUserHost);
-			if ((p = strchr(host, '@')))	/* fjutjur (FJU-57) */
+			if ((p = strchr(host, '@')))
 				*p++ = '\0';
-			/*
-			 * A mask that cannot be made whole is not sent; the
-			 * kick still is, but only to one whole nick.
-			 */
+			/* an unsendable mask is not sent; the kick still goes, to a whole nick */
 			if (!ban_nick_ok(from))
 				say("The nick %s cannot be used in a KICK; not kicked or banned", from);
 			else if ((mask = cluster_ban(from, FromUserHost)) &&
@@ -491,11 +488,7 @@ static void p_privmsg(char *from, char **Args)
 
 	doing_privmsg = 1;
 
-	/*
-	 * fjutjur (FJU-57): do_ctcp() writes its expanded text back, up to
-	 * BIG_BUFFER_SIZE bytes; ptr points well into the server's line
-	 * buffer, so give it a buffer of its own.
-	 */
+	/* do_ctcp() writes back up to BIG_BUFFER_SIZE: give it its own buffer */
 	strlcpy(ctcp_text, ptr, sizeof ctcp_text);
 	ptr = do_ctcp(from, to, ctcp_text);
 	if (!ptr || !*ptr)
@@ -873,7 +866,7 @@ static	void p_cap(char *from, char **ArgList)
 {
 	char *caps, *p;
 
-	/* fjutjur (FJU-57): "CAP x" with no subcommand crashed */
+	/* "CAP x" may have no subcommand */
 	if (!ArgList[1])
 		return;
 	if (!ArgList[2])
@@ -1012,12 +1005,7 @@ static	void p_channel(char *from, char **ArgList)
 			else if (*c == 'v') vo = 1;
 		}
 	}
-	/*
-	 * fjutjur (FJU-57): a channel name has no space, comma, CR or LF.
-	 * The server could make us "join" "#c,//exec x;#"; it became the
-	 * current channel, and the next line typed there was split at the
-	 * comma and the second part run as a command.
-	 */
+	/* a channel name has no space, comma, CR or LF ("#c,//exec x") */
 	if (!*channel || !is_channel(channel) || strpbrk(channel, " ,\t\a\r\n"))
 	{
 		reset_display_target();
@@ -1151,15 +1139,12 @@ static	void p_channel(char *from, char **ArgList)
 					/* This may be obsolete, I don't know of any servers that allow this */
 					static const char lame_chars[] = 
 						"\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a";
-					if (strpbrk(FromUserHost, lame_chars) && HAS_USERHOST(FromUserHost))	/* fjutjur (FJU-57) */
+					if (strpbrk(FromUserHost, lame_chars) && HAS_USERHOST(FromUserHost))
 					{
 						char *host = strchr(FromUserHost, '@') + 1, *mask;
 						char line[BAN_LINE_SIZE];
 
-						/*
-						 * A mask that cannot be made whole is not
-						 * sent; the kick still is, to one whole nick.
-						 */
+						/* an unsendable mask is not sent; the kick still goes, to a whole nick */
 						if (!ban_nick_ok(from))
 							say("The nick %s cannot be used in a KICK; not kicked or banned", from);
 						else
@@ -1267,7 +1252,7 @@ static void p_silence (char *from, char **ArgList)
 	char *target = ArgList[0];
 	char *mag = target++;
 
-	/* fjutjur (FJU-57): an empty argument made target point past its NUL */
+	/* an empty argument would put target past its NUL */
 	if (!*mag)
 		return;
 
@@ -1283,7 +1268,7 @@ static	void p_kill(char *from, char **ArgList)
 	int 	serverkill = strchr(from, '.') != NULL;
 	int 	next_server;
 	char	sc[20];
-	int	killed_server = from_server;	/* fjutjur (FJU-57) */
+	int	killed_server = from_server;
 
 	/*
 	 * Bogorific Microsoft Exchange ``IRC'' server sends out a KILL
@@ -1357,7 +1342,7 @@ static	void p_nick(char *from, char **ArgList)
 	char	*line;
 	
 	line = ArgList[0];
-	/* fjutjur (FJU-57): not a nick (whitespace, comma, CR/LF, or a leading '/' or ':') */
+	/* not a nick: whitespace, comma, CR/LF, or a leading '/' or ':' */
 	if (!line || !*line || *line == '/' || *line == ':' || strpbrk(line, " \t\r\n,"))
 		return;
 	if (!my_stricmp(from, get_server_nickname(from_server)))
@@ -1461,7 +1446,7 @@ static void check_bitch_mode(char *from, char *uh, char *channel, char *line, Ch
 		return;
 	set_display_target(channel, LOG_CRAP);
 	new_mode = LOCAL_COPY(line);
-	if (!(new_mode = next_arg(new_mode, &n)))	/* fjutjur (FJU-57): "MODE #chan :" */
+	if (!(new_mode = next_arg(new_mode, &n)))	/* "MODE #chan :" */
 	{
 		reset_display_target();
 		return;
@@ -1483,7 +1468,7 @@ static void check_bitch_mode(char *from, char *uh, char *channel, char *line, Ch
 					type_mode = '-';
 					break;
 				case 'o':
-					/* fjutjur (FJU-57): a missing or unknown nick crashed here */
+					/* a missing or unknown nick */
 					if (!(this_nick = next_arg(list_nicks, &list_nicks)) ||
 					    !(nick = find_nicklist_in_channellist(this_nick, chan, 0)))
 						break;
@@ -1563,11 +1548,7 @@ static	void p_mode(char *from, char **ArgList)
 			if (chan && get_cset_int_var(chan->csets, COMPRESS_MODES_CSET))
 			{
 				tmpbuf = do_compress_modes(chan, from_server, target, line);
-				/*
-				 * fjutjur (FJU-57, BX-09): the result can be longer than
-				 * the argument it replaced in the server's line; keep it
-				 * here instead of writing it back (and free it).
-				 */
+				/* the result may be longer than the argument: keep it here, not in the line */
 				if (tmpbuf)
 				{
 					strlcpy(cmodes, tmpbuf, sizeof cmodes);
@@ -1628,7 +1609,7 @@ static void strip_modes (char *from, char *channel, char *line)
 	strcpy(free_copy, line);
 	
 	copy = free_copy;
-	if (!(mode = next_arg(copy, &copy)))	/* fjutjur (FJU-57) */
+	if (!(mode = next_arg(copy, &copy)))
 		return;
 	if (is_channel(channel))
 	{
@@ -1975,11 +1956,8 @@ void parse_server(char *orig_line)
 		return;
 
 	/*
-	 * fjutjur (FJU-57): CR is only a line terminator.  parse_line()
-	 * splits commands at CR, and remote text ends up in command lines
-	 * (the flood code's unignore timer is built from the sender's
-	 * user@host): a prefix like "a!u@h\r/quit\r" ran /quit when the
-	 * timer fired.  No valid IRC line has a CR inside; drop it.
+	 * CR only ends lines: parse_line() splits commands at CR, and remote
+	 * text reaches command lines ("a!u@h\r/quit\r").  Drop the line.
 	 */
 	if (strchr(orig_line, '\r'))
 	{
@@ -2012,9 +1990,8 @@ void parse_server(char *orig_line)
 	else
 		line = orig_line;
 
-	/* ANSI normalization can expand a short network line.  Downstream
-	 * handlers use BIG_BUFFER_SIZE buffers; never parse a truncated line
-	 * or let an expanded one bypass the wire-length limit. */
+	/* ANSI normalization can expand a line: never parse one truncated,
+	 * nor let one expanded past the wire limit through. */
 	if (strlen(line) >= BIG_BUFFER_SIZE)
 	{
 		yell("Dropped a server line: too long after inbound mangling");
@@ -2053,7 +2030,6 @@ void parse_server(char *orig_line)
 	if (!restore_server_source(source_stamp))
 		return;
 #endif
-
 
 	/*
 	 * I reformatted these in may '96 by using the output of /stats m

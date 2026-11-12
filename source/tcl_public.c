@@ -1213,11 +1213,6 @@ int msg_die(int idx, char *par)
 	return TCL_OK;
 }
 
-
-
-
-
-
 void init_public_tcl(Tcl_Interp *intp)
 {
 	Tcl_CreateCommand(intp, "ircii",	tcl_ircii,	NULL,NULL);
@@ -1483,7 +1478,7 @@ int check_tcl_dcc(char *cmd, char *nick, char *host, int idx)
 	info = get_socketinfo(idx);
 	if (info->ul)
 		atr = info->ul->flags;
-	/* fjutjur (FJU-57): a DCC CHAT line of "." and spaces left c NULL; restore from_server */
+	/* a DCC CHAT line of "." and spaces leaves c NULL; restore from_server */
 	if (!cmd || !*cmd || !(c = next_arg(cmd, &cmd)))
 	{
 		from_server = old_server;

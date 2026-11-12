@@ -72,8 +72,6 @@ CVS_REVISION(commands2_c)
 
 void    toggle_reverse_status(Window *, char *, int);
 
-
-
 char *org_nick = NULL;
 
 static int delay_gain_nick (void *, char *);
@@ -242,7 +240,6 @@ void save_banwords(FILE *outfile)
 	if (count && do_hook(SAVEFILE_LIST,"BanWords %d", count))
 		bitchsay("Saved %d Banned Words List", count);
 }
-
 
 int check_mode_lock(char *channel, char *mode_list, int server)
 {
@@ -957,7 +954,7 @@ void who_user_killend(WhoEntry *w, char *unused, char **unused1)
 				if (!nick || !*nick)
 					break;
 				m_s3cat(&save_buffer, space, nick);
-				if (!(uh = strchr(nick, '!')))	/* fjutjur (FJU-57): cut off by the 1999-byte buffer */
+				if (!(uh = strchr(nick, '!')))	/* cut off by the 1999-byte buffer */
 					continue;
 				*uh++ = 0;
 				num++;
@@ -1124,7 +1121,6 @@ BUILT_IN_COMMAND(traceserv)
 		set_server_trace_kill(from_server, 1);
         send_to_server("TRACE %s", server);
 }
-
 
 BUILT_IN_COMMAND(lkw)
 {
@@ -1699,7 +1695,7 @@ int clones = 0;
 	{
 		char *q;
 
-		if (nptr->check_clone || !HAS_USERHOST(nptr->host))	/* fjutjur (FJU-57) */
+		if (nptr->check_clone || !HAS_USERHOST(nptr->host))
 			continue;
 
 		q = strchr(nptr->host, '@'); q++;
@@ -1709,7 +1705,7 @@ int clones = 0;
 		{
 			char *p;
 
-			if (!HAS_USERHOST(nptr1->host))	/* fjutjur (FJU-57) */
+			if (!HAS_USERHOST(nptr1->host))
 				continue;
 			p = strchr(nptr1->host, '@'); p++;
 
@@ -1835,8 +1831,6 @@ BUILT_IN_COMMAND(pastecmd)
 		count--;
 	}
 }
-
-
 
 BUILT_IN_COMMAND(detachcmd)
 {

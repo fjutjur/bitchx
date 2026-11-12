@@ -233,12 +233,7 @@ Array_item *BX_find_array_item (Array *set, char *name, int *cnt, int *loc)
 	{
 		bin_ints++;
 		pos = (max - min) / 2 + min;
-		/*
-		 * fjutjur (FJU-57): compare, don't subtract: the u32 difference
-		 * wrapped in an int once hashes had the top bit set (names that
-		 * start with a byte >= 0x80), and the order was no longer
-		 * transitive, so lookups could miss existing entries.
-		 */
+		/* compare, don't subtract: the difference overflows an int */
 		{
 			u_32int_t h1 = hash & mask, h2 = ARRAY_ITEM(set, pos)->hash & mask;
 

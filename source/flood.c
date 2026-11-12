@@ -67,7 +67,6 @@ extern	int	from_server;
 #define NO_RESET 0
 #define RESET 1
 
-
 static void get_flood_val(ChannelList *chan, enum flood_type type, int *flood_count, int *flood_rate)
 {
 	*flood_count = get_int_var(FLOOD_AFTER_VAR);
@@ -442,14 +441,10 @@ int BX_flood_prot(char *nick, char *userhost, enum flood_type flood_type, int ig
 	if (!ignoretime)
 		return 0;
 	uh = clear_server_flags(userhost);
-	/* fjutjur (FJU-57): uh goes into a /TIMER command line below */
+	/* uh goes into a /TIMER command line below */
 	if (!uh || strpbrk(uh, " \t\r\n;"))
 		return 0;
-	/*
-	 * The checks of a ban mask (banlist.c): from "*@*" this made
-	 * "*!**@*", which ignores everyone, and a mask cut to fit tmp
-	 * would be a different one.
-	 */
+	/* the checks of a ban mask; "*@*" would ignore everyone */
 	if (!ban_userhost_ok(uh) || strlen(uh) + 40 > sizeof tmp)
 	{
 		say("The user@host of %s cannot be used in an ignore mask; not ignored", nick);

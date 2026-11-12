@@ -18,9 +18,6 @@ CVS_REVISION(term_c)
 #include "screen.h"
 #include "ircaux.h"
 
-
-
-
 #include "vars.h"
 #include "struct.h"
 #include "ircterm.h"
@@ -617,10 +614,6 @@ static	char	termcap[2048];	/* bigger than we need, just in case */
 #endif
 static	char	termcap2[2048];	/* bigger than we need, just in case */
 
-/* 
- * Any GUI system modules must be included here to make the GUI support
- *  routines accessible to the rest of BitchX. 
- */
 #ifndef WTERM_C
 #endif
 /*
@@ -662,14 +655,8 @@ void	term_putchar (unsigned char c)
 	if (!(newb.c_cflag & CS8) && (c & 0x80))
 		c &= ~0x80;
 	/*
-	 * What reaches the terminal is the byte after the TRANSLATION
-	 * table, which putchar_x() applies.  0x80 to 0x9f are C1 controls
-	 * on an 8-bit terminal.  In a UTF-8 locale they continue a
-	 * character; one that continues none, or one after 0xc2 (U+0080
-	 * to U+009F, which a UTF-8 terminal acts on as well) is shown
-	 * as a control too.  need counts the bytes the last lead byte
-	 * still wants.  This is how text pasted into the input line is
-	 * echoed, one byte at a time.
+	 * After TRANSLATION, 0x80-0x9f are C1 controls; in UTF-8 they are shown
+	 * as controls unless they continue a character (and not after 0xc2).
 	 */
 	sent = xlate_char(c);
 	before = last;
@@ -871,8 +858,6 @@ int term_init (char *term)
 		if (current_term->TI_sgr0 && strcmp(current_term->TI_rmul, current_term->TI_sgr0))
 			strcat (current_term->TI_normal, current_term->TI_rmul);
 	}
-
-
 
 	/*
 	 * Finally set up the current_term->TI_sgrstrs array.  Clean it out first...

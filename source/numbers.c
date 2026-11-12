@@ -89,7 +89,7 @@ ChannelList *tmp = NULL;
 BanList *new;
 int in_join = 0;
 
-	/* fjutjur (FJU-57): a 367/348 without a mask stored a NULL ban; the next -b crashed */
+	/* a 367/348 without a mask must not store a NULL ban */
 	if (!channel || !nick || !*nick)
 		return -1;
 	if (!chan)
@@ -410,9 +410,8 @@ static	int 	norm = 0,
 	char	*line;
 
 	/*
-	 * fjutjur (FJU-57): re-split into our own array.  ArgList is already
-	 * two entries into parse_server()'s TrueArgs[MAXPARA + 1]; splitting
-	 * a 20-word reply into it wrote past the end of that stack array.
+	 * Re-split into our own array: ArgList points two entries into
+	 * parse_server()'s TrueArgs[MAXPARA + 1].
 	 */
 	char	*sargs[MAXPARA + 1] = { NULL };
 
@@ -422,7 +421,7 @@ static	int 	norm = 0,
 	switch(comm)
 	{
 		case 251: /* number of users */
-			BreakArgs(line, NULL, sargs, 1);	/* fjutjur (FJU-57) */
+			BreakArgs(line, NULL, sargs, 1);
 			ArgList = sargs;
 			if (ArgList[2] && ArgList[5] && ArgList[8])
 			{
@@ -445,7 +444,7 @@ static	int 	norm = 0,
 			chans = my_atol(ArgList[0]);
 			break;
 		case 255: /* number of local print it out */
-			BreakArgs(line, NULL, sargs, 1);	/* fjutjur (FJU-57) */
+			BreakArgs(line, NULL, sargs, 1);
 			ArgList = sargs;
 			if (ArgList[2])
 				local_users = my_atol(ArgList[2]);
@@ -483,7 +482,7 @@ static	int 	norm = 0,
 		case 250:
 		{
 			char *p;
-			BreakArgs(line, NULL, sargs, 1);	/* fjutjur (FJU-57) */
+			BreakArgs(line, NULL, sargs, 1);
 			ArgList = sargs;
 			if (ArgList[3] && ArgList[4])
 			{
@@ -535,7 +534,7 @@ static void get_nat_address(UserhostItem *stuff, char *nick, char *args)
 
 	char *h;
 
-	/* fjutjur (FJU-57): "<UNKNOWN" missed the '>', and host_to_ip() can fail */
+	/* "<UNKNOWN" lacks the '>', and host_to_ip() can fail */
 	if (!stuff || !stuff->nick || !stuff->host || !strcmp(stuff->user, "<UNKNOWN>"))
 		return;
 	if (isdigit((unsigned char)*stuff->host))
@@ -1517,7 +1516,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			
 			for (i = len = 0; ArgList[i]; len += strlen(ArgList[i++]))
 				;
-			/* fjutjur (FJU-57): no arguments gave len -1, alloca(0), then a write */
+			/* no arguments would make len -1 */
 			if (i)
 				len += (i - 1);
 			ArgSpace = alloca(len + 1);
@@ -1610,11 +1609,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			char this_sucks[80];
 			ChannelList *chan = NULL;
 			
-			/*
-			 * fjutjur (FJU-57, BX-05): the times come from the
-			 * server.  my_ctime() copes with values ctime() can't
-			 * represent; strcpy(ctime()) crashed on them.
-			 */
+			/* server-supplied times: my_ctime() copes where ctime() returns NULL */
 			if (!ArgList[1] || !*ArgList[1])
 				break;
 			sscanf(ArgList[1], "%lu", &ts);

@@ -941,7 +941,7 @@ int 	BX_do_hook (int which, char *format, ...)
 				oldser = currser;
 				oldmatch = 0;
 				if (bestmatch)
-					{ if (hook_num < (int)(sizeof hook_array / sizeof hook_array[0])) hook_array[hook_num++] = bestmatch; }	/* fjutjur (FJU-57, BX-24) */
+					{ if (hook_num < (int)(sizeof hook_array / sizeof hook_array[0])) hook_array[hook_num++] = bestmatch; }
 				bestmatch = NULL;
 			}
 
@@ -982,7 +982,7 @@ int 	BX_do_hook (int which, char *format, ...)
 		 * match, use that one too. =)
 		 */
 		if (bestmatch)
-			{ if (hook_num < (int)(sizeof hook_array / sizeof hook_array[0])) hook_array[hook_num++] = bestmatch; }	/* fjutjur (FJU-57, BX-24) */
+			{ if (hook_num < (int)(sizeof hook_array / sizeof hook_array[0])) hook_array[hook_num++] = bestmatch; }
 	}
 
 

@@ -10,7 +10,6 @@
 #ifndef STRUCT_H_
 #define STRUCT_H_
 
-
 #include "irc.h"
 #include "hash.h"
 #include "config.h"
@@ -40,9 +39,6 @@ struct sockaddr_foobar
 #ifdef IPV6
 #      define sf_addr6 sins.sin6.sin6_addr
 #endif
-
-
-
 
 typedef struct 
 {
@@ -314,7 +310,6 @@ typedef struct _File_List {
 	int gets;
 	time_t timequeue;
 } FileList;
-
 
 /* Hold: your general doubly-linked list type structure */
 

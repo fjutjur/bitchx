@@ -179,7 +179,6 @@ int			lame_resolv (const char *, struct sockaddr_foobar *);
 #define _1TER	(_1KB * _1KB * _1KB * _1KB)
 #define _1ETA	(_1KB * _1KB * _1KB * _1KB * _1KB)
 
-
 #define	_GMKs(x)	( ((double)x > _1ETA) ? "eb" : \
 			(((double)x > _1TER) ? "tb" : (((double)x > _1GIG) ? "gb" : \
 			(((double)x > _1MEG) ? "mb" : (((double)x > _1KB)? "kb" : "bytes")))))
@@ -246,11 +245,7 @@ char	*ulongcomma		(unsigned long);
 
 #define SAFE(x) (((x) && *(x)) ? (x) : empty_string)
 
-/*
- * fjutjur (FJU-57): true if uh is a "user@host" string.  A nick known only
- * from NAMES has no host yet, and a server (or anyone on a plaintext path)
- * can send prefixes without one; code that splits at '@' must check first.
- */
+/* uh is "user@host"; NAMES nicks and server prefixes may lack the host */
 #define HAS_USERHOST(uh) ((uh) && strchr((uh), '@'))
 
 /* Convert owned, known CP437 display defaults for a UTF-8 locale. */

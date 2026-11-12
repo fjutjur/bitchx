@@ -23,7 +23,6 @@
  * because there is to much to keep track of - phone, jan 1993.
  */
 
-
 #include "irc.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(help_c)
@@ -93,12 +92,7 @@ static	int	show_help (Window *window, char *name)
 	if (get_int_var(HELP_PAGER_VAR))
 		rows = window->display_size;
 
-	/*
-	 * Without the pager rows is 0 and the whole file is shown.  Coming
-	 * back with nothing read and "more to show" made help_prompt() ask
-	 * for the next page for ever; in dumb mode it does that by calling
-	 * itself, until the stack ran out.
-	 */
+	/* without the pager rows is 0: show the whole file */
 	for (;;)
 	{
  		if (!fgets(line, 255, help_fp))
@@ -160,11 +154,7 @@ static	void	help_prompt (char *name, char *line)
 		return;
 	}
 
-	/*
-	 * In dumb mode there is no prompt between pages.  Show them all
-	 * from here: a call to ourselves for every page ran the stack out
-	 * on a long file.
-	 */
+	/* dumb mode has no prompt between pages: show them all from here */
 	do
 		more = show_help(help_window, name);
 	while (more && dumb_mode);
@@ -449,11 +439,7 @@ static	void	help_me (char *topics, char *args)
 			int 	cwd = open(".", O_RDONLY);
 #endif
 
-			/*
-			 * Enter the help directory only when there is a way
-			 * back, and glob only once we are in it: a glob in any
-			 * other directory would offer its files as help topics.
-			 */
+			/* glob only inside the help directory, and only with a way back */
 			if (cwd == -1 || chdir(path))
 			{
 				memset(&g, 0, sizeof g);

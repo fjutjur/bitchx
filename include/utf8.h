@@ -1,5 +1,5 @@
 /*
- * utf8.h: display width of UTF-8 text (fjutjur patch, FJU-56).
+ * utf8.h: display width of UTF-8 text.
  * See the COPYRIGHT file.
  */
 

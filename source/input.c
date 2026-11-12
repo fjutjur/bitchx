@@ -343,11 +343,7 @@ extern void	BX_update_input (int update)
 			INPUT_ONSCREEN = 0;
 		else
 			INPUT_ONSCREEN = START_ZONE - WIDTH - INPUT_PROMPT_LEN;
-		/*
-		 * fjutjur (FJU-57): a prompt longer than a zone (e.g. "[$C] " for
-		 * a very long channel name from the server) made this negative,
-		 * and the input line was drawn from before the buffer.
-		 */
+		/* a prompt wider than a zone (long channel name) made this negative */
 		if (INPUT_ONSCREEN < 0)
 			INPUT_ONSCREEN = 0;
 
@@ -1031,9 +1027,8 @@ BUILT_IN_KEYBINDING(input_msgreplyback)
 }
 
 /*
- * fjutjur (FJU-57): may a nick from the server go on the input line?
- * Not if it would make the line a command, split it, or expand with
- * INPUT_ALIASES on.  No valid nick has any of these.
+ * May a server-supplied nick go on the input line?  Not if it would make
+ * the line a command, split it, or expand with INPUT_ALIASES on.
  */
 static int completion_nick_ok(const char *n)
 {
@@ -1085,7 +1080,7 @@ char *line = NULL;
 		if (t)
 			tmp = t->nick;
 	}
-	/* fjutjur (FJU-57): nicks are from the server; new_nick is NICKNAME_LEN+1 */
+	/* nicks are from the server; new_nick is NICKNAME_LEN+1 */
 	if (tmp && *tmp && completion_nick_ok(tmp))
 	{
 		add_autonick_input(tmp, line);
@@ -1171,11 +1166,7 @@ BUILT_IN_KEYBINDING(send_line)
 				{
 					chan = lookup_channel(channel, from_server, 0);
 					nick = lookup_nickcompletion(chan, tmp);
-					/*
-					 * fjutjur (FJU-57): never complete into a command; a
-					 * server can give a "nick" like "//eval ...", and the
-					 * completed line would have run as a command.
-					 */
+					/* never complete into a command: a server can send a nick like "//eval" */
 					if (nick && !completion_nick_ok(nick->nick))
 						nick = NULL;
 					if (nick)
@@ -1186,11 +1177,7 @@ BUILT_IN_KEYBINDING(send_line)
 							malloc_sprintf(&tmp, "%s\002%c\002%s", nick->nick, auto_comp_char, p);
 					} else
 						malloc_strcpy(&tmp, line);
-					/*
-					 * fjutjur (FJU-57): check what was built, after any
-					 * escape stripping: if it now starts like a command,
-					 * send what the user typed instead.
-					 */
+					/* if what was built now starts like a command, send what was typed */
 					if ((*tmp == '^' && tmp[1] && strchr(cmdchar, tmp[1])) || (*tmp && strchr(cmdchar, *tmp)))
 						malloc_strcpy(&tmp, line);
 				} else
@@ -1357,15 +1344,12 @@ void edit_char(char key)
 	if (xxx_return)
 		return;
 
-                                                                                                                                                                
 #ifdef TRANSLATE
 	if (translation)
 		extended_key = transFromClient[(unsigned char)key];
 	else
 #endif
 	extended_key = key;
-
-
 
 	/* did we just hit the quote character? */
 	if (last_input_screen->quote_hit)
@@ -1386,7 +1370,6 @@ void edit_char(char key)
 			func(extended_key, SAFE(ptr));
 	}
 }
-
 
 BUILT_IN_KEYBINDING(my_scrollback)
 {
@@ -1709,7 +1692,7 @@ char *nick = NULL, *tmp;
 		line[strlen(line)-strlen(nick)] = 0;
 	else
 		*line = 0;
-	/* fjutjur (FJU-57): the completed nick goes on the input line */
+	/* the completed nick goes on the input line */
 	if ((tmp = getchannick(input_lastmsg, nick && *nick ? nick : NULL)) && completion_nick_ok(tmp))
 	{
 		malloc_strcat(&q, tmp);
@@ -2158,7 +2141,6 @@ char *path = NULL;
 char *path2, *freeme;
 glob_t globbers;
 int globtype = GLOB_MARK, i;
-
 
 	switch(type)
 	{

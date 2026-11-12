@@ -1,24 +1,11 @@
 /*
  * utf8.c: display width of UTF-8 text.
+ * Distributed under the same terms as the rest of BitchX.
+ * See the COPYRIGHT file.
  *
- * fjutjur patch (FJU-56), distributed under the same terms as the rest
- * of BitchX.  See the COPYRIGHT file.
- *
- * Upstream lays out lines and the status bar at one column per byte.
- * On a UTF-8 terminal a multibyte character takes one column (two if it
- * is wide), so anything containing UTF-8 came out too short.
- *
- * utf8_char() accepts only a complete, well-formed sequence: no overlong
- * forms, no surrogates, nothing past U+10FFFF, and only when the user's
- * LC_CTYPE is UTF-8.  Everything else is counted one column per byte,
- * exactly as before.  The width comes from wcwidth() in a private locale
- * object; the global locale is never changed, so nothing else in the
- * client (ctype, parsing) sees a difference.  Zero-width and combining
- * characters still count one column, so the count can only err wide and
- * hostile text cannot push a line past the edge of the screen.
- *
- * This file stands alone (no BitchX headers) because wcwidth() needs
- * _XOPEN_SOURCE, which should not leak into the rest of the client.
+ * Only well-formed UTF-8 in a UTF-8 LC_CTYPE counts by wcwidth(), in a
+ * private locale object; zero-width counts one, so a count errs wide.
+ * Stands alone: wcwidth() needs _XOPEN_SOURCE.
  */
 
 #define _XOPEN_SOURCE 700
@@ -51,10 +38,8 @@ static locale_t utf8_ctype(void)
 #endif
 
 /*
- * If 'str' starts with a well-formed UTF-8 multibyte character, return
- * its length in bytes (2-4) and store its display width (1 or 2) in
- * *width.  Otherwise return 0 and leave *width alone.  Never reads past
- * a NUL.
+ * A well-formed UTF-8 multibyte character at str: its length (2-4), its
+ * width (1 or 2) in *width.  Else 0.  Never reads past a NUL.
  */
 int utf8_char(const char *str, int *width)
 {
@@ -98,12 +83,8 @@ int utf8_char(const char *str, int *width)
 }
 
 /*
- * Walk 'str' (up to its NUL) for at most 'cols' display columns, counting
- * one column per byte as upstream always has, except that a UTF-8
- * character counts as utf8_char() says.  A character that would go past
- * 'cols' is left out, unless it is the first one (so callers always make
- * progress).  Returns where the walk stopped; the number of columns
- * walked goes in *width if that is not NULL.
+ * Walk str for at most cols columns; a character that would pass cols is
+ * left out unless it is the first.  Columns walked in *width.
  */
 const char *utf8_walk(const char *str, int cols, int *width)
 {

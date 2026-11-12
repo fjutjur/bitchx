@@ -91,8 +91,6 @@ static	Window	*window_previous (Window *window, char **args, char *usage);
 
 void *default_output_function = BX_add_to_window;
 
-
-
 /*
  * new_window: This creates a new window on the screen.  It does so by either
  * splitting the current window, or if it can't do that, it splits the
@@ -131,7 +129,7 @@ Window	*BX_new_window(Screen *screen)
 		new->server = primary_server;
 
 
-		new->window_level = LOG_NONE;
+	new->window_level = LOG_NONE;
 	
 	new->lastlog_level = real_lastlog_level();
 	new->lastlog_max = get_int_var(LASTLOG_VAR);
@@ -745,7 +743,6 @@ void BX_resize_window(int how, Window *window, int offset)
 
 	window_size = window->display_size + offset;
 	other_size = other->display_size - offset;
-
 
 	if ((window_size < 0) || (other_size < 0))
 	{
@@ -1850,7 +1847,6 @@ void BX_message_to(unsigned long refnum)
 	target_window = (refnum) ? get_window_by_refnum(refnum) : NULL;
 }
 
-
 /*
  * save_message_from: this is used to save (for later restoration) the
  * who_from variable.  This is needed when a function (do_hook) is about 
@@ -2140,8 +2136,6 @@ void	set_display_target_by_winref (unsigned int refnum)
 	else
 		target_window = w;
 }
-
-
 
 /*
  * message_from_level: Like set_lastlog_msg_level, except for message_from.
@@ -2618,7 +2612,6 @@ static Window *window_bind (Window *window, char **args, char *usage)
 			return window;
 		}
                 
-
 		/*
 		 * So we know this window doesn't have a current channel.
 		 * So we have to find the window where it IS the current
@@ -3709,7 +3702,7 @@ BUILT_IN_WINDOW(window_server)
 		}
 		if(arg)
 		{
-			/* fjutjur (FJU-57): -SSL takes the exact name, see server.c */
+			/* -SSL takes the exact name, see server.c */
 			server_match_exact = withSSL;
 			int i = find_server_refnum(arg, NULL), conn;
 			server_match_exact = 0;
@@ -3725,7 +3718,7 @@ BUILT_IN_WINDOW(window_server)
 			set_server_old_server(i, -2);
 			set_server_try_once(i, 1);
 			set_server_change_refnum(i, window->refnum);
-			tls_user_command(1);	/* fjutjur (FJU-57): the user asked */
+			tls_user_command(1);	/* the user asked */
 			conn = connect_to_server_by_refnum(i, -1);
 			tls_user_command(0);
 			if (!conn)
@@ -3959,7 +3952,6 @@ static Window *window_menu(Window *window, char **args, char *usage)
 {
 	return window;
 }
-
 
 static Window *window_help (Window *, char **, char *);
 

@@ -95,13 +95,8 @@ static	void	put_color		(int, int);
 
 #ifdef TRANSLATE
 /*
- * putchar_x() puts every byte through the TRANSLATION table as it goes
- * out, after strip_ansi() has dealt with the controls in the text, and
- * the table can make a control of a printable byte: most bundled tables
- * turn 0x80-0x9f into C0 controls, so the 0x9b that ends a UTF-8
- * character becomes ESC, and NEXT turns 0xc9 into 0x82.  Returns 1 when
- * the character at ptr, n bytes, would reach the terminal as a control,
- * or as anything but one whole UTF-8 character from U+00A0 up.
+ * 1 if the n bytes at ptr would reach the terminal, after TRANSLATION,
+ * as a control or as anything but one UTF-8 character from U+00A0 up.
  */
 static int translated_control(const char *ptr, int n)
 {
@@ -162,17 +157,8 @@ char *BX_skip_incoming_mirc(char *text)
 }
 
 /*
- * In dumb mode a line goes to stdout as it is, without the display code
- * that keeps text from the network from controlling the terminal.  A
- * nick, channel, topic or message holding ESC, CSI or another control
- * character could move the cursor, set the title or make the terminal
- * answer a query as if it were typed.  Copy printable text, tabs, the
- * IRC attribute characters (which terminals ignore), bells as BEEP and
- * BEEP_MAX allow, and colour changes (ESC [ digits and semicolons m) as
- * DISPLAY_ANSI allows.  Show every other control character the way
- * "cat -v" does.  A byte from 0x80 to 0x9f is a C1 control on an 8-bit
- * terminal; it is kept only inside a well-formed UTF-8 character at or
- * above U+00A0, in a UTF-8 locale.  Free the result.
+ * Dumb mode writes lines straight to stdout: keep network text from
+ * controlling the terminal, show controls as "cat -v" does.  Free it.
  */
 static char *dumb_safe(const char *str)
 {
@@ -241,10 +227,7 @@ static char *dumb_safe(const char *str)
 	return ret;
 }
 
-/*
- * Every line or raw text dumb mode writes to stdout goes through here,
- * so that none of them skips dumb_safe().
- */
+/* all dumb-mode output goes through here, and so through dumb_safe() */
 void dumb_write(const char *str, int newline)
 {
 	char *safe = dumb_safe(str);
@@ -336,11 +319,7 @@ void BX_add_to_window(Window *window, const char *str)
 		                                                
 		add_to_log(window->log_fp, 0, str, window->mangler);
 		add_to_lastlog(window, str);
-		/*
-		 * /WINDOW ECHO comes here without add_to_screen().  Dumb
-		 * mode has no display to draw on (the code below crashed
-		 * there): write the line as add_to_screen() does.
-		 */
+		/* /WINDOW ECHO skips add_to_screen(); dumb mode has no display */
 		if (dumb_mode)
 		{
 			dumb_write(str, 1);
@@ -725,10 +704,8 @@ char **BX_prepare_display(const char *orig_str,
 				int n, w;
 
 				/*
-				 * fjutjur: copy a UTF-8 character whole, and
-				 * count it as its display width.  A wide one
-				 * can run one column past the edge; note it
-				 * so the wrap below does not split it.
+				 * Copy a UTF-8 character whole, counted by display width; a wide one
+				 * may run one column past the edge.
 				 */
 				if ((n = utf8_char(pds.src, &w)))
 				{
@@ -778,12 +755,7 @@ char **BX_prepare_display(const char *orig_str,
 		{
 			char *pos_copy;
 			
-			/*
-			 * fjutjur: find max_cols in display columns, not
-			 * bytes, and never break inside a UTF-8 character.
-			 * A wide character that ran past the edge wraps
-			 * with its word, like any other character.
-			 */
+			/* max_cols in display columns; never break inside a UTF-8 character */
 			*pds.dest = 0;
 			if (word_break == buffer || (flags & PREPARE_NOWRAP))
 				word_break = (char *)utf8_walk(buffer, max_cols, NULL);
@@ -834,12 +806,7 @@ char **BX_prepare_display(const char *orig_str,
 
 			*word_break = c;
 
-			/*
-			 * fjutjur (FJU-57): indent is -1 when the line wraps before
-			 * a second word starts (e.g. a message of only spaces);
-			 * strlen() < -1 was then true and sprintf() wrote past the
-			 * alloca().  Any channel user could trigger it.
-			 */
+			/* indent is -1 when the line wraps before a second word starts */
 			if (!*cont && do_indent && (indent > 0) && (indent < (max_cols / 3)) &&
 					((int)strlen(cont_ptr) < indent))
 			{
@@ -1397,11 +1364,7 @@ int BX_output_with_count(const char *str, int clreol, int output)
 		 */
 			int n, w;
 
-			/*
-			 * fjutjur: a UTF-8 character counts its display
-			 * width.  Leave ptr on its last byte; the loop
-			 * steps past it.
-			 */
+			/* a UTF-8 character counts its display width; leave ptr on its last byte */
 			if (!(n = utf8_char(ptr, &w)))
 				n = w = 1;
 			if (translated_control(ptr, n))
@@ -1690,7 +1653,6 @@ Screen	* BX_create_new_screen(void)
 			screen_list = new;
 	}
 	new->last_window_refnum = 1;
-
 
 /*	new->fdout = 1;*/
 	
@@ -2129,22 +2091,8 @@ void do_screens (fd_set *rd)
 
 
 /*
- * The title is written to the terminal inside an OSC sequence.  The nick,
- * channel and server names in it come from the network: a BEL or ESC there
- * ends the sequence early and the rest is read as terminal commands, and a
- * C1 byte (0x80-0x9f) does the same on an 8-bit terminal.  Remove colour
- * sequences left by the format, then every control byte.
- *
- * In a UTF-8 locale (the one in which utf8_char() accepts anything) a byte
- * above 0x7f is kept only as part of a well-formed character at or above
- * U+00A0.  A stray lead or continuation byte, as a hostile name or a title
- * cut at the end of the buffer leaves, is removed: a terminal may take the
- * BEL that ends the sequence for the rest of that character.  In other
- * locales bytes from 0xa0 up are ordinary characters and are kept.
- *
- * The TRANSLATION table is applied here, before any control byte is
- * removed: it can make one of a printable byte (CP437 maps 0xa2 to 0x9b).
- * The caller must then write the result without translating it again.
+ * The title goes out in an OSC sequence and holds network text: translate,
+ * then drop controls, C1 and broken UTF-8.  Write it untranslated.
  */
 static void clean_xterm_title(char *str)
 {
@@ -2221,14 +2169,7 @@ void BX_xterm_settitle(void)
 			snprintf(titlestring, sizeof titlestring, "%s:  %s on %s:%s", irc_version, is_server_connected(current_window->server) ?get_server_nickname(current_window->server):nickname,
 					 is_server_connected(current_window->server) ?get_server_itsname(current_window->server):"<not connected>", c);
 		clean_xterm_title(titlestring);
-		/*
-		 * Written as it is: tputs_x() and putchar_x() would put
-		 * every byte, the ESC ] and BEL included, through the
-		 * TRANSLATION table after the text was cleaned, and tputs()
-		 * reads "$<n>" as a padding delay.  The terminator is sent
-		 * separately so a truncated title cannot leave the sequence
-		 * open.
-		 */
+		/* raw: no TRANSLATION, no tputs() padding; terminator sent on its own */
 		fputs("\033]2;", current_ftarget);
 		fputs(titlestring, current_ftarget);
 		fputc('\007', current_ftarget);
@@ -2447,12 +2388,8 @@ char *BX_skip_ctl_c_seq(const char *start, int *lhs, int *rhs, int proper)
 #define put_back() (str--)
 
 /*
- * A byte from 0x80 to 0x9f is a C1 control on an 8-bit terminal: 0x9d
- * starts an OSC (a title, a clipboard write) and 0x90 a DCS, as 0x9b
- * starts a CSI.  Where a mode would pass the byte to the terminal as it
- * is, show it as 0x9b always was: in reverse, as the character 0x40
- * above its low seven bits (0x9d is "]").  The modes that translate it
- * through gcxlate[] show a plain character and keep doing so.
+ * C1 bytes (0x80-0x9f) start OSC, DCS and CSI on an 8-bit terminal: show
+ * them in reverse as the character 0x40 above their low bits, as 0x9b.
  */
 #define put_raw(c) do { \
 	if ((unsigned char)(c) >= 0x80 && (unsigned char)(c) < 0xa0) \
@@ -2593,19 +2530,12 @@ char *BX_strip_ansi(const char *str)
 			RESIZE(output, char, maxpos + 64);
 		}
 
-		/* A valid UTF-8 character can contain 0x9b as a continuation
-		 * byte.  Preserve the whole character; a lone 0x9b still takes
-		 * the C1 escape path below.  utf8_char checks the full sequence
-		 * before we copy it, including the terminating NUL boundary. */
+		/* keep a whole UTF-8 character holding 0x9b; a lone 0x9b is C1 below */
 		if (eightbit && (unsigned char)chr1 >= 0xc2)
 		{
 			int width;
 			int bytes = utf8_char(str - 1, &width);
-			/*
-			 * U+0080 to U+009F are the C1 controls, written in
-			 * UTF-8: a UTF-8 terminal acts on them as on the raw
-			 * bytes.  Show them as below.
-			 */
+			/* U+0080-U+009F are C1 controls in UTF-8: show them as below */
 			if (bytes == 2 && (unsigned char)chr1 == 0xc2 &&
 			    (unsigned char)*str < 0xa0)
 			{
@@ -2875,7 +2805,7 @@ char *BX_strip_ansi(const char *str)
 					     isdigit((unsigned char)this_char());
 					     next_char())
 					{
-					    /* Stop growing at a value no code uses (FJU-57). */
+					    /* stop growing at a value no code uses */
 					    if (n < 100000)
 						n = n * 10 + (this_char() - '0');
 					}

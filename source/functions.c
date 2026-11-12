@@ -429,7 +429,6 @@ extern		char *	function_timer		(char *, char *);
 static		char *	function_runlevel		(char *, char *);
 static		char *	function_ovserver		(char *, char *);
         
-
 static		char *	function_ipv6		(char *, char *);
 
 #undef BUILT_IN_FUNCTION
@@ -1078,7 +1077,7 @@ static	char	*alias_channel 		(void)
 	char	*buffer;
 	if ((tmp = get_current_channel_by_refnum(0)))
 	{
-		/* fjutjur (FJU-57): double_quote() can double the length; a 2049-byte buffer overflowed */
+		/* double_quote() can double the length */
 		buffer = alloca(strlen(tmp) * 2 + 1);
 		tmp = double_quote(tmp, "{}()\"", buffer);
 #ifdef WANT_HEBREW
@@ -1924,7 +1923,7 @@ BUILT_IN_FUNCTION(function_strftime, input)
 		return m_strdup(empty_string);
 
 
-	/* fjutjur (FJU-57): localtime() is NULL for times it can't represent */
+	/* localtime() is NULL for times it can't represent */
 	if (!(tm = localtime(&ltime)) || !strftime(result, 128, input, tm))
 		return m_strdup(empty_string);
 
@@ -3833,7 +3832,6 @@ BUILT_IN_FUNCTION(function_stripansi, input)
 	RETURN_STR(input);
 }
 
-
 BUILT_IN_FUNCTION(function_stripc, input)
 {
 	char	*retval;
@@ -5088,10 +5086,7 @@ char	result[24];
 
 	GET_INT_ARG(value1, word);
 	GET_INT_ARG(value2, word);
-	/*
-	 * fjutjur (FJU-57): in long long, so a server's ban time cannot
-	 * overflow, also where long has 32 bits.
-	 */
+	/* long long: a server's ban time must not overflow a 32-bit long */
 	snprintf(result, sizeof result, "%lld", (long long)value1 - value2);
 	RETURN_STR(result);
 }
@@ -6269,9 +6264,6 @@ BUILT_IN_FUNCTION(function_stripcrap, input)
 	return output;			/* DON'T MALLOC THIS */
 }
 
-
-
-
 BUILT_IN_FUNCTION(function_long_to_comma, word)
 {
 long l = 0;
@@ -6408,8 +6400,6 @@ char *s;
 	s = get_server_network(snum);
 	RETURN_STR(s ? s : empty_string);
 }
-
-
 
 /*
  * Date: Wed, 2 Sep 1998 18:20:34 -0500 (CDT)

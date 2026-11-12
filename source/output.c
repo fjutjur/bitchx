@@ -114,7 +114,6 @@ void refresh_screen (unsigned char dumb, char *dumber)
  * screen that was passed as a parameter. 
  */
 
-
 int init_output(void)
 {
 	if (!putbuf)
@@ -206,7 +205,7 @@ int len;
 		va_start (args, format);
 		sprintf(putbuf, "%s \002%s\002: ", thing_ansi?thing_ansi:three_stars, version);
 		len = strlen(putbuf);
-		vsnprintf(&(putbuf[len]), LARGE_BIG_BUFFER_SIZE + 1 - len, format, args);	/* fjutjur (FJU-57, BX-19) */
+		vsnprintf(&(putbuf[len]), LARGE_BIG_BUFFER_SIZE + 1 - len, format, args);
 		va_end(args);
 		if (strip_ansi_in_echo) 
 		{

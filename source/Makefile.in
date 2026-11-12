@@ -55,13 +55,10 @@ CFLAGS = @CFLAGS@
 # Set this to -s if you want the binary to be stripped.
 LDFLAGS = @LDFLAGS@
 
-# Compiler and linker hardening for BitchX and wserv.
-# Kept out of CFLAGS/LDFLAGS because the top-level make passes those on
-# the command line, and because plugins (dll/) must not be built as PIE.
-# configure tries each flag and keeps the ones this compiler and linker
-# accept (./configure --disable-hardening for none); build with
+# Hardening for BitchX and wserv, apart from CFLAGS/LDFLAGS (the top-level
+# make passes those) and from dll/ (plugins must not be PIE).  configure
+# keeps the flags that work; --disable-hardening for none, or for one build:
 #   make HARDEN_CFLAGS= HARDEN_LDFLAGS=
-# to turn it off for one build.
 HARDEN_CFLAGS = @HARDEN_CFLAGS@
 HARDEN_LDFLAGS = @HARDEN_LDFLAGS@
 

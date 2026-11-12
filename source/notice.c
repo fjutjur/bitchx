@@ -509,7 +509,7 @@ void parse_notice(char *from, char **Args)
 		*target,
 		*line;
 	ChannelList *tmpc = NULL;
-	char	ctcp_text[BIG_BUFFER_SIZE + 1];	/* fjutjur (FJU-57) */
+	char	ctcp_text[BIG_BUFFER_SIZE + 1];
 	
 	PasteArgs(Args, 1);
 	to = Args[0];
@@ -570,7 +570,7 @@ void parse_notice(char *from, char **Args)
 	if (!strchr(from, '.') && list_type != NOTICE_GROUP_LIST)
 	{
 		notify_mark(from, FromUserHost, 1, 0);
-		/* fjutjur (FJU-57): see p_privmsg() */
+		/* see p_privmsg() */
 		strlcpy(ctcp_text, line, sizeof ctcp_text);
 		line = do_notice_ctcp(from, to, ctcp_text);
 		if (!*line)

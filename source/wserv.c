@@ -11,7 +11,6 @@
  * connection has been made.
  */
 
-
 #include "defs.h"
 #include "config.h"
 #include "irc.h"
@@ -105,11 +104,7 @@ int main (int argc, char **argv)
 	my_exit(8);
 }
 
-/*
- * write_all: relay the whole buffer.  A short or interrupted write must
- * not drop part of what passes between the window and the client; when
- * the other side is gone there is nothing left to relay.
- */
+/* write_all: relay the whole buffer, through short and interrupted writes */
 static int write_all(int fd, const char *buf, int len)
 {
 	int	n;

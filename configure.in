@@ -14,7 +14,7 @@ RELEASE_TAG="bitchx-1.2.1"
 RELEASE="1.2.1"
 VERSION_NUMBER="$RELEASE`"$srcdir/gitversion.sh" "$RELEASE_TAG" "$srcdir"`"
 VERSION="$_VERSION_-$VERSION_NUMBER"
-dnl fjutjur: the version shown to others (CTCP VERSION, /quit): no commit
+dnl The version shown to others (CTCP VERSION, /quit): no commit
 RELEASE_NUMBER="$RELEASE`"$srcdir/gitversion.sh" "$RELEASE_TAG" "$srcdir" release`"
 AC_DEFINE_UNQUOTED(VERSION_NUMBER, "$VERSION_NUMBER", Define BitchX version number here.)
 AC_SUBST(VERSION_NUMBER)
@@ -212,9 +212,8 @@ else
   AC_MSG_RESULT(cross-compiling - assuming setvbuf params are not reversed)
 fi
 
-dnl Select the socket API by linking, not by running an alarm-driven probe.
-dnl This also works when cross-compiling and cannot mistake a C compiler
-dnl diagnostic for a platform that requires blocking sockets.
+dnl Select the socket API by linking, not with an alarm-driven probe:
+dnl that also works when cross-compiling.
 AC_CACHE_CHECK([for non-blocking type], [ac_cv_non_blocking_type], [
   ac_cv_non_blocking_type=unknown
   for bx_nonblock_type in posix bsd sysv; do
@@ -249,7 +248,7 @@ AH_BOTTOM(
 
 dnl This is all stolen from perl-4.036's Configure. larry is god.
 dnl Well, most of it. Couple of tweaks to make it work better.
-dnl This fails on cygwin, and probably emxos2, because the header files aren't
+dnl This fails on cygwin, because the header files aren't
 dnl in the standard "/usr/include" location. There's got to be a better way.
 AC_CACHE_CHECK(for a list of signal names, ac_cv_signal_names,
 [ if test x"$ac_cv_have_decl_sys_siglist" != x"yes"; then
@@ -358,8 +357,7 @@ case "$with_ssl" in
       ;;
 esac
 
-dnl Now that we've checked for PM and GTK support, don't build wserv
-dnl for GUI clients, and substitute the BitchX version.
+dnl Build wserv, and substitute the BitchX version.
     EXTRAS="wserv"
     INSTALL_EXTRAS="installwserv"
 AC_SUBST(VERSION)
@@ -370,8 +368,7 @@ AC_DEFINE_UNQUOTED(PUBLIC_VERSION, "$_VERSION_-$RELEASE_NUMBER", Define the vers
 AC_SUBST(EXTRAS)
 AC_SUBST(INSTALL_EXTRAS)
 
-dnl Check for setupterm/tgetent. *DO NOT* check on EMXOS2 because
-dnl term support is built-in.
+dnl Check for setupterm/tgetent.
   AC_MSG_CHECKING(whether to use use termcap in preference to terminfo)
   AC_ARG_WITH(termcap,
   [  --with-termcap          Use termcap in preference to terminfo],
@@ -743,11 +740,8 @@ for CFLAG_IN in $CFLAGS; do
 done
 CFLAGS="$NEW_CFLAGS"
 
-dnl Compiler and linker hardening for BitchX and wserv (not the plugins,
-dnl which cannot be built as position independent executables).  Each flag
-dnl is tried on its own with everything accepted so far, after CFLAGS and
-dnl LIBS are final, and only the ones this compiler and linker take are
-dnl substituted into source/Makefile.
+dnl Hardening for BitchX and wserv (plugins cannot be PIE).  Each flag is
+dnl tried with those accepted so far; only the ones that work are kept.
 AC_ARG_ENABLE(hardening,
 [  --disable-hardening     Do not use compiler/linker hardening flags],
 [ bx_hardening="$enableval" ],
@@ -776,13 +770,9 @@ _ACEOF
   dnl hardening flag overrides CPPFLAGS and CFLAGS here as it will there.
   bx_harden_link='$CC -o conftest$ac_exeext $CPPFLAGS $CFLAGS $HARDEN_CFLAGS $bx_harden_cflag $bx_harden_werror $LDFLAGS $HARDEN_LDFLAGS $bx_harden_ldflag conftest.$ac_ext $LIBS'
 
-  dnl A flag is accepted only if the probe links and prints exactly what
-  dnl the plain probe printed (conftest.er0): some compilers and linkers
-  dnl only warn about an option they then ignore, and a warning from the
-  dnl linker is not made fatal by -Werror.  -Werror turns clang's
-  dnl unknown-option warnings into errors; it is left out if the plain
-  dnl probe does not build with it.  If the plain probe's own output
-  dnl varies from run to run, every flag is refused.
+  dnl A flag is accepted only if the probe links and prints what the plain
+  dnl probe printed (conftest.er0): some tools only warn about an option
+  dnl they ignore.  -Werror only where the plain probe builds with it.
   rm -f conftest$ac_exeext
   bx_harden_werror="-Werror"
   echo "$as_me:$LINENO: $bx_harden_link" >&AS_MESSAGE_LOG_FD
@@ -804,9 +794,7 @@ _ACEOF
     bx_harden_note=""
     case "$bx_harden_flag" in
       fortify=*)
-        dnl Fortified libc headers need the optimiser; without it glibc
-        dnl only warns on every file.  Level 3 needs compiler and libc
-        dnl support, so fall back to 2.
+        dnl Fortify needs the optimiser; level 3 falls back to 2.
         case "$HARDEN_CFLAGS" in *_FORTIFY_SOURCE*) continue ;; esac
         cat >conftest2.$ac_ext <<_ACEOF
 #ifndef __OPTIMIZE__
@@ -850,12 +838,8 @@ _ACEOF
     cat conftest.er1 >&AS_MESSAGE_LOG_FD
     case "$bx_harden_ok$bx_harden_flag" in
       yesfortify=*)
-        dnl The link above shows what the compiler takes, not what the C
-        dnl library does with it.  glibc reports the level in effect, and
-        dnl treats one it does not know as a lower one: refuse a level
-        dnl glibc lowers.  Other C libraries do not say; there the flag
-        dnl is passed (it does no harm) and the result says it is
-        dnl unconfirmed.  Compile only, so it works when cross-compiling.
+        dnl Refuse a level glibc lowers; other C libraries do not say, so
+        dnl it is passed unconfirmed.  Compile only, for cross-compiling.
         cat >conftest2.$ac_ext <<_ACEOF
 #include <string.h>
 #ifdef __USE_FORTIFY_LEVEL

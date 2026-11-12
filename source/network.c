@@ -146,9 +146,8 @@ char *socks5_error(char cd)
 #endif
 #if !defined(WTERM_C) || defined(IPV6)
 
-/* A single deadline covers the whole proxy exchange, including short I/O.
- * The socket is nonblocking while poll waits, so a slow peer cannot trap
- * a later read or write past the deadline.  Blocking connects use it too. */
+/* One deadline for the whole proxy exchange; the socket is nonblocking
+ * while poll() waits, so a slow peer cannot stall a later read. */
 typedef struct {
 	int fd, flags;
 	struct timespec end;
@@ -236,11 +235,7 @@ static int socks_wait(SocksIO *sx, int writing)
 	}
 }
 
-/*
- * Connect without blocking past the deadline.  An alarm cannot bound a
- * blocking connect: it has whole seconds only, alarm(0) cancels it, and a
- * signal that arrives before connect() leaves it unbounded.
- */
+/* connect without blocking past the deadline; alarm() cannot bound it */
 static int socks_connect_proxy(int fd, struct sockaddr *to, socklen_t to_len, const struct timespec *end)
 {
 	SocksIO sx;
@@ -268,8 +263,7 @@ static int socks_connect_proxy(int fd, struct sockaddr *to, socklen_t to_len, co
 #endif
 #ifndef WTERM_C
 
-/* CONNECT_TIMEOUT goes up to INT_MAX, more than a 32-bit time_t can add
- * to the clock.  No proxy exchange needs more than a day. */
+/* bound at a day: a 32-bit time_t cannot add CONNECT_TIMEOUT's largest */
 #define SOCKS_MAX_SECONDS 86400
 
 /* The deadline for everything done through the proxy for one connection:
@@ -455,8 +449,7 @@ static int socks5_exchange(int s, struct sockaddr_foobar *server, const struct t
 		bitchsay("SOCKS5 bounce successful, your address will be: %s:%u", inet_ntoa(ip), port);
 	}
 	else if (reply[3] == SOCKS5_HOSTNAME)
-		/* The name is whatever bytes the proxy chose to send, terminal
-		 * controls included: it is read off the wire and not shown. */
+		/* proxy-supplied bytes, controls included: read, never shown */
 		bitchsay("SOCKS5 bounce successful, proxy gave a host name, port %u", port);
 	else
 		bitchsay("SOCKS5 bounce successful. [ipv6]");
@@ -523,8 +516,7 @@ int handle_socks(int fd, struct sockaddr_foobar addr, char *host, int portnum)
 			bitchsay("Not trying SOCKS4: it cannot carry an IPv6 address");
 			return -1;
 		}
-		/* The SOCKS4 attempt gets what is left of the same deadline, not
-		 * a new one: a proxy that stalls must not hold the client twice. */
+		/* the SOCKS4 attempt gets what is left of the same deadline */
 		if (!socks_time_left(&end, &left))
 		{
 			bitchsay("SOCKS proxy did not answer in time");
@@ -565,12 +557,7 @@ int handle_socks(int fd, struct sockaddr_foobar addr, char *host, int portnum)
 
 
 #ifdef IPV6
-/*
- * A name can resolve to several addresses, and the first is not always the
- * one that answers (an IPv6 address without a working route, a service that
- * listens on IPv4 only).  These are the addresses of a pending nonblocking
- * connect that have not been tried yet.
- */
+/* addresses of a pending nonblocking connect not tried yet */
 struct connect_alt {
 	struct addrinfo *list;		/* from getaddrinfo() */
 	struct addrinfo *next;		/* first address not tried yet */
@@ -578,10 +565,8 @@ struct connect_alt {
 };
 
 /*
- * Open a socket for one resolved address and connect it, or start to.
- * A blocking connect with "end" waits until then at the latest.  Returns
- * the descriptor or an error of connect_by_number(), with errno from the
- * call that failed.
+ * Open and connect (or start to) a socket for one address; a blocking
+ * connect waits until "end" at most.  Returns the fd or an error.
  */
 static int connect_address(struct addrinfo *res, unsigned short port, int nonblocking, const struct timespec *end)
 {
@@ -605,13 +590,7 @@ static int connect_address(struct addrinfo *res, unsigned short port, int nonblo
 	{
 		int retval = -1;
 
-		/*
-		 * The user chose the address to connect from.  A destination
-		 * in a family that address does not have, or one it cannot be
-		 * bound for, is not connected to from the default address
-		 * instead: this address fails and the caller goes on to the
-		 * next, if there is one.
-		 */
+		/* the user chose the source address: fail this one, never fall back */
 		saved_errno = EADDRNOTAVAIL;
 		if (!getaddrinfo(LocalHostName, NULL, &hints, &local) && local)
 		{
@@ -649,12 +628,8 @@ void connect_alt_free(struct connect_alt **alt)
 }
 
 /*
- * The pending connect on fd, a descriptor from connect_by_number_alt(),
- * failed or took its share of the time: start a nonblocking connect to the
- * next address that will take one.  The new socket replaces the old one
- * under the same descriptor number, so whatever the caller keeps by that
- * number stays valid.  Returns 0, or -1 when no address is left; fd is
- * then still the old socket.
+ * The pending connect on fd failed or timed out: start one to the next
+ * address, under the same fd number.  -1, fd unchanged, when none is left.
  */
 int connect_next_address(int fd, struct connect_alt **alt)
 {
@@ -732,10 +707,8 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 }
 
 /*
- * The same, for a caller that can go on to the other addresses of the host
- * when a nonblocking connect fails later.  If "alt" is not NULL it receives
- * the addresses not tried yet (or NULL) for connect_next_address(); free
- * it with connect_alt_free().  A blocking connect tries every address here.
+ * As above; "alt", if not NULL, gets the addresses not tried yet for
+ * connect_next_address() (free with connect_alt_free()).
  */
 int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int protocol, int nonblocking, struct connect_alt **alt)
 {
@@ -871,9 +844,8 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 		struct sockaddr_in localaddr;
 		if (LocalHostName)
 		{
-			/* A local address that did not resolve is no address: binding
-			 * to it would mean "any", the interface the user asked not
-			 * to connect from. */
+			/* An unresolved local address would bind to "any",
+			 * which the user asked not to connect from. */
 			if (LocalHostAddr.sf_addr.s_addr == htonl(INADDR_ANY))
 				return close(fd), errno = EADDRNOTAVAIL, -2;
 			memset(&localaddr, 0, sizeof(struct sockaddr_in));
@@ -898,12 +870,8 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 		close(fd);
 		fd = -1;
 		/*
-		 * A connect through a SOCKS proxy is made below, to the first
-		 * address.  Otherwise try the addresses in the order the resolver
-		 * gave them.  A blocking connect shares CONNECT_TIMEOUT between
-		 * the addresses left, so that one address that never answers
-		 * cannot use all of it.  A nonblocking connect returns as soon
-		 * as one has started; the caller goes on from there.
+		 * Through SOCKS, connect below to the first address.  Otherwise try them
+		 * in order; a blocking connect shares CONNECT_TIMEOUT between them.
 		 */
 		if (!use_socks)
 		{
@@ -994,11 +962,7 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 		hints.ai_family = res->ai_family;
 		freeaddrinfo(res_list);
 #if !defined(WTERM_C)
-		/*
-		 * Through a proxy, the socket connects to the proxy, over IPv4.
-		 * Make it in that family before the local address is bound, so
-		 * that the address bound is the one the proxy will see.
-		 */
+		/* the proxy is reached over IPv4: make the socket so before binding */
 		if (use_socks && get_string_var(SOCKS_HOST_VAR) && hints.ai_family != AF_INET)
 		{
 			close(fd);
@@ -1013,12 +977,7 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 		{
 			int retval = -1;
 
-			/*
-			 * The user chose the address to connect from.  If it has no
-			 * address in the family of the destination, or cannot be
-			 * bound, fail: connecting unbound would show the server (and
-			 * DCC peers) the default address instead.
-			 */
+			/* the user chose the source address: fail rather than connect unbound */
 			if (!getaddrinfo(LocalHostName, NULL, &hints, &res) && res)
 			{
 				retval = bind(fd, (struct sockaddr *) res->ai_addr, res->ai_addrlen);
@@ -1031,11 +990,7 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 				return close(fd), -2;
 		}
 #else
-		/*
-		 * fjutjur (FJU-57): a name merely ending in a digit ("irc1") is
-		 * not an address; inet_aton() failed and left 0.0.0.0, which
-		 * connects to this host.  Resolve anything inet_aton() rejects.
-		 */
+		/* a name ending in a digit ("irc1") is not an address: resolve it */
 		if (!*hostn || !isdigit((unsigned char)hostn[strlen(hostn)-1]) ||
 		    !inet_aton(hostn, (struct in_addr *)&server.sf_addr))
 		{
@@ -1048,7 +1003,6 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 		server_len = sizeof server.sins.sin;
 #endif /* IPV6 */
 		
-
 #ifdef NON_BLOCKING_CONNECTS
 		if (!use_socks && nonblocking && set_non_blocking(fd) < 0)
 			return close(fd), -4;

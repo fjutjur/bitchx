@@ -53,7 +53,6 @@
 	
 Screen  * BX_create_new_screen(void);
 
-			
 char *BX_strip_ansi(const char *);
 char *normalize_color(int, int, int, int);
 char *BX_skip_ctl_c_seq(const char *, int *, int *, int);

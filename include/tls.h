@@ -1,6 +1,6 @@
 /*
- * tls.h: certificate checks for TLS server connections
- * (fjutjur patch, FJU-57).  See the COPYRIGHT file.
+ * tls.h: certificate checks for TLS server connections.
+ * See the COPYRIGHT file.
  */
 
 #ifndef TLS_H_

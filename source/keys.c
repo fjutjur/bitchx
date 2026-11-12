@@ -37,9 +37,6 @@ static char *display_key(char c);
 static int lookup_function(const char *name, int *lf_index);
 static int parse_key(const char *sequence, char *term);
 
-
-
-
 /*
  * Yet again we've changed how the key maps are held.  This time, hopefully
  * it's the second to last time, as we've made the entire things independent
@@ -491,7 +488,6 @@ static void show_binding(int meta, unsigned char c)
 		say("%s%s is bound to NOTHING", meta_str, display_key(c));
 }
 
-
 /*
  * save_bindings: This writes all the key bindings for ircII to the given
  * FILE pointer suitable for being /LOADed again in the future.
@@ -837,7 +833,6 @@ static int parse_key(const char *sequence, char *term)
 	copy = alloca(strlen(sequence) + 4);
 	copy_redux(sequence, copy);
 	end = copy + strlen(copy) - 1;
-
 
 	if (x_debug & DEBUG_AUTOKEY)
 		yell("Starting with COPY := [%s]", copy);

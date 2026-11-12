@@ -156,7 +156,7 @@ char	wait_nick[] = "***W***";
 AJoinList *ajoin_list = NULL;
 
 BUILT_IN_COMMAND(obits);
-BUILT_IN_COMMAND(tlscmd);	/* tls.c (fjutjur, FJU-57) */
+BUILT_IN_COMMAND(tlscmd);	/* tls.c */
 BUILT_IN_COMMAND(debug_user);
 BUILT_IN_COMMAND(debugmsg);
 BUILT_IN_COMMAND(debughook);
@@ -178,8 +178,6 @@ BUILT_IN_COMMAND(xevalcmd);
 BUILT_IN_COMMAND(send_kline);
 BUILT_IN_COMMAND(show_revisions);
 BUILT_IN_COMMAND(ctcp_simple);
-
-
 
 BUILT_IN_COMMAND(detachcmd);
 
@@ -1001,7 +999,7 @@ BUILT_IN_COMMAND(reconnect_cmd)
 		put_it("%s", convert_output_format("$G Reconnecting to server %K[%W$1%K]", "%s %d", update_clock(GET_TIME), from_server));
 
 	snprintf(scommnd, 5, "+%i", from_server);
-	tls_user_command(1);	/* fjutjur (FJU-57): the user asked */
+	tls_user_command(1);	/* the user asked */
 
 	/* close server will take care of the .reconnect variable */
 	set_server_reconnecting(from_server, 1);
@@ -3132,7 +3130,6 @@ BUILT_IN_COMMAND(away)
 	}
 	update_all_status(current_window, NULL, 0);
 }
-
 
 static void real_quit (char *dummy, char *ptr)
 {

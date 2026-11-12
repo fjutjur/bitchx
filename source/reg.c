@@ -30,7 +30,6 @@ CVS_REVISION(reg_c)
  */
 #define	mkupper(c)	(((c) >= 'a' && (c) <= 'z') ? ((c) - 'a' + 'A') : c)
 
-
 int new_match (const char *pattern, const char *string)
 {
 	int		count = 1;
@@ -339,14 +338,7 @@ int BX_wild_match (const char *p, const char *str)
 	{
 		char *pattern, *ptr, *ptr2, *arg, *placeholder;
 		int nest = 0;
-		/*
-		 * fjutjur (FJU-57): every \[..\] group recurses once per word in
-		 * it; patterns can come from remote text (ban masks, quit
-		 * reasons).  Bound the depth.  Each level uses up one group of
-		 * at least 4 bytes ("\[\]") of a pattern that fits in my_buff,
-		 * so a pattern that fits never reaches this; it only bounds the
-		 * stack.
-		 */
+		/* patterns can be remote text: bound the \[..\] recursion depth */
 		static int depth = 0, budget = 0;
 
 		if (depth > BIG_BUFFER_SIZE / 4)
@@ -370,7 +362,7 @@ int BX_wild_match (const char *p, const char *str)
 		 */
 		do
 		{
-			/* fjutjur (FJU-57): a trailing backslash; ptr + 2 would be past the end */
+			/* a trailing backslash; ptr + 2 would be past the end */
 			if (!ptr[1])
 			{
 				ptr = NULL;
