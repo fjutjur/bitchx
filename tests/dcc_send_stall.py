@@ -106,9 +106,9 @@ def responsive(c, marker):
     assert cpu_seconds(c.process.pid) - cpu < 0.5, "client busy while the peer does not read"
 
 
-def receive(conn, size, ack):
-    """Read 4 KB at a time, a little slower than loopback; acknowledge
-    each read with the byte count when ack is set, as GET does."""
+def receive(conn, size, ack, pause=0.0005):
+    """Read 4 KB at a time, pausing after each read; acknowledge each
+    read with the byte count when ack is set, as GET does."""
     got = bytearray()
     end = time.monotonic() + 60
     while len(got) < size:
@@ -118,7 +118,7 @@ def receive(conn, size, ack):
         got += block
         if ack:
             conn.sendall(struct.pack(">I", len(got) & 0xffffffff))
-        time.sleep(0.0005)
+        time.sleep(pause)
     return bytes(got)
 
 
@@ -162,6 +162,34 @@ def partial_writes():
         wait_for(c, b"DCC-LOST peer TSEND out.bin")
         assert b"TRANSFER COMPLETE" in c.output, c.output[-1500:]
         print("PASS /dcc tsend, 16 KB blocks, small send buffer: file intact", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
+def idle_progress():
+    """A TSEND that progresses only by partial writes (16 KB blocks, small
+    send buffer, a reader slower than the idle limit of 3 s) is not
+    closed as idle."""
+    library = small_sndbuf()
+    if library is None:
+        return
+    c = start_client({"LD_PRELOAD": library, "BX_TEST_SNDBUF": "4096"})
+    conn = None
+    try:
+        c.command("/set DCC_BLOCK_SIZE 16384")
+        c.command("/set _CDCC_CLOSE_IDLE_SENDS_TIME 1")    # idle after 3 s
+        data, conn = offered(c, "tsend", "ON")
+        start = time.monotonic()
+        assert receive(conn, SIZE, False, pause=0.01) == data, "file differs"
+        took = time.monotonic() - start
+        assert took > 5, f"too fast to test the idle limit: {took:.1f}s"
+        conn.close()
+        conn = None
+        wait_for(c, b"DCC-LOST peer TSEND out.bin")
+        assert b"TRANSFER COMPLETE" in c.output, c.output[-1500:]
+        print(f"PASS /dcc tsend by partial writes for {took:.0f}s: not closed as idle", flush=True)
     finally:
         if conn:
             conn.close()
@@ -339,6 +367,7 @@ def get_not_reading():
 CASES = {
     "slow-reader": slow_reader,
     "partial-writes": partial_writes,
+    "idle-progress": idle_progress,
     "not-reading": not_reading,
     "half-close": half_close,
     "half-ack": half_ack,

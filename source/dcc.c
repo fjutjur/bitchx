@@ -2014,6 +2014,9 @@ static void dcc_send_block(int snum)
 			{
 				lseek(n->file, -(bytesread - num), SEEK_CUR);
 				n->bytes_sent += num;
+				/* progress: not idle, whether or not a block fits */
+				n->packets = n->bytes_sent / n->blocksize;
+				get_time(&n->lasttime);
 			}
 			n->readwaiting = 1;
 			set_socket_write(snum);
