@@ -234,6 +234,9 @@ Differences you may notice
    IRCSERVER or in a servers file (~/.ircservers, IRC_SERVERS_FILE,
    ircII.servers in the library directory), BitchX starts unconnected,
    says "Use /Server to connect to a server" and waits for /server.
+   /NOTIFY and /WATCH entries made before then are kept for the first
+   server. /server -delete of the last entry leaves the list empty; it
+   used to make BitchX exit.
 
 
 Pending server connections
