@@ -1,11 +1,10 @@
-Building BitchX, FJUTJUR fork
-=============================
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» building and installing ─┐
 
 Only Linux x86_64 with gcc and glibc has been built and tested. Other
 systems, C libraries and compilers have not been tried.
 
-Requirements
-------------
+─── Requirements ──────────────────────────────────────────── ── ─ ─
  - A C compiler and make.
  - The terminfo or termcap library, normally from ncurses. Packages
    are named ncurses-devel (Fedora, CentOS, openSUSE) or libncurses-dev
@@ -17,8 +16,7 @@ Requirements
  - For make check: Python 3.8 or later as python3, with its ssl module,
    and an openssl command that supports req -addext. See tests/README.
 
-Build
------
+─── Build ─────────────────────────────────────────────────── ── ─ ─
      ./configure --with-ssl
      make
 
@@ -36,22 +34,19 @@ that matter:
                         hardening flags; see doc/fjutjur.txt.
  --prefix=DIR           installation prefix, default /usr/local.
 
-Run from the build tree
------------------------
+─── Run from the build tree ───────────────────────────────── ── ─ ─
      ./source/BitchX
 
 Name a server on the command line or in ~/.ircservers; there is no
 built-in server list.
 
-Test
-----
+─── Test ──────────────────────────────────────────────────── ── ─ ─
      make check
 
 This runs the regression suite against the built client and its C
 fixtures. Network tests use loopback peers only. See tests/README.
 
-Install
--------
+─── Install ───────────────────────────────────────────────── ── ─ ─
 With the default directories, make install installs:
 
  - the client as bin/BitchX-<version>, with a symlink bin/BitchX;

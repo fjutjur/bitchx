@@ -1,5 +1,5 @@
-Releases of the FJUTJUR fork of BitchX 1.2.1
-============================================
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» releases ─┐
 
 Upstream history up to eaf6456 (2019-12-28) is in doc/changelog,
 unchanged.
@@ -9,8 +9,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-Unreleased
-----------
+─── Unreleased ────────────────────────────────────────────── ── ─ ─
  Removed
 
  - DCC over TLS: /dcc chat -ssl, /dcc bot -ssl and /chat -ssl.  It
@@ -59,8 +58,7 @@ Unreleased
    is still the checked-in Autoconf 2.59 script.
 
 
-FJUTJUR-2.2.0 (2026-11-12)
---------------------------
+─── FJUTJUR-2.2.0 (2026-11-12) ────────────────────────────── ── ─ ─
  Behavior changes are in doc/fjutjur.txt.  Each fix marked "reachable"
  states the condition.  The user list and optional settings mentioned
  are empty or off by default.
@@ -235,8 +233,7 @@ FJUTJUR-2.2.0 (2026-11-12)
    checked by reading; Tcl is not built here.
 
 
-FJUTJUR-2.1.0 (2026-11-10)
---------------------------
+─── FJUTJUR-2.1.0 (2026-11-10) ────────────────────────────── ── ─ ─
  - New: /TLS ACCEPT host:port remembers the certificate just refused for
    that server, without typing its fingerprint. It applies to an unknown
    issuer, a self-signed certificate or a name mismatch. Expired
@@ -246,8 +243,7 @@ FJUTJUR-2.1.0 (2026-11-10)
  - /TLS PIN, PINS and UNPIN are unchanged.
 
 
-FJUTJUR-2.0.0 (2026-11-08)
---------------------------
+─── FJUTJUR-2.0.0 (2026-11-08) ────────────────────────────── ── ─ ─
  Breaks scripts and settings that use native detach.
 
  - Removed: /DETACH, the scr-bx helper and the startup options -B and -R.
@@ -285,8 +281,7 @@ FJUTJUR-2.0.0 (2026-11-08)
    before going back.
 
 
-FJUTJUR-1.1.0 (2026-11-01)
---------------------------
+─── FJUTJUR-1.1.0 (2026-11-01) ────────────────────────────── ── ─ ─
  - New: /TLS PIN host[:port] fingerprint, /TLS PINS and /TLS UNPIN
    host[:port] [fingerprint] manage certificate pins from inside BitchX.
    A pin is added only for the certificate just refused for that server
@@ -299,8 +294,7 @@ FJUTJUR-1.1.0 (2026-11-01)
  - The pins file must be a regular file.
 
 
-FJUTJUR-1.0.0 (2026-11-01)
---------------------------
+─── FJUTJUR-1.0.0 (2026-11-01) ────────────────────────────── ── ─ ─
  First release. BitchX 1.2.1 at upstream eaf6456 plus:
 
  - TLS server connections check the certificate or a SHA-256 pin before
