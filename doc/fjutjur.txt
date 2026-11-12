@@ -27,14 +27,15 @@ Building
    HARDEN_LDFLAGS=, builds without them.
  - make check runs the regression suite (tests/README); it needs python3
    and the openssl command.
- - IPv6 is off unless you configure with --enable-ipv6.  Builds without
-   it connect over IPv4 only.
+ - IPv6 is off unless configured with --enable-ipv6. Builds without
+   IPv6 connect over IPv4 only.
  - Built and tested on Linux x86_64 with glibc and gcc only.  Other
    platforms, C libraries and compilers have not been tried.
  - Support for OS/2, native Windows, the GTK and PM front ends and
    other platforms that no longer exist has been removed from the
-   source, and with it the configure options --with-gtk, --with-win,
-   --with-pm and --enable-sound.  Cygwin builds use the Unix layout.
+   source. The configure options --with-gtk, --with-win, --with-pm and
+   --enable-sound have also been removed. Cygwin builds use the Unix
+   layout.
 
 Differences you may notice
 --------------------------
@@ -69,45 +70,45 @@ Differences you may notice
    nick that is not one whole nick ("alice,bob" would kick two users).
    The same checks apply to the ignore that flood protection sets (from
    "*@*" it used to ignore everyone) and to /addshit of a nick.
- - With the built-in SOCKS client (/SET SOCKS_HOST or -S), the whole
-   exchange with the proxy, including the connect and a SOCKS4 retry
-   after a failed SOCKS5 attempt, is held to one CONNECT_TIMEOUT (at
-   most a day).  Replies are read in whole frames and checked; a short
-   or malformed reply fails the connect.  The host name a SOCKS5 proxy
-   returns is not printed.  SOCKS5 sends an IPv6 destination as an IPv6
-   address; SOCKS4 cannot, so there is no retry for one.  In IPv6
-   builds the proxy used to be skipped without a message; it is now
-   used, and nothing falls back to a direct connection.  The proxy
+ - With the built-in SOCKS client (/SET SOCKS_HOST or -S), one
+   CONNECT_TIMEOUT (at most a day) limits the whole proxy exchange,
+   including the connect and a SOCKS4 retry after a failed SOCKS5
+   attempt. Replies are read as whole frames and checked. A short or
+   malformed reply fails the connect. The host name returned by a
+   SOCKS5 proxy is not printed. SOCKS5 sends an IPv6 destination as an
+   IPv6 address. SOCKS4 cannot, so IPv6 destinations have no SOCKS4
+   retry. IPv6 builds now use the proxy; they used to skip it without
+   a message. Nothing falls back to a direct connection. The proxy
    itself is reached over IPv4.
  - If the local address you set (IRCHOST, -H, /HOSTNAME) cannot be
    used, the connect fails ("Cannot assign requested address"). It
-   used to connect from the default address. /HOSTNAME to a name that
-   does not resolve clears the address.
- - In IPv6 builds a server name with several addresses is tried address
-   by address until one connects. CONNECT_TIMEOUT is shared between
-   the addresses. An address of a family your local address cannot be
-   bound in is passed over. TLS checks the certificate against the
-   name you entered, whichever address answers.
- - DCC requests carry an IPv4 address. A request is refused, with a
-   message that points to /SET NAT_ADDRESS, when none is known: on a
-   server connection without an IPv4 address, with -Z before the
-   server has said which address you have, or when NAT_ADDRESS is not
-   an IPv4 address. 0.0.0.0 and 255.255.255.255 are never offered,
-   and an incoming offer for 255.255.255.255 is ignored like one for
-   0. A repeated request uses the address and port of the first.
-   /DCC FTP connects to an IPv4 address of the host only.
- - /DC and /DIGRAPH no longer pass what you type to a format function.
-   A nick or digraph holding "%" used to crash the client or, in
-   builds with FORTIFY, abort it.
- - CTCP XLINK is accepted only when BOT_PASSWD is set and the request
-   carries that exact password (case matters) from the nick named in
-   it; the DCC BOT offer goes to the sender. Earlier any case was
-   accepted and the offer went to any nick named. User list passwords
-   no longer admit an XLINK; with BOT_PASSWD unset every XLINK is
-   refused.
- - In dumb mode (-d), end of input on stdin quits BitchX: QUIT goes to
-   the servers and settings are not saved. It used to keep running and
-   use a whole CPU, and an empty input line ended it.
+   used to connect from the default address. Using /HOSTNAME with a
+   name that does not resolve clears the address.
+ - In IPv6 builds, a server name with several addresses is tried one
+   address at a time until one connects. The addresses share
+   CONNECT_TIMEOUT. An address is skipped if your local address cannot
+   be bound in its address family. TLS checks the certificate against
+   the name you entered, whichever address answers.
+ - DCC requests carry an IPv4 address. If none is known, the request
+   is refused with a message pointing to /SET NAT_ADDRESS. This happens
+   on a server connection without an IPv4 address, with -Z before the
+   server reports your address, or when NAT_ADDRESS is not an IPv4
+   address. 0.0.0.0 and 255.255.255.255 are never offered. An incoming
+   offer for 255.255.255.255 is ignored like one for 0. A repeated
+   request uses the first request's address and port. /DCC FTP connects
+   only to an IPv4 address of the host.
+ - /DC and /DIGRAPH no longer pass your input to a format function.
+   A nick or digraph containing "%" used to crash the client or abort
+   it in builds with FORTIFY.
+ - CTCP XLINK is accepted only when BOT_PASSWD is set, the request
+   contains that exact password (case matters), and the sender is the
+   nick named in the request. The DCC BOT offer goes to the sender.
+   Previously, any case was accepted and the offer went to any nick
+   named. User list passwords no longer allow XLINK. With BOT_PASSWD
+   unset, every XLINK is refused.
+ - In dumb mode (-d), end of input on stdin quits BitchX. QUIT is sent
+   to the servers and settings are not saved. Previously, BitchX kept
+   running and used a whole CPU; an empty input line made it quit.
  - Wildcard patterns with \[ \] groups have a work limit: a pattern whose
    alternatives would need more than 4096 sub-matches stops matching.
    Ordinary patterns are far below it.
@@ -239,13 +240,12 @@ Pending server connections
  connect or TLS handshake is pending, other connected servers and your
  input can continue to run. CONNECT_TIMEOUT still limits an attempt.
  A TLS server is registered only after its certificate or pin is checked.
- Builds with the external SOCKS library (--with-socks) retain blocking
- TCP connects, and a connection through the built-in SOCKS client
- blocks input until the proxy has answered or CONNECT_TIMEOUT has
- passed.
+ Builds with the external SOCKS library (--with-socks) still use blocking
+ TCP connects. A connection through the built-in SOCKS client blocks
+ input until the proxy answers or CONNECT_TIMEOUT expires.
 
  DCC socket setup still uses a blocking connect bounded by CONNECT_TIMEOUT.
- The TLS handshake of a DCC (below) no longer blocks.
+ The DCC TLS handshake (below) no longer blocks.
  A full loopback accept queue with CONNECT_TIMEOUT set to two seconds held
  input for about two seconds; input resumed when that attempt timed out.
 
@@ -271,12 +271,12 @@ DCC
 ---
 
  - DCC over TLS (/dcc chat -ssl and friends) is encrypted but not
-   authenticated: neither side's certificate is checked, so it protects
-   against eavesdropping only, not against someone in the middle.  It
-   uses anonymous Diffie-Hellman, which needs OpenSSL security level 0.
-   With the default OpenSSL configuration of current systems two
-   BitchX clients cannot negotiate it; it works only where that
-   configuration has been changed.  TLS 1.2 or later is required.
+   authenticated. Neither side's certificate is checked, so it protects
+   only against eavesdropping, not someone in the middle. It uses
+   anonymous Diffie-Hellman, which needs OpenSSL security level 0.
+   Two BitchX clients cannot negotiate it with the default OpenSSL
+   configuration on current systems. It works only where that
+   configuration has been changed. TLS 1.2 or later is required.
  - The handshake of a DCC over TLS runs from the main loop and is
    abandoned after CONNECT_TIMEOUT (30 seconds if unset); a peer that
    connects and says nothing no longer stops the client.  Nothing is
@@ -350,3 +350,4 @@ Upgrade and rollback
  plaintext and send PASS to that port. Before rolling back, restore a
  known-good old server list or remove saved passwords and explicitly
  select TLS. Keep a copy of your settings before upgrading.
+

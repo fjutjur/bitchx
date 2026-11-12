@@ -1,30 +1,30 @@
 BitchX 1.2.1, FJUTJUR fork
 ==========================
 
-A fork of BitchX 1.2.1, the terminal IRC client, from the SourceForge
-tree at eaf6456 (2019-12-28). Commands, scripting and appearance are
-kept, apart from the changes listed below.
+This fork of BitchX 1.2.1, the terminal IRC client, comes from the
+SourceForge tree at eaf6456 (2019-12-28). Commands, scripting and
+appearance are unchanged except as listed below.
 
-FJUTJUR is the name of this fork; it appears in version strings and
-release tags.
+FJUTJUR is the fork's name. It appears in version strings and release
+tags.
 
 Changes since upstream
 ----------------------
- - Server TLS verifies the certificate before any IRC traffic is sent;
+ - Server TLS verifies the certificate before sending any IRC traffic;
    see doc/tls.txt. SASL PLAIN is sent only over verified TLS.
  - Input from servers, channels, CTCP and DCC peers is bounded and
-   checked: overflows, command injection, use after free, and control
-   bytes reaching the terminal are fixed.
+   checked. Fixes cover overflows, command injection, use after free,
+   and control bytes reaching the terminal.
  - Files the client writes are checked: regular, owned, no final
    symlink, mode 0600.
- - Server connects and DCC TLS handshakes no longer block input
+ - Server connections and DCC TLS handshakes no longer block input
    (through a SOCKS proxy the wait is bounded). Binding the configured
    local address fails closed.
  - Native detach and scr-bx are removed (use tmux or screen). Code for
    OS/2, native Windows and the GTK and PM front ends is removed.
  - Regression suite under tests/, run by make check.
- NEWS lists the changes by release; doc/fjutjur.txt describes the
- differences you may notice.
+ NEWS lists changes by release; doc/fjutjur.txt describes differences
+ you may notice.
 
 What it does not do
 -------------------
@@ -36,9 +36,9 @@ What it does not do
 Build and run
 -------------
  Requires a C compiler, make, ncurses/termcap and OpenSSL development
- files. configure tries hardening flags (PIE, full RELRO, FORTIFY, stack
- protector and others) with the compiler and linker in use and passes
- those they accept. --disable-hardening builds without them.
+ files. configure tests hardening flags (PIE, full RELRO, FORTIFY, stack
+ protector and others) with the compiler and linker in use. It passes
+ the flags they accept. --disable-hardening builds without them.
  Only Linux x86_64 with gcc and glibc has been built and tested.
  IPv6 is off unless you configure with --enable-ipv6.
 
@@ -49,12 +49,12 @@ Build and run
 
  make check needs python3 and the openssl command; see tests/README.
 
- Connect with /server -SSL <hostname>:6697, substituting your network's
+ Connect with /server -SSL <hostname>:6697, using your network's
  hostname and TLS port. Investigate certificate failures; see doc/tls.txt
  before adding a pin.
 
- Plugins under dll/ are inherited from upstream. They are built only
- with --with-plugins and have not been reviewed by this fork.
+ Plugins under dll/ come from upstream. They are built only with
+ --with-plugins and have not been reviewed by this fork.
 
 How it is made
 --------------
@@ -94,7 +94,7 @@ Credits
 
 License
 -------
- This is an independent fork. Original notices are preserved in COPYRIGHT
+ This is an independent fork. Original notices are kept in COPYRIGHT
  and individual files; optional components have separate licenses.
  The client is under the 3-clause BSD license in COPYRIGHT. The Europa
  plugin is under the GPLv2 (dll/europa/COPYING).
