@@ -1914,13 +1914,21 @@ void BX_dcc_send_socketread(int snum)
 		}
 		if (numbytes)
 		{	
-			if (read(snum, &bytes, sizeof bytes) < (int)sizeof bytes)
+			/* acks are 4-byte frames that may arrive in pieces: keep what came */
+			int r = read(snum, (char *)&n->ack + n->acked, 4 - n->acked);
+
+			if (r < 0 && (errno == EWOULDBLOCK || errno == EINTR))
+				return;
+			if (r <= 0)
 			{
 				erase_dcc_info(snum, 1, "%s", convert_output_format("$G %RDCC%n Remote closed dcc send", NULL));
 				close_socketread(snum);
 				return;		/* n is freed */
 			}
-			bytes = (unsigned long)ntohl(bytes);
+			if ((n->acked += r) < 4)
+				return;
+			n->acked = 0;
+			bytes = (unsigned long)ntohl(n->ack);
 			get_time(&n->lasttime);
 			/* Standard peers ACK the file position; BitchX GET ACKs
 			 * bytes since RESUME.  The wire count wraps at 32 bits. */

@@ -249,22 +249,41 @@ def half_close():
 
 
 def half_ack():
-    """A receiver that sends half an acknowledgement and stops: the
-    client does not wait for the rest (DCC_FAST OFF used to block)."""
-    c = start_client()
-    conn = None
-    try:
-        data, conn = offered(c, "send", "OFF")
-        conn.sendall(b"\0\0")
-        time.sleep(0.5)
-        responsive(c, "half-ack")
-        c.command("/dcc closeall")
-        c.barrier("half-ack-closed")
-        print("PASS /dcc send, DCC_FAST OFF: half an ack does not block", flush=True)
-    finally:
-        if conn:
-            conn.close()
-        finish(c)
+    """Acknowledgements that arrive in pieces: the first is split and its
+    second half held back while the client must stay responsive, the
+    rest are split 1 + 3 bytes.  With DCC_FAST OFF every ack must be
+    whole and exact, and the file still arrives intact."""
+    for fast in ("OFF", "ON"):
+        c = start_client()
+        conn = None
+        try:
+            data, conn = offered(c, "send", fast)
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)    # pieces go out at once
+            got = bytearray()
+            end = time.monotonic() + 60
+            while len(got) < SIZE:
+                assert time.monotonic() < end, f"{len(got)} of {SIZE} bytes"
+                block = conn.recv(4096)
+                assert block, f"closed after {len(got)} of {SIZE} bytes"
+                got += block
+                ack = struct.pack(">I", len(got))
+                if len(got) == len(block):
+                    conn.sendall(ack[:2])
+                    time.sleep(0.5)
+                    responsive(c, f"half-ack-{fast}")
+                    conn.sendall(ack[2:])
+                else:
+                    conn.sendall(ack[:1])
+                    time.sleep(0.0005)
+                    conn.sendall(ack[1:])
+            assert bytes(got) == data, "file differs"
+            wait_for(c, b"DCC-LOST peer SEND out.bin")
+            assert b"TRANSFER COMPLETE" in c.output, c.output[-1500:]
+            print(f"PASS /dcc send, DCC_FAST {fast}: acks in pieces, file intact", flush=True)
+        finally:
+            if conn:
+                conn.close()
+            finish(c)
 
 
 def get_offer(c, fast):
