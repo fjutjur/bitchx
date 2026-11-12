@@ -1,5 +1,5 @@
-Regression tests
-================
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» regression tests ─┐
 
 These tests exercise the changes this fork makes to BitchX.  They build
 small C fixtures from the client's own sources and run the built client
@@ -8,8 +8,7 @@ IRC network, and each client instance gets a temporary HOME, so your own
 ~/.BitchX and ~/.ircrc are not read or written.
 
 
-What you need
--------------
+─── What you need ─────────────────────────────────────────── ── ─ ─
 
  - A configured and built tree: ./configure --with-ssl && make (or
    --without-ssl; the suite adapts to either).
@@ -28,8 +27,7 @@ What you need
  - Optional: timeout (or gtimeout).  Python is used when neither exists.
 
 
-Running the suite
------------------
+─── Running the suite ─────────────────────────────────────── ── ─ ─
 
     make check
 
@@ -71,8 +69,7 @@ one suite at a time on a machine, and expect failures on a heavily loaded
 one.
 
 
-Running one test
-----------------
+─── Running one test ──────────────────────────────────────── ── ─ ─
 
 The shell tests build and run a C fixture and take no arguments, apart
 from dcc_receive_integrity.sh, which runs three Python tests and takes the
@@ -92,8 +89,7 @@ tests honour CC, and most of them CFLAGS.  run.sh shows the order and the
 conditions under which each test applies.
 
 
-What is covered
----------------
+─── What is covered ───────────────────────────────────────── ── ─ ─
 
  - File safety: private_file and download_file (the checks on settings
    files and DCC download targets), dcc_downloads, dcc_receive_integrity
@@ -144,8 +140,7 @@ What is covered
    detach_removed (the 2.0.0 removal of native detach).
 
 
-What is not covered
--------------------
+─── What is not covered ───────────────────────────────────── ── ─ ─
 
  - Most of BitchX.  The suite follows the fork's patches; the bulk of the
    upstream commands, the scripting language, the plugins in dll/, Tcl
@@ -166,8 +161,7 @@ What is not covered
    you built, normally without sanitizers.
 
 
-Platforms
----------
+─── Platforms ─────────────────────────────────────────────── ── ─ ─
 
 The suite has been run on Linux (x86_64, glibc, gcc) only.  It avoids
 known Linux-only assumptions, but the paths below have not been run on

@@ -1,4 +1,5 @@
-Native artwork on UTF-8 terminals
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» native artwork on UTF-8 terminals ─┐
 
 With a UTF-8 LC_CTYPE (for example C.UTF-8), BitchX converts its built-in
 FSET defaults, stock numeric prefix, input/status defaults and ANSI logos

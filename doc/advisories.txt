@@ -1,5 +1,5 @@
-Published BitchX security advisories and their status in this tree
-==================================================================
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» published advisories and their status in this tree ─┐
 
 This file lists every security advisory for BitchX that could be found in
 public sources, and advisories for ircII and EPIC4 where BitchX inherited
@@ -8,8 +8,7 @@ gives the evidence.  A status here is about that advisory only.  It does
 not say that no similar bug exists.
 
 
-Method
-------
+─── Method ────────────────────────────────────────────────── ── ─ ─
 
  - Code state: the tree at b8d6c07 (FJUTJUR-2.1.0 plus later merges).
    The upstream base is eaf6456 (2019-12-28).  The replays below ran on
@@ -50,8 +49,7 @@ Status words:
    undetermined     the sources do not say enough to decide
 
 
-Summary
--------
+─── Summary ───────────────────────────────────────────────── ── ─ ─
 
    Entries                 21
    fixed upstream          10
@@ -65,8 +63,7 @@ Summary
  CVE-2007-4399.  The plugin was removed after FJUTJUR-2.2.0.
 
 
-BitchX advisories
------------------
+─── BitchX advisories ─────────────────────────────────────── ── ─ ─
 
 Bugtraq 1998-05-25 (no CVE).  1998.  source/newio.c, dgets().
    What:     A line longer than about 2 KB read by dgets() overflowed a
@@ -328,8 +325,7 @@ CVE-2021-29376.  2021.  source/ctcp.c, do_utc(); source/ircaux.c.
              https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=986214
 
 
-Advisories for inherited code
------------------------------
+─── Advisories for inherited code ─────────────────────────── ── ─ ─
 
 CVE-2000-0183.  2000.  ircII 4.4, DCC CHAT.
    What:     A long line from a DCC CHAT peer overflowed a buffer.
@@ -411,8 +407,7 @@ CVE-1999-0939.  1999.  EPIC4 pre1.034 to pre2.004.
  Light script for EPIC.  Neither concerns code in this tree.
 
 
-Upstream fixes without an advisory
-----------------------------------
+─── Upstream fixes without an advisory ────────────────────── ── ─ ─
 
  The Changelog and the upstream commit log record other fixes with a
  security bearing.  They are fixed upstream by definition.  They were not
@@ -441,8 +436,7 @@ Upstream fixes without an advisory
    topic.
 
 
-Not checked
------------
+─── Not checked ───────────────────────────────────────────── ── ─ ─
 
  - Sources not read: the SecurityFocus (BID), OSVDB, Secunia, X-Force
    and neohapsis links in the NVD records, and the Red Hat, Caldera,

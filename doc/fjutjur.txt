@@ -1,13 +1,12 @@
-Notes for the fjutjur build of BitchX
-=====================================
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» notes on this build ─┐
 
 This is BitchX 1.2.1 (upstream eaf6456) with fixes for current systems.
 The commands, scripting and appearance remain familiar; deliberate changes
 to behavior are listed below. TLS is described in tls.txt.
 
 
-Building
---------
+─── Building ──────────────────────────────────────────────── ── ─ ─
 
  - ./configure --with-ssl && make.  TLS needs OpenSSL 1.1.0h or later;
    --without-ssl builds without TLS.
@@ -37,8 +36,7 @@ Building
    --enable-sound have also been removed. Cygwin builds use the Unix
    layout.
 
-Differences you may notice
---------------------------
+─── Differences you may notice ────────────────────────────── ── ─ ─
 
  - Lines from the server or from a DCC CHAT peer that are too long to
    handle (more than 2047 bytes) are dropped with a notice instead of
@@ -239,8 +237,7 @@ Differences you may notice
    delete the only server in the list"); it used to make BitchX exit.
 
 
-Pending server connections
---------------------------
+─── Pending server connections ────────────────────────────── ── ─ ─
 
  This version enables the nonblocking TCP connect path intended by
  upstream. Earlier FJUTJUR releases connected in blocking mode because
@@ -262,8 +259,7 @@ Pending server connections
  the old cached probe result is not reused.
 
 
-Keep INPUT_ALIASES off
-----------------------
+─── Keep INPUT_ALIASES off ────────────────────────────────── ── ─ ─
 
 With /set INPUT_ALIASES on, every line you type is expanded like a script
 line: $-expressions run and {} groups and \ escapes are interpreted.  Nick
@@ -274,8 +270,7 @@ Characters such as {, } and \ are valid in nicks, so completion cannot
 simply refuse them.  INPUT_ALIASES is off by default; leave it off.
 
 
-DCC
----
+─── DCC ───────────────────────────────────────────────────── ── ─ ─
 
  - DCC has no secure encryption or authentication.  DCC over TLS
    (/dcc chat -ssl, /dcc bot -ssl, /chat -ssl) was removed after 2.2.0:
@@ -299,8 +294,7 @@ DCC
    missing offer size remains unknown-length and finishes at EOF.
 
 
-Native detach removed in FJUTJUR-2.0.0
---------------------------------------
+─── Native detach removed in FJUTJUR-2.0.0 ────────────────── ── ─ ─
 
  /DETACH now reports that native detach is unavailable and keeps the client
  running in the foreground. Startup options -B and -R are rejected;
@@ -317,8 +311,7 @@ Native detach removed in FJUTJUR-2.0.0
  Older upstream FAQ pages describing /DETACH and scr-bx are historical.
 
 
-WINDOW CREATE helper
---------------------
+─── WINDOW CREATE helper ──────────────────────────────────── ── ─ ─
 
  /WINDOW CREATE uses a Unix socket under a short, newly created 0700
  directory in /tmp. The socket and directory are removed after the helper
@@ -337,8 +330,7 @@ WINDOW CREATE helper
  before activating it, and retain the previous client and helper for rollback.
 
 
-Upgrade and rollback
---------------------
+─── Upgrade and rollback ──────────────────────────────────── ── ─ ─
 
  Earlier FJUTJUR releases paired BitchX with scr-bx. FJUTJUR-2.0.0
  removes that helper and native detach; use the migration guidance above.

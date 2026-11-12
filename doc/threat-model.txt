@@ -1,5 +1,5 @@
-Threat model for the fjutjur build of BitchX
-============================================
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» threat model ─┐
 
 This covers FJUTJUR-2.2.0 and the plugin removal after it.
 Defences are listed where code or tests support them, with file and
@@ -13,8 +13,7 @@ no independent audit of any part.  "Defended" means known problems
 were fixed; it does not establish safety.
 
 
-What is trusted
----------------
+─── What is trusted ───────────────────────────────────────── ── ─ ─
 
  - You, your terminal, your home directory and your BitchX directory
    (CTOOLZ_DIR, normally ~/.BitchX).
@@ -33,8 +32,7 @@ What is trusted
 All socket input is treated as hostile.
 
 
-The common input path
----------------------
+─── The common input path ─────────────────────────────────── ── ─ ─
 
 dgets() (newio.c) reads server and DCC CHAT lines.  parse_server()
 (parse.c) splits server lines.  The fork changed both:
@@ -59,8 +57,7 @@ preserved valid UTF-8.  Width and wrapping are computed per UTF-8
 character (utf8.c).
 
 
-A hostile or compromised IRC server
------------------------------------
+─── A hostile or compromised IRC server ───────────────────── ── ─ ─
 
 Entry points: parse.c (commands), numbers.c (numeric replies), notice.c
 (server notices), who.c, names.c, banlist.c, and through them misc.c,
@@ -137,8 +134,7 @@ Not defended:
    command (see the limitations at the end).
 
 
-A network attacker
-------------------
+─── A network attacker ────────────────────────────────────── ── ─ ─
 
 On plaintext connections, an attacker in the path has a hostile
 server's capabilities and can read everything, including server PASS.
@@ -190,8 +186,7 @@ Limits:
    not fall back to the default address.
 
 
-Other IRC users
----------------
+─── Other IRC users ───────────────────────────────────────── ── ─ ─
 
 Entry points: p_privmsg() and the notice path (parse.c, notice.c),
 do_ctcp() and its handlers (ctcp.c), flood.c, userlist.c, and
@@ -248,8 +243,7 @@ Other inherited features, not reviewed beyond fixes listed in the log:
    to the sender.
 
 
-DCC
----
+─── DCC ───────────────────────────────────────────────────── ── ─ ─
 
 Entry points: handle_dcc_offer(), dcc_create(), the *_socketread
 functions in dcc.c; bot_link.c for /DCC BOT.
@@ -307,8 +301,7 @@ Not defended:
  - /DCC FTP (dcc.c) is an inherited, unreviewed plaintext FTP client.
 
 
-Other local users on a shared host
-----------------------------------
+─── Other local users on a shared host ────────────────────── ── ─ ─
 
  - Saved settings, aliases, formats, the server list (which may hold
    passwords), the user list, /SET LOG logs, the away message log
@@ -344,8 +337,7 @@ Other local users on a shared host
  - With plugins or scripts loaded, all of the above depends on them.
 
 
-Settings that widen the surface
--------------------------------
+─── Settings that widen the surface ───────────────────────── ── ─ ─
 
 Compiled defaults (include/config.h, source/vars.c).
 
@@ -377,8 +369,7 @@ Compiled defaults (include/config.h, source/vars.c).
   AUTO_RECONNECT                 rejoin or reconnect
 
 
-Build-time facts
-----------------
+─── Build-time facts ──────────────────────────────────────── ── ─ ─
 
  - configure tests -fPIE -pie, full RELRO (-z relro -z now),
    non-executable stack, -fstack-protector-strong,
@@ -415,8 +406,7 @@ Build-time facts
    and untested here.
 
 
-What the tests cover
---------------------
+─── What the tests cover ──────────────────────────────────── ── ─ ─
 
 tests/run.sh uses a built tree, fixtures compiled with address and
 undefined-behaviour sanitizers, and loopback peers only.  It covers
@@ -447,8 +437,7 @@ Earlier server-line parser fuzzing led to fixes in the tree.
 The fuzzing harness is absent.
 
 
-Non-goals and known limitations
--------------------------------
+─── Non-goals and known limitations ───────────────────────── ── ─ ─
 
  - No protection from loaded scripts, plugins or Tcl.
  - Server protection is limited to reviewed cases of text becoming
@@ -480,8 +469,7 @@ Non-goals and known limitations
  - Tested only on Linux x86_64 with gcc.  Other platforms are untested.
 
 
-Reporting a vulnerability
--------------------------
+─── Reporting a vulnerability ─────────────────────────────── ── ─ ─
 
 See SECURITY.md in the top directory.  Report privately to
 fjutjur@fjutjur.io, not in a public issue.  Include the version
