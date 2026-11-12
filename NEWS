@@ -58,6 +58,9 @@ behavior.
    The transfer now waits.
    TSEND to a receiver that sends no acknowledgements stopped after
    one block; it now completes.
+ - A DCC SEND closed the transfer when the receiver's 4-byte
+   acknowledgement arrived in pieces, and a send that progressed only
+   by short writes could be closed as idle.
  - $DCC(fd)->REMPORT and LOCALPORT, and $CHANNEL()->CHOP, HOP, VOICE,
    BOUND and CONNECTED, read past their members and could show wrong
    values (CHOP read 65536 when only voiced).  $CSET()->CHANNEL_LOG_LEVEL

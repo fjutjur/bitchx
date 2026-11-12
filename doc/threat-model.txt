@@ -275,8 +275,10 @@ Defended:
    peer that stops reading has its link closed (dcc_write()).  File
    sends and GET acknowledgements never wait either: what does not
    fit is sent when the socket is writable (dcc_send_block(),
-   dcc_get_ack()).  FTP downloads are stored in full or report
-   failure and close the data connection (read_ftp_file()).
+   dcc_get_ack()).  A complete GET closes its file at once and keeps
+   the connection about 5 s for its last acknowledgement (checked
+   when the client next wakes).  FTP downloads are stored in full or
+   report failure and close the data connection (read_ftp_file()).
  - Only the main loop frees DCC records.  Hooks and peer disconnects
    no longer leave dangling records.
  - DCC CHAT uses the same dgets() limits and display path as server
