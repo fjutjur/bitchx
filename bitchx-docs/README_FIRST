@@ -22,9 +22,5 @@ which is another similarity to Unix man pages.  To better help users ease
 into the new format, all topic references in the "See Also" sections will
 include a Unix-ish section reference, such as "whois(2)".
 
-Also if your familar with a command and you find that it's not listed in
-here, please write a description of it and send it to
-bitchx-devel@lists.sourceforge.net. Your input here, might help someone else.
-
   ++ If you have not yet read "/ehelp 7 new_user", please do so now. ++
 

@@ -53,7 +53,7 @@ enter the command.
 These commands should be sufficient to get you started.  If you want to learn
 more about BitchX, reading the online help is a good way to start.  If you 
 have questions about irc in general, join one of the irc help channels and 
-ask someone.  On EFnet, the channel is #irchelp, #epic and #bitchx.
+ask someone.  On EFnet, the channel is #irchelp.
 
 See Also:
    help(1); join(1); list(2); msg(1); names(2); nick(1); part(1); server(1);
