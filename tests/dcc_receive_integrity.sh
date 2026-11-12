@@ -32,5 +32,6 @@ export BX_TEST_PRELOAD
 PYTHONPATH="$src/tests" python3 "$src/tests/dcc_receive_integrity.py" "$client"
 # The FTP retrieve path stores to a local file through the same interceptor.
 PYTHONPATH="$src/tests" python3 "$src/tests/ftp_get_integrity.py" "$client"
-# A DCC CHAT line the socket refuses must be reported, not shown as sent.
+# A DCC CHAT line the socket refuses must be reported, not shown as sent,
+# and close the chat.
 PYTHONPATH="$src/tests" python3 "$src/tests/dcc_chat_write.py" "$client"

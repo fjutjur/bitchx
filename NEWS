@@ -51,6 +51,8 @@ behavior.
  - /server -delete refuses to delete the only entry instead of exiting.
  - $lastmessage() and $lastnotice() read outside their history with a
    negative index.
+ - A DCC CHAT or BOT peer that stopped reading froze the client once
+   its socket was full.  The link is now closed instead.
 
  Build
 

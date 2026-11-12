@@ -78,7 +78,7 @@ int len = 0;
 	else
 	{
 		len = strlen(putbuf);
-		send(idx, putbuf, len, 0);
+		dcc_write(idx, putbuf, len);
 	}
 	return len;
 }
@@ -100,7 +100,7 @@ int i;
 			continue;
 		s = get_socket(i);
 		if (((s->flags & DCC_TYPES) == DCC_BOTMODE) && s->flags & DCC_ACTIVE)
-			send(i, putbuf, strlen(putbuf), 0);
+			dcc_write(i, putbuf, strlen(putbuf));
 	}
 }
 
@@ -127,9 +127,9 @@ void chanout_but(int idx, char *format, ...)
 			continue;
 			
 		if (idx != i)
-			send(i, putbuf, strlen(putbuf), 0);
+			dcc_write(i, putbuf, strlen(putbuf));
 		else if (s->flags & DCC_ECHO)
-			send(i, putbuf, strlen(putbuf), 0);
+			dcc_write(i, putbuf, strlen(putbuf));
 	}
 }
 

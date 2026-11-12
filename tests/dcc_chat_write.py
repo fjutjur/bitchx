@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Loopback check that a DCC CHAT line the socket did not take is reported
-and not shown as sent.  Run through dcc_receive_integrity.sh, which builds
+"""Loopback check that a DCC CHAT line the socket did not take is reported,
+not shown as sent, and closes the chat.  Run through dcc_receive_integrity.sh, which builds
 the write-fault preload."""
 import os
 import socket
@@ -31,6 +31,7 @@ def read_until(peer, needle, got=b''):
 c = Client()
 peer = None
 try:
+    c.command('/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}')
     c.command('/dcc chat peer')
     offer = c.wait_wire(lambda l: b'DCC CHAT ' in l)
     port = int(offer.rstrip(b'\x01').split()[-1])
@@ -45,9 +46,15 @@ try:
     wait_output(c, b'not sent')
     # The failed line is reported, and is not echoed as a sent message.
     assert MARKER.encode() not in c.output[start:], c.output[start:]
-    # The connection is still usable, and the lost line never reached the peer.
-    c.command('/msg =peer third-line')
-    got = read_until(peer, b'third-line\n', got)
+    # A write that cannot complete closes the chat, and the lost line
+    # never reached the peer.
+    wait_output(c, b'DCC-LOST peer CHAT')
+    peer.settimeout(8)
+    while True:
+        block = peer.recv(4096)
+        if not block:
+            break
+        got += block
     assert MARKER.encode() not in got, got
     print('dcc chat unsent line PASS', flush=True)
 finally:

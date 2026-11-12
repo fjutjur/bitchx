@@ -1034,6 +1034,26 @@ int		type;
 }
 #endif
 
+/*
+ * CHAT and BOT writes never wait: a peer that stops reading would stop the
+ * client.  On an established link a full socket or short write cannot be
+ * resumed, so the link is shut down and its reader closes it.  Other
+ * errors (a listener of a pending offer) only fail.  Nothing is closed or
+ * printed here.
+ */
+int dcc_write(int fd, const char *buf, int len)
+{
+	unsigned long flags = check_dcc_socket(fd) ? get_socketflags(fd) : 0;
+	int n;
+
+	if ((flags & DCC_TYPES) != DCC_CHAT && (flags & DCC_TYPES) != DCC_BOTMODE)
+		return send(fd, buf, len, 0);
+	n = send(fd, buf, len, MSG_DONTWAIT);
+	if ((flags & DCC_ACTIVE) && (n >= 0 ? n != len : errno == EAGAIN || errno == EWOULDBLOCK))
+		shutdown(fd, SHUT_RDWR);
+	return n;
+}
+
 static void	new_dcc_message_transmit (char *user, char *text, char *text_display, int type, unsigned stxt_flags, int check_host)
 {
 SocketList *s = NULL;
@@ -1095,7 +1115,7 @@ char		thing = 0;
 	if (dcc_types[type]->dcc_ops->output)
 		(*dcc_types[type]->dcc_ops->output)(type, s->is_read, tmp, len);
 	else
-		if (write(s->is_read, tmp, len) != len)
+		if (dcc_write(s->is_read, tmp, len) != len)
 		{
 			/* nothing retries: a short write loses the line, so say so */
 			put_it("%s", convert_output_format("$G %RDCC%n $0 to $1 not sent: write failed", "%s %s", dcc_types[type]->name, user));
