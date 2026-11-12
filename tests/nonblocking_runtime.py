@@ -378,6 +378,58 @@ def case_two_servers(root):
         pending.close()
 
 
+def case_status_hook_deletes_tls_target(root):
+    """A STATUS_UPDATE hook tries to delete a TLS server while it connects.
+    Its socket must not end up in a plaintext entry made in its place."""
+    target = socket.socket()
+    target.bind(("127.0.0.1", 0))
+    target.listen(1)
+    port = target.getsockname()[1]
+    c = TtyClient(root / "status-hook")
+    try:
+        c.send(f"/server -add 127.0.0.1:+{port}")
+        c.send(f'/^on +WINDOW "*Connecting to port {port} of server*" {{@armed = 1}}')
+        c.send("/^on ^STATUS_UPDATE * {if (armed) {@armed = 0;server -delete 1}}")
+        c.echo("status-hook-ready")
+        c.send("/server 1")
+        target.settimeout(3)
+        conn, _ = target.accept()
+        conn.settimeout(2)
+        data = b""
+        try:
+            while chunk := conn.recv(4096):
+                data += chunk
+        except socket.timeout:
+            pass
+        conn.close()
+        # The entry is still TLS: a handshake, never a plaintext NICK or USER.
+        assert data.startswith(b"\x16") and b"USER " not in data, data[:200]
+        c.echo("status-hook-done")
+        print("PASS a status hook cannot turn a connecting TLS server into plaintext")
+    finally:
+        c.close()
+        target.close()
+
+
+def case_status_hook_pauses(root):
+    """A STATUS_UPDATE hook that waits runs the event loop with the connect
+    pending: by then it must be set up, or it expires or closes server 0."""
+    peer = Peer()
+    c = TtyClient(root / "status-pause")
+    try:
+        c.send("/set CONNECT_TIMEOUT 10")
+        c.send(f'/^on +WINDOW "*Connecting to port {peer.port} of server*" {{@armed = 1}}')
+        c.send("/^on ^STATUS_UPDATE * {if (armed) {@armed = 0;pause 0.1}}")
+        c.echo("status-pause-ready")
+        c.send(f"/server +127.0.0.1:{peer.port}")
+        assert peer.registered.wait(6), c.output[-3000:].decode(errors="replace")
+        c.echo("status-pause-done")
+        print("PASS a status hook that waits does not expire a pending connect")
+    finally:
+        c.close()
+        peer.close()
+
+
 def case_pending_exit(root):
     pending = Pending()
     c = Client(root / "exit")
@@ -696,6 +748,9 @@ def main():
         case_pending_timeout(root)
         case_pending_commands(root)
         case_two_servers(root)
+        if not args.without_ssl:
+            case_status_hook_deletes_tls_target(root)
+        case_status_hook_pauses(root)
         case_pending_exit(root)
         case_pending_detach_rejected(root)
         case_reconnect(root)

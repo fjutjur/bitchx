@@ -1681,9 +1681,9 @@ void write_server_file (char *servers_file)
  *
  * This version of connect_to_server() connects directly to a server 
  */
-static	int	connect_to_server_direct (char *server_name, int port)
+static	int	connect_to_server_direct (char *server_name, int port, unsigned long stamp)
 {
-	int		new_des;
+	int		new_des, refnum;
 	struct sockaddr_foobar	*localaddr;
 	socklen_t	address_len;
 	unsigned short	this_sucks;
@@ -1702,8 +1702,6 @@ static	int	connect_to_server_direct (char *server_name, int port)
 
 	oper_command = 0;
 	errno = 0;
-	localaddr = &server_list[from_server].local_sockname;
-	memset(localaddr, 0, sizeof(*localaddr));
 	this_sucks = (unsigned short)port;
 
 
@@ -1763,6 +1761,21 @@ noidentwd:
 		return (-1);
 	}
 
+	/* A SOCKS proxy's messages can run a hook that deletes, closes or
+	 * replaces the entry, or moves it to another refnum. */
+	if ((refnum = find_server_slot(stamp)) < 0)
+	{
+		close(new_des);
+#ifdef WDIDENT
+		if(candofilestuff)
+			remove(lockfile);
+#endif
+		return (-1);
+	}
+	from_server = refnum;
+	localaddr = &server_list[from_server].local_sockname;
+	memset(localaddr, 0, sizeof(*localaddr));
+
 	if (*server_name != '/')
 	{
 		address_len = sizeof(struct sockaddr_foobar);
@@ -1783,7 +1796,6 @@ noidentwd:
 	}
 #endif
 
-	update_all_status(current_window, NULL, 0);
 	/*
 	 * fjutjur (FJU-57): server_name is the entry's own name: find that
 	 * entry, not one whose name merely starts with it or whose server
@@ -1815,6 +1827,7 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	char *sname;
 	int sport;
 	int conn;
+	unsigned long stamp, c_stamp = 0;
 	if (refnum < 0 || refnum >= number_of_servers)
 	{
 		say("Connecting to refnum %d.  That makes no sense.", refnum);
@@ -1823,10 +1836,10 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 #ifndef HAVE_LIBSSL
 	if (get_server_ssl(refnum))
 	{
-		say("TLS: refusing %s: this BitchX was built without TLS", server_list[refnum].name);
 		server_list[refnum].tls_refused = 1;
 		server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
 		tls_last_attempt_refused = 1;
+		say("TLS: refusing %s: this BitchX was built without TLS", server_list[refnum].name);
 		return -1;
 	}
 #endif
@@ -1850,8 +1863,16 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	if (server_list[refnum].read == -1)
 		tls_last_attempt_refused = 0;	/* a new attempt; see get_server_tls_refused() */
 
-	sname = server_list[refnum].name;
+	/*
+	 * A message below can run a hook that deletes, closes or replaces
+	 * this entry or c_server, or moves them to other refnums.  Keep a
+	 * copy of the name and find both again by their stamps after each.
+	 */
+	sname = LOCAL_COPY(server_list[refnum].name);
 	sport = server_list[refnum].port;
+	stamp = server_list[refnum].tls_slot_change;
+	if (c_server > -1 && c_server < number_of_servers)
+		c_stamp = server_list[c_server].tls_slot_change;
 
 	if (server_list[refnum].read == -1)
 	{
@@ -1861,10 +1882,16 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 		tls_forget_refusal(sname, sport); /* a new attempt supersedes the old certificate */
 		from_server = refnum;
 		say("Connecting to port %d of server %s [refnum %d]", sport, sname, refnum);
-		conn = connect_to_server_direct(sname, sport);
+		if ((refnum = find_server_slot(stamp)) < 0)
+			return -2;
+		from_server = refnum;
+		conn = connect_to_server_direct(sname, sport, stamp);
 
+		if ((refnum = find_server_slot(stamp)) < 0)
+			return -2;
 		if (conn)
 			return -1;
+		c_server = find_server_slot(c_stamp);
 
 		get_time(&server_list[refnum].connect_time);
 #ifdef NON_BLOCKING_CONNECTS
@@ -1882,6 +1909,8 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	else
 	{
 		say("Connected to port %d of server %s", sport, sname);
+		if ((refnum = find_server_slot(stamp)) < 0)
+			return -2;
 		from_server = refnum;
 	}
 	reset_display_target();
@@ -2015,7 +2044,8 @@ void	try_connect (int server, int old_server)
 			set_display_target_by_winref(server_list[server].server_change_refnum);
 
 		set_server_old_server(server, old_server);
-		if (connect_to_server_by_refnum(server, old_server))
+		/* -2: a hook removed the entry; the refnum is someone else's now. */
+		if (connect_to_server_by_refnum(server, old_server) == -1)
 			set_server_reconnect(server, 1);
 	}
 	else
