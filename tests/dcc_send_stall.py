@@ -286,17 +286,17 @@ def half_ack():
             finish(c)
 
 
-def get_offer(c, fast):
+def get_offer(c, fast, kind="SEND", size=SIZE):
     lst = socket.socket()
     lst.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
     lst.bind(("127.0.0.1", 0))
     lst.listen(1)
     lst.settimeout(5)
     c.command(f"/set DCC_FAST {fast}")
-    c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC SEND in.bin 2130706433 "
-           f"{lst.getsockname()[1]} {SIZE}\x01\r\n".encode())
+    c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC {kind} in.bin 2130706433 "
+           f"{lst.getsockname()[1]} {size}\x01\r\n".encode())
     c.barrier(f"get-offer-{fast}")
-    c.command("/dcc get peer")
+    c.command("/dcc tget peer" if kind == "TSEND" else "/dcc get peer")
     conn, _ = lst.accept()
     lst.close()
     return conn
@@ -310,12 +310,12 @@ def small_sndbuf():
 
 
 def get_slow_acks():
-    """GET from a sender that reads the client's acks only after sending
-    the whole file, and then slowly.  The client's send buffer is small
-    (small_sndbuf.c), so its acks back up and the last one is still
-    waiting when the file is complete.  The file arrives intact, the acks
-    are whole 4-byte counts that only grow, and the last one is the file
-    size."""
+    """GET from a sender that sends the whole file, shuts down its sending
+    side, and only then reads the client's acks, slowly.  The client's
+    send buffer is small (small_sndbuf.c), so its acks back up and the
+    last one is still waiting when the file is complete and the sender's
+    EOF arrives.  The file arrives intact, the acks are whole 4-byte
+    counts that only grow, and the last one is the file size."""
     library = small_sndbuf()
     if library is None:
         return
@@ -331,6 +331,9 @@ def get_slow_acks():
             for i in range(0, SIZE, 64):        # paced: many small reads, many acks
                 conn.sendall(data[i:i + 64])
                 time.sleep(0.0001)
+            conn.shutdown(socket.SHUT_WR)
+            wait_for(c, b"TRANSFER COMPLETE")
+            responsive(c, f"get-eof-{fast}")       # the EOF is not polled while the last ack waits
             while len(acks) < 4 or len(acks) % 4 or struct.unpack(">I", acks[-4:])[0] != SIZE:
                 block = conn.recv(64)
                 assert block, f"closed before the last ack: {len(acks)} bytes of acks"
@@ -340,14 +343,79 @@ def get_slow_acks():
             values = [v for (v,) in struct.iter_unpack(">I", acks)]
             assert all(a < b for a, b in zip(values, values[1:])), "acks out of order"
             assert values[-1] == SIZE
-            wait_for(c, b"DCC-LOST peer GET")
             assert (c.path / "in.bin").read_bytes() == data, "file differs"
+            assert c.output.count(b"TRANSFER COMPLETE") == 1, c.output[-1500:]
             print(f"PASS GET, DCC_FAST {fast}: late ack reader, file intact, "
                   f"{len(values)} acks in order, last {values[-1]}", flush=True)
         finally:
             if conn:
                 conn.close()
             finish(c)
+
+
+def get_linger():
+    """A sender that never reads acks: once the file is complete the GET is
+    reported complete and the file closed at once; the socket waits for
+    the last ack at most a few seconds.  A TGET does not wait at all."""
+    library = small_sndbuf()
+    if library is None:
+        return
+    if not Path("/proc/net/tcp").exists():
+        report("SKIP", "get linger: needs Linux /proc to see descriptors")
+        return
+    for kind in ("SEND", "TSEND"):
+        c = start_client({"LD_PRELOAD": library, "BX_TEST_SNDBUF": "4096"})
+        conn = None
+        try:
+            size = 256 << 10
+            conn = get_offer(c, "ON", kind, size)
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            data = os.urandom(size)
+            for i in range(0, size, 16):        # many reads, acks back up
+                conn.sendall(data[i:i + 16])
+                time.sleep(0.0001)
+            wait_for(c, b"TRANSFER COMPLETE")
+            done = time.monotonic()
+            assert (c.path / "in.bin").read_bytes() == data, "file differs"
+            fds = Path(f"/proc/{c.process.pid}/fd")
+            if fds.exists():
+                files = []
+                for f in fds.iterdir():
+                    try:
+                        files.append(os.readlink(f))
+                    except OSError:
+                        pass
+                assert not any(t.endswith("/in.bin") for t in files), "download file left open"
+            # The sender still reads nothing: the last ack cannot leave.
+            limit = 1 if kind == "TSEND" else 8
+            port = conn.getsockname()[1]
+            while client_has_socket(c.process.pid, port):
+                time.sleep(0.5)
+                c.barrier(f"linger-{kind}-{time.monotonic():.1f}")   # the deadline is checked on activity
+                assert time.monotonic() - done < limit, f"socket open {limit}s after completion"
+            print(f"PASS {'TGET' if kind == 'TSEND' else 'GET'}, sender not reading acks: complete, "
+                  f"file closed, socket closed after {time.monotonic() - done:.1f}s", flush=True)
+        finally:
+            if conn:
+                conn.close()
+            finish(c)
+
+
+def client_has_socket(pid, port):
+    """Whether the client holds a descriptor for its connection to
+    127.0.0.1:port (Linux /proc)."""
+    inodes = set()
+    for line in Path("/proc/net/tcp").read_text().splitlines()[1:]:
+        fields = line.split()
+        if int(fields[2].split(":")[1], 16) == port:
+            inodes.add(f"socket:[{fields[9]}]")
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            if os.readlink(fd) in inodes:
+                return True
+        except OSError:
+            pass
+    return False
 
 
 def get_not_reading():
@@ -391,6 +459,7 @@ CASES = {
     "half-close": half_close,
     "half-ack": half_ack,
     "get-slow-acks": get_slow_acks,
+    "get-linger": get_linger,
     "get-not-reading": get_not_reading,
 }
 

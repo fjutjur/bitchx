@@ -1815,6 +1815,9 @@ void dcc_chat(char *command, char *args)
 	doing_multi = 0;
 }
 
+static int dcc_get_ack(int);
+static void dcc_get_linger_end(int);
+
 void close_dcc_file(int snum)
 {
 	SocketList *s;
@@ -1877,6 +1880,16 @@ void close_dcc_file(int snum)
 			update_clock(GET_TIME), type_name, strip_path(filename), 
 			lame_ultrix2, tofrom, s->server, lame_ultrix3, lame_ultrix));
 
+	/* the file is done; a GET's last ack still queued gets a few seconds */
+	if ((type == DCC_FILEREAD || type == DCC_REFILEREAD) && !(s->flags & DCC_TDCC) && get_socketinfo(snum) == n && !dcc_get_ack(snum))
+	{
+		close(n->file);
+		n->file = -1;
+		s->flags |= DCC_NOREAD;
+		add_sockettimeout(snum, 5, dcc_get_linger_end);
+		reset_display_target();
+		return;
+	}
 	erase_dcc_info(snum, 0, NULL);
 	close_socketread(snum);
 	update_transfer();
@@ -2397,13 +2410,17 @@ static int dcc_get_ack(int snum)
 	return 1;
 }
 
-/* a complete GET is closed once its last ack is out */
+static void dcc_get_linger_end(int snum)
+{
+	erase_dcc_info(snum, 0, NULL);
+	close_socketread(snum);
+}
+
+/* a GET lingering after close_dcc_file() ends once its last ack is out */
 static void dcc_get_writable(int snum)
 {
-	DCC_int *n = (DCC_int *)get_socketinfo(snum);
-
-	if (dcc_get_ack(snum) && n->filesize && (unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
-		close_dcc_file(snum);
+	if (dcc_get_ack(snum) && (get_socketflags(snum) & DCC_NOREAD))
+		dcc_get_linger_end(snum);
 }
 
 void start_dcc_get(int snum)
@@ -2412,7 +2429,7 @@ void start_dcc_get(int snum)
 	DCC_int *n = s->info;
 	int bytes_read;
 	char buffer[MAX_DCC_BLOCK_SIZE+1];
-	int err, written = 0, acked;
+	int err, written = 0;
 
 	set_display_target(NULL, LOG_DCC);
 	bytes_read = read(snum, buffer, MAX_DCC_BLOCK_SIZE);
@@ -2460,14 +2477,13 @@ void start_dcc_get(int snum)
 	}
 	n->bytes_read += bytes_read;
 	n->packets = n->bytes_read / n->blocksize;
-	acked = dcc_get_ack(snum);
+	dcc_get_ack(snum);	/* TGET too, as before: older TSEND senders wait for them */
 	if (n->filesize)
 	{
 		/* more than the offered size was refused above */
 		if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
 		{
-			if (acked)	/* else dcc_get_writable() closes it */
-				close_dcc_file(snum);
+			close_dcc_file(snum);
 			reset_display_target();
 			return;
 		}
