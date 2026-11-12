@@ -229,11 +229,11 @@ void prepare_addshit(UserhostItem *stuff, char *nick, char *args)
 	while (strlen(uh) > 7) uh++;
 	/*
 	 * The shitlist bans and ignores with this mask: the checks of a ban
-	 * mask (banlist.c), and no mask cut to fit listbuf.
+	 * mask (banlist.c), and room in the MODE line that sets it.
 	 */
 	if (!ban_part_ok(uh, BAN_USERHOST_RESERVED) || !*stuff->host ||
 	    !ban_part_ok(stuff->host, BAN_USERHOST_RESERVED) ||
-	    strlen(stuff->host) + 10 > IRCD_BUFFER_SIZE / 2)
+	    strlen(uh) + strlen(stuff->host) + (channels ? strlen(channels) : 0) + BAN_NICK_MAX + 14 > MAX_PROTOCOL_SIZE)
 	{
 		say("The user@host of %s cannot be used in a shitlist mask; shitlist not changed", nick);
 		return;

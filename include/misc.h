@@ -95,6 +95,7 @@ void putlog(int type, const char *chname, const char *format, ...);
 	int	ban_userhost_ok (const char *);
 /* Bytes a nick, or a user or host, from the server must not hold in a mask */
 #define BAN_NICK_RESERVED	",!@*?"
+#define BAN_NICK_MAX		64	/* more than any server allows */
 #define BAN_USERHOST_RESERVED	",!@*?%\\"
 	int	ban_line (char *, const char *, const char *, int, const char *);
 /* A MODE line as ban_line() makes it: what the server code sends whole */

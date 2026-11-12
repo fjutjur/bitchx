@@ -256,14 +256,14 @@ BUILT_IN_COMMAND(LameKick)
 			int level = 0;
 			if (tmp->userlist)
 				level = ((tmp->userlist->flags | 0xff) & PROT_ALL);
-			if (!nick_isop(tmp) && !nick_isvoice(tmp) && ((tmp->userlist && !level) || !tmp->userlist))
+			if (!nick_isop(tmp) && !nick_isvoice(tmp) && ban_nick_ok(tmp->nick) && ((tmp->userlist && !level) || !tmp->userlist))
 			{
 				m_s3cat(&targets, ",", tmp->nick);
 				count++;
 				total++;
 				if (((get_int_var(NUM_KICKS_VAR)) && 
 					(count >= get_int_var(NUM_KICKS_VAR))) || 
-					(strlen(targets) + cmd_len) >= (MAX_PROTOCOL_SIZE - (NICKNAME_LEN + 5)))
+					(strlen(targets) + cmd_len) >= (MAX_PROTOCOL_SIZE - (BAN_NICK_MAX + 1)))
 				{
 					my_send_to_server(from_server, "KICK %s %s :<\002BX\002-LK> %s", chan->channel, targets, reason);
 					new_free(&targets);
@@ -346,7 +346,7 @@ int ban_part_ok(const char *part, const char *reserved)
  */
 int ban_nick_ok(const char *nick)
 {
-	return *nick && *nick != ':' && strlen(nick) <= 64 &&
+	return *nick && *nick != ':' && strlen(nick) <= BAN_NICK_MAX &&
 		ban_part_ok(nick, BAN_NICK_RESERVED);
 }
 
@@ -932,7 +932,7 @@ BUILT_IN_COMMAND(masskick)
 			m_s3cat(&targets, ",", new->filter);
 			num++;
 			if ((get_int_var(NUM_KICKS_VAR) && (num == get_int_var(NUM_KICKS_VAR))) || 
-			    (strlen(targets) + cmd_len) >= (MAX_PROTOCOL_SIZE - (NICKNAME_LEN + 5)))
+			    (strlen(targets) + cmd_len) >= (MAX_PROTOCOL_SIZE - (BAN_NICK_MAX + 1)))
 			{
 				num = 0;
 				my_send_to_server(server, "KICK %s %s :\002%s\002", chan->channel, targets, reason);
@@ -968,7 +968,7 @@ BUILT_IN_COMMAND(mknu)
 	kickops = get_cset_int_var(chan->csets, KICK_OPS_CSET);
 	for (nicks = next_nicklist(chan, NULL); nicks; nicks = next_nicklist(chan, nicks))
 	{
-		if (nicks->userlist || (nick_isop(nicks) && !kickops) || isme(nicks->nick))
+		if (nicks->userlist || (nick_isop(nicks) && !kickops) || isme(nicks->nick) || !ban_nick_ok(nicks->nick))
 			continue;
 		count++;
 		my_send_to_server(server, "KICK %s %s :(non-users) \002%s\002", 
@@ -1024,7 +1024,7 @@ BUILT_IN_COMMAND(masskickban)
 		*buffer = '\0';
 		strmopencat(buffer, IRCD_BUFFER_SIZE, nicks->nick, "!", nicks->host, NULL);
 		if ((all || !nick_isop(nicks) || get_cset_int_var(chan->csets, KICK_OPS_CSET)) &&
-		   !isme(nicks->nick) && wild_match(tempbuf, buffer))
+		   !isme(nicks->nick) && ban_nick_ok(nicks->nick) && wild_match(tempbuf, buffer))
 		{
 			count++;
 			my_send_to_server(server, "KICK %s %s :(%s) \002%s\002", chan->channel, 

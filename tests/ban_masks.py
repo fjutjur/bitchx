@@ -372,6 +372,45 @@ class BanMasks(Fixture, unittest.TestCase):
         lines, output = self.sent(["/user -kick -sort nick #c"])
         self.assertEqual(self.kicks(lines), [b"k1"])
 
+    def test_users_with_long_nick_and_host(self):
+        # nick!host went into a 2049-byte buffer before any check.
+        c = self.client
+        self.join_as_op([("x", "u", "h" * 1000), ("k1", "u", "h")])
+        c.send(b":x NICK :" + b"n" * 1500 + b"\r\n")
+        self.barrier("renamed")
+        for flag in ("-kick", "-msg", "-notice"):
+            with self.subTest(flag=flag):
+                lines, output = self.sent([f"/user {flag} #c hello"])
+                targets = [l.split(b" ")[2 if flag == "-kick" else 1] for l in lines]
+                self.assertEqual(targets, [b"k1"] if flag == "-kick" else [b"bxreview,k1"])
+
+    def test_kick_target_lists_are_never_cut(self):
+        # Batched targets were sent once past a limit that assumed short
+        # nicks; with the next 64-byte nick the line went past 510 bytes.
+        c = self.client
+        nicks = [chr(ord("a") + n) * 64 for n in range(6)] + ["y" * 59, "z" * 64]
+        self.join_as_op([(n, "u", "evil.example") for n in nicks])
+        for command in ("/set NUM_KICKS 8", "/mk *!*@evil.example", "/user -kick -sort nick #c"):
+            with self.subTest(command=command):
+                lines, output = self.sent([command])
+                if command.startswith("/set"):
+                    continue
+                kicked = b",".join(self.kicks(lines)).split(b",")
+                self.assertEqual(sorted(kicked), sorted(n.encode() for n in nicks), lines)
+                self.join_as_op([(n, "u", "evil.example") for n in nicks])
+
+    def test_other_kicks_skip_a_comma_nick(self):
+        names = (b":s 353 bxreview = #c :alice,bob\r\n:s 366 bxreview #c :End\r\n"
+                 b":s 352 bxreview #c u evil.example s alice,bob H :0 r\r\n")
+        self.join_as_op([("plain", "u", "evil.example")], listed=names)
+        for command in ("/lk", "/mknu", "/mkb *!*@evil.example"):
+            with self.subTest(command=command):
+                lines, output = self.sent([command])
+                kicked = b",".join(self.kicks(lines)).split(b",")
+                self.assertIn(b"plain", kicked)
+                self.assertNotIn(b"alice", kicked)
+                self.join_as_op([("plain", "u", "evil.example")], listed=names)
+
     def test_long_nick_is_not_kicked(self):
         # Cut at 510 bytes, the KICK would name a shorter nick.
         nick = "n" * 503
@@ -403,16 +442,18 @@ class BanMasks(Fixture, unittest.TestCase):
     def test_addshit_from_userhost_reply(self):
         c = self.client
         self.join_as_op([])
+        long_host = ".".join(["l" * 61] * 4)
         for user, host, entry in (("u", "h.example.com", b"*u@h.example.com"),
+                                  ("u", long_host, b"*u@" + long_host[:20].encode()),
                                   ("*", "*", None), ("a,b", "h.example.com", None),
-                                  ("u", "h" * 400, None)):
+                                  ("u", "h" * 450, None)):
             with self.subTest(user=user, host=host[:20]):
                 lines, output = self.sent(["/addshit sh #c 1 bye"],
                                           f":s 302 x :sh=+{user}@{host}\r\n".encode())
                 lines, listing = self.sent(["/shitlist"])
                 if entry:
                     self.assertIn(entry, listing)
-                    c.command("/unshit *u@h.example.com #c")
+                    c.command(f"/unshit *{user}@{host} #c")
                 else:
                     self.assertIn(b"cannot be used in a shitlist mask", output)
                     self.assertNotIn(b"@" + host[:20].encode(), listing)
