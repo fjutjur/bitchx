@@ -3255,9 +3255,9 @@ int BX_write_sockets(int s, char *str, int len, int nl)
 		strcpy(buf, str);
 		strcat(buf, "\r\n");
 		len += 2;
-		return write(s, buf, len);
+		return check_dcc_socket(s) ? dcc_write(s, buf, len) : write(s, buf, len);
 	}
-	return write(s, str, len);
+	return check_dcc_socket(s) ? dcc_write(s, str, len) : write(s, str, len);
 }
 
 int BX_read_sockets(int s, char *str, int len)

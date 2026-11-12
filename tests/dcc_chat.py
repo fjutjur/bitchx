@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """DCC CHAT against loopback peers: -SSL and -e are refused, plain chat
-works, and an offer whose socket cannot be registered is dropped.
+works, an offer whose socket cannot be registered is dropped, and a CHAT
+or BOT peer that stops reading is closed without stopping the client.
 
 Usage: python3 tests/dcc_chat.py /absolute/path/to/BitchX [case ...]
 Imports Client from network_regression.
@@ -13,9 +14,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
-from compat import compiler, preload_libs, report
+from compat import compiler, cpu_seconds, preload_libs, report
 import network_regression
 from network_regression import Client  # consumes binary path from argv
 
@@ -348,11 +350,139 @@ def high_descriptor():
         finish(c)
 
 
+def stuck_peer(c, kind, nick, direction):
+    """A DCC CHAT or BOT whose peer has a 4 KB receive buffer and never
+    reads.  "accepted": the client offers and the peer connects;
+    "connected": the peer offers and the client connects, as it does
+    with DCC_FAST OFF for "blocking"."""
+    if direction == "accepted":
+        c.command(f"/dcc {kind.lower()} {nick}")
+        line = c.wait_wire(lambda l: l.startswith(f"PRIVMSG {nick} :\x01DCC {kind} ".encode()))
+        conn = socket.socket()
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        conn.settimeout(5)
+        conn.connect(("127.0.0.1", int(line.rstrip(b"\x01").split()[-1])))
+    else:
+        if direction == "blocking":
+            c.command("/set DCC_FAST OFF")
+        listener = socket.socket()
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        offer(c, kind, nick, listener.getsockname()[1])
+        c.barrier(f"{nick}-offer-seen")
+        c.command(f"/dcc {kind.lower()} {nick}")
+        conn, _ = listener.accept()
+        listener.close()
+        conn.settimeout(5)
+    wait_output(c, f"DCC-CONNECTED {nick} {kind}".encode())
+    return conn
+
+
+def flood(c, command, lost, batches=120):
+    """Send batches of 100 long lines until the DCC_LOST hook reports
+    lost.  A batch stays well below a pipe's 64 KB, so a client blocked
+    in a write cannot also block this test; the barrier then times out."""
+    for batch in range(batches):
+        for i in range(100):
+            c.command(f"{command} {batch:03d}{i:03d}{'x' * 400}")
+        c.barrier(f"flood-{batch}")
+        if lost in c.output:
+            return batch + 1
+    raise AssertionError(f"{batches * 40} KB written to a peer that does not read")
+
+
+def not_reading():
+    """A peer that stops reading: once its socket takes no more, the chat
+    or bot link is closed.  The client never waits on it: it keeps
+    answering the server and does not spin afterwards."""
+    for kind, command in (("CHAT", "/msg =peer"), ("BOT", "/csay")):
+        nick = "peer" if kind == "CHAT" else "peerbot"
+        for direction in ("accepted", "connected", "blocking"):
+            c = start_client()
+            conn = None
+            try:
+                c.command("/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}")
+                conn = stuck_peer(c, kind, nick, direction)
+                batches = flood(c, command, f"DCC-LOST {nick} {kind}".encode())
+                cpu = cpu_seconds(c.process.pid)
+                time.sleep(1)
+                assert cpu_seconds(c.process.pid) - cpu < 0.5, "client busy after closing the link"
+                start = time.monotonic()
+                c.barrier(f"{kind}-{direction}-responsive")
+                assert time.monotonic() - start < 2, "client slow to answer"
+                if kind == "CHAT":
+                    no_active_chat(c, f"{direction}-gone")
+                assert closed_by_client(conn), "socket left open"
+                print(f"PASS {kind} {direction}, peer not reading: closed after {batches} batches", flush=True)
+            finally:
+                if conn:
+                    conn.close()
+                finish(c)
+
+
+def drain(sock, got):
+    try:
+        while True:
+            block = sock.recv(65536)
+            if not block:
+                return
+            got.append(block)
+    except OSError:
+        pass
+
+
+def fanout_not_reading():
+    """Partyline fan-out: a linked bot sends chan lines, which go to every
+    partyline chat.  A member that stops reading is closed; the bot link
+    and the other member are still served."""
+    c = start_client()
+    socks = []
+    try:
+        c.command("/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}")
+        bot = stuck_peer(c, "BOT", "peerbot", "connected")
+        socks.append(bot)
+        stuck = stuck_peer(c, "CHAT", "stuck", "accepted")
+        socks.append(stuck)
+        stuck.sendall(b".chat\n")
+        member = Stream(stuck_peer(c, "CHAT", "member", "accepted"))
+        socks.append(member.sock)
+        member.sock.sendall(b".chat\n")
+        member.expect(b"TwilightZone")
+        member.sock.settimeout(None)
+        got = []
+        threading.Thread(target=drain, args=(member.sock, got), daemon=True).start()
+        for batch in range(120):
+            bot.sendall(b"".join(b"chan otherbot 0 who@otherbot %03d%03d%s\n" % (batch, i, b"y" * 400)
+                                 for i in range(100)))
+            c.barrier(f"fanout-{batch}")
+            if b"DCC-LOST stuck CHAT" in c.output:
+                break
+        else:
+            raise AssertionError("4 MB fanned out to a member that does not read")
+        assert b"DCC-LOST member" not in c.output and b"DCC-LOST peerbot" not in c.output, c.output[-2000:]
+        assert closed_by_client(stuck), "stuck member left open"
+        c.command("/csay after-fanout")
+        c.barrier("fanout-done")
+        end = time.monotonic() + 5
+        while b"after-fanout" not in b"".join(got):
+            assert time.monotonic() < end, "member no longer served"
+            time.sleep(0.05)
+        print(f"PASS partyline member not reading: closed after {batch + 1} batches, link and member kept", flush=True)
+    finally:
+        for sock in socks:
+            sock.close()
+        finish(c)
+
+
 CASES = {
     "ssl-refused": ssl_refused,
     "e-refused": e_refused,
     "partyline": partyline,
     "high-descriptor": high_descriptor,
+    "not-reading": not_reading,
+    "fanout-not-reading": fanout_not_reading,
 }
 
 try:

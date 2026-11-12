@@ -16,6 +16,7 @@ extern DCC_dllcommands *dcc_dllcommands;
 	 * a few other places as well. ie dcc.c
 	 */
 	int	BX_dcc_printf (int, char *, ...);
+	int	dcc_write (int, const char *, int);
 	void	tandout_but (int, char *, ...);
 	void	chanout_but (int, char *, ...);
 	int	handle_tcl_chan (int, char *, char *, char *);

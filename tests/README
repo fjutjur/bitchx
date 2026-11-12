@@ -129,8 +129,9 @@ conditions under which each test applies.
    fallback and the IPv6 cases run only in builds configured with
    --enable-ipv6.
  - DCC offers: dcc_offer_address (addresses in outgoing and incoming
-   offers), dcc_chat (-SSL and -e refused, plain chat, bot link and partyline
-   output, an offer whose socket cannot be registered) and
+   offers), dcc_chat (-SSL and -e refused, plain chat, bot link and
+   partyline output, an offer whose socket cannot be registered, CHAT,
+   BOT and partyline peers that stop reading) and
    ftp_control_family (/DCC FTP control connection).
  - TLS, in --with-ssl builds: test_tls_pins, test_tls_policy,
    test_tls_connections (verification, pins, saved entries, refusal to
