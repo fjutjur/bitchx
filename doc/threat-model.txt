@@ -393,7 +393,7 @@ Build-time facts
    either option, configure enables TLS if it finds OpenSSL.
    --with-ssl makes missing OpenSSL an error.  OpenSSL older than
    1.1.0h does not compile.
- - Plugins (dll/, 10 directories, all in the default list) require
+ - Plugins (dll/, 9 directories, all in the default list) require
    --with-plugins, as does /LOADDLL.  The fork has not changed or
    reviewed their source.  Several parse network input (abot, acro,
    autocycle, fserv).  They contain about 40 further
