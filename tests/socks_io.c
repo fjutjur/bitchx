@@ -669,7 +669,7 @@ static void run_refused_connect(void)
 	assert(client >= 0);
 	assert(socks_deadline(&end) == 0);
 	errno = 0;
-	assert(socks_connect_proxy(client, &addr, &end) == 0);
+	assert(socks_connect_proxy(client, (struct sockaddr *)&addr, sizeof addr, &end) == 0);
 	assert(errno == ECONNREFUSED);
 	close(client);
 }

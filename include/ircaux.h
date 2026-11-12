@@ -148,6 +148,11 @@ int BX_wild_match(const char *, const char *);
 
 /* Used from network.c */
 int			BX_connect_by_number (char *, unsigned short *, int, int, int);
+struct connect_alt;
+int			connect_by_number_alt (char *, unsigned short *, int, int, int, struct connect_alt **);
+int			connect_next_address (int, struct connect_alt **);
+int			connect_alt_left (struct connect_alt *);
+void			connect_alt_free (struct connect_alt **);
 struct sockaddr_foobar *	BX_lookup_host(const char *);
 char *			BX_host_to_ip (const char *);
 char *			BX_ip_to_host (const char *);

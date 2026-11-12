@@ -117,6 +117,7 @@ done
 run sh tests/socks_io.sh
 run python3 tests/network_regression.py "$client"
 run python3 tests/server_hook_identity.py "$client"
+run python3 tests/server_high_fd.py "$client"
 run sh tests/resolver_bounds.sh
 # The reader of /proc/net/if_inet6 exists in IPv6 builds only.
 if grep -q '^#define IPV6 1' "$defs"; then
@@ -147,6 +148,19 @@ if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
         run python3 tests/nonblocking_runtime.py "$client"
     else
         run python3 tests/nonblocking_runtime.py "$client" --without-ssl
+    fi
+fi
+# Only IPv6 builds resolve a server name to more than one address.
+if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
+    run sh tests/connect_fallback.sh
+    fallback_mode=
+    if ! printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
+        fallback_mode=--blocking
+    fi
+    if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
+        run python3 tests/connect_fallback.py "$client" $fallback_mode
+    else
+        run python3 tests/connect_fallback.py "$client" --without-ssl $fallback_mode
     fi
 fi
 run python3 tests/checkpass_ctcp.py "$client"
