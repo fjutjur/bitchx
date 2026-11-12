@@ -121,7 +121,8 @@ What is covered
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.
- - Server handling: no_server (startup with no server known),
+ - Server handling: no_server (startup with no server known, run in a
+   network namespace of its own where unshare -rn works),
    server_hook_identity (hooks that delete or replace servers),
    server_high_fd (sockets above FD_SETSIZE), nonblocking and
    nonblocking_runtime (pending connects, timeouts, reconnects).

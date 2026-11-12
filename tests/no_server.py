@@ -8,9 +8,41 @@ the commands that act on the server list or index it, connect to the loopback se
 named with /SERVER and exit cleanly on /QUIT.  /NOTIFY and /WATCH
 entries made before then are saved by /SAVE and kept for that server.
 Deleting that server again leaves an empty list, not an exit.
+
+A client that still had a compiled-in server list would dial it at
+startup, so the test runs in a network namespace of its own with only
+loopback (unshare -rn).  Where that is not possible it runs only a
+client that holds none of the hosts of the old list.
 """
+import fcntl
+import os
+from pathlib import Path
 import re
+import shutil
+import socket
+import struct
 import subprocess
+import sys
+
+OLD_LIST = (b"irc.eversible.com", b"irc.choopa.net", b"irc.efnet.fr",
+            b"ircnet.blacklotus.net", b"Chicago.IL.US.Undernet.org",
+            b"irc.dal.net", b"irc.oftc.net", b"abstract.slashnet.org")
+IFREQ = "16sH22x"
+if os.environ.get("BX_NO_SERVER_NETNS") != "1":
+    if shutil.which("unshare") and subprocess.run(
+            ["unshare", "-rn", "true"], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL).returncode == 0:
+        os.environ["BX_NO_SERVER_NETNS"] = "1"
+        os.execvp("unshare", ["unshare", "-rn", sys.executable] + sys.argv)
+    found = [name for name in OLD_LIST if name in Path(sys.argv[1]).read_bytes()]
+    if found:
+        sys.exit(f"{sys.argv[1]} holds {found} and unshare -rn does not work "
+                 "here: not starting a client that may dial them")
+else:
+    # The new namespace has only lo, and it is down.
+    with socket.socket() as s:
+        flags = struct.unpack(IFREQ, fcntl.ioctl(s, 0x8913, struct.pack(IFREQ, b"lo", 0)))[1]
+        fcntl.ioctl(s, 0x8914, struct.pack(IFREQ, b"lo", flags | 1))  # IFF_UP
 
 import network_regression
 from network_regression import Client  # consumes the binary path
