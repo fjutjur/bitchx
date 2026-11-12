@@ -1743,17 +1743,21 @@ void dcc_chat(char *command, char *args)
 	SocketList *s	= NULL;
 	int blocksize = get_int_var(DCC_BLOCK_SIZE_VAR);
 	int bot = 0;
+	char	*word, *rest;
 
 #ifndef BITCHX_LITE
 	if (command && !my_stricmp(command, "BOT"))
 		bot++;
 #endif
 
-	/* DCC over TLS is gone: do not quietly fall back to plaintext */
-	if (args && !my_strnicmp(args, "-SSL", 4))
+	/* DCC over TLS is gone: refuse -SSL anywhere, never fall back to plaintext */
+	for (rest = LOCAL_COPY(args ? args : empty_string); (word = new_next_arg(rest, &rest)); )
 	{
-		put_it("%s", convert_output_format("$G %RDCC%n -SSL is not supported: DCC is plaintext only", NULL, NULL));
-		return;
+		if (!my_stricmp(word, "-SSL"))
+		{
+			put_it("%s", convert_output_format("$G %RDCC%n -SSL is not supported: DCC is plaintext only", NULL, NULL));
+			return;
+		}
 	}
 	user = get_dcc_args(&args, &passwd, &port, &blocksize);
 	if (!user)

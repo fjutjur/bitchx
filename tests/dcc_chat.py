@@ -128,13 +128,14 @@ def ssl_refused():
         offer(c, "CHAT", "peer", port)
         c.barrier("chat-offer")
         sent = len(c.received)
-        for command in ("/dcc chat -ssl peer", "/chat -ssl peer", "/dcc chat -SSL other"):
+        for command in ("/dcc chat -ssl peer", "/chat -ssl peer", "/dcc chat -SSL other",
+                        "/dcc chat  -ssl peer", "/dcc bot -p 0 -ssl peer", "/chat peer -ssl"):
             start = len(c.output)
             c.command(command)
             c.barrier("refused")
             assert b"-SSL is not supported" in c.output[start:], (command, c.output[start:])
         assert no_connection(listener), "connected for /dcc chat -ssl"
-        assert not any(b"DCC CHAT" in line for line in c.received[sent:]), c.received[sent:]
+        assert not any(b"\x01DCC " in line for line in c.received[sent:]), c.received[sent:]
         assert b"DCC-CONNECTED" not in c.output
 
         c.command("/dcc chat peer")
