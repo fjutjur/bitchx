@@ -340,16 +340,6 @@ stamp-h: $(srcdir)/include/defs.h.in $(topdir)/config.status
 	  && \
 	     $(SHELL) ./config.status
 	@mv stamp-hT stamp-h
-$(srcdir)/include/defs.h.in: $(srcdir)/./stamp-h.in
-	@if test ! -f $@; then \
-		rm -f $(srcdir)/./stamp-h.in; \
-		$(MAKE) $(srcdir)/./stamp-h.in; \
-	else :; fi
-$(srcdir)/./stamp-h.in: $(top_srcdir)/configure.in
-	@rm -f $(srcdir)/./stamp-h.in $(srcdir)/./stamp-h.inT
-	@echo timestamp > $(srcdir)/./stamp-h.inT 2> /dev/null
-	cd $(top_srcdir) && autoheader
-	@mv $(srcdir)/./stamp-h.inT $(srcdir)/./stamp-h.in
 
 reallydone:
 	@echo
