@@ -1,12 +1,7 @@
 #!/bin/sh
 #
-# gitversion.sh TAG [SRCDIR [release]] -- the version suffix from git.
-#
-# fjutjur: the fork's releases are annotated tags FJUTJUR-x.y.z.  At such a
-# tag this prints "-FJUTJUR-1.0.0", after it "-FJUTJUR-1.0.0-3-gabc1234";
-# with "release" only the tag part, "-FJUTJUR-1.0.0" (the version shown to
-# others).  Without a fork tag it prints what upstream did, "-N-gHASH" after
-# the upstream tag TAG, and nothing for "release".
+# gitversion.sh TAG [SRCDIR [release]] -- the version suffix from git:
+# "-FJUTJUR-x.y.z[-N-gHASH]" ("release": tag only), else "-N-gHASH" after TAG.
 
 test $# -gt 0 || exit
 
