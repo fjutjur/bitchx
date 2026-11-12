@@ -131,7 +131,7 @@ Window	*BX_new_window(Screen *screen)
 		new->server = primary_server;
 
 
-		new->window_level = LOG_NONE;
+	new->window_level = LOG_NONE;
 	
 	new->lastlog_level = real_lastlog_level();
 	new->lastlog_max = get_int_var(LASTLOG_VAR);

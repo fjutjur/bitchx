@@ -594,7 +594,7 @@ int code = -1;
 			char *lparen;
 			if (rest && !*rest)
 				rest = NULL;
-				lparen = rest;
+			lparen = rest;
 			ret = lookup_structure_item(i, tmp, user, lparen);
 			break;
 		}
