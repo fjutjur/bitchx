@@ -121,14 +121,9 @@ SHLIB_SUFFIX = @SHLIB_SUFFIX@
 # on new screen/xterm windows.
 INSTALL_WSERV = @INSTALL_WSERV@
 
-# Set gzip and bzip2 options.
-GZIP_ENV = @GZIP_ENV@
-BZIP2 = @BZIP2@
-
 # Standard programs.
 RM = @RM@
 LN = @LN_S@
-MV = @MV@
 
 INSTALL = @INSTALL@
 INSTALL_DATA = @INSTALL_DATA@
@@ -310,7 +305,7 @@ distclean: clean
 	-$(RM) source/*~ source/*.rej source/core source/*.orig source/.#*
 	-$(RM) bitchx-docs/.#* dll/.#* doc/.#*
 	-$(RM) script/.#* macros/.#* translation/.#*
-	-$(RM) doc/*~ *.spec
+	-$(RM) doc/*~
 	-$(RM) Makefile
 	-$(RM) .config.h
 
@@ -361,7 +356,7 @@ reallydone:
 	@echo $(_VERSION_) is now installed.
 	@echo Type \"$(INSTALL_IRC)\" to start.
 
-.PHONY: clean all source_all dll $(_VERISON_) wserv reallydone installdirs local_installdirs check
+.PHONY: clean all source_all dll $(_VERSION_) wserv reallydone installdirs local_installdirs check
 
 # Tell versions [3.59,3.63) of GNU make to not export all variables.
 # Otherwise a system limit (for SysV at least) may be exceeded.
