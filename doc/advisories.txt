@@ -60,8 +60,9 @@ Summary
    undetermined             3
    still present            0
 
- One related weakness that is not itself an advisory is still present.
- It is in the optional xmms plugin and is described under CVE-2007-4399.
+ One related weakness that is not itself an advisory was present at
+ b8d6c07.  It was in the optional xmms plugin and is described under
+ CVE-2007-4399.  The plugin was removed after FJUTJUR-2.2.0.
 
 
 BitchX advisories
@@ -284,14 +285,15 @@ CVE-2007-4399.  2007.  xmms.bx script.
              to the server without removing CR and LF.  A crafted file
              name could add IRC commands.
    Status:   not applicable.  The script is not in this tree.
-   Related:  The same weakness is still present in the xmms plugin,
-             dll/xmms/xmms.c, command /xmms INFOCHANNEL.  The title
-             from the player is put into a 512-byte stack buffer with
-             sprintf() and sent without removing CR or LF.
+   Related:  The same weakness was present at b8d6c07 in the xmms
+             plugin, dll/xmms/xmms.c, command /xmms INFOCHANNEL.  The
+             title from the player was put into a 512-byte stack buffer
+             with sprintf() and sent without removing CR or LF.
              vsend_to_server() does not remove them either.  The
-             plugin is not in the default plugin list and builds only
+             plugin was not in the default plugin list and built only
              against the XMMS 1 library.  It was read, not built or
-             run.
+             run.  70503fa bounded and cleaned the title in 2.2.0.
+             The plugin was removed after FJUTJUR-2.2.0.
    Source:   https://seclists.org/fulldisclosure/2007/Aug/211
 
 CVE-2007-5922.  2007.  Cypress 1.0k script, modules/mdop.m.
@@ -454,7 +456,8 @@ Not checked
  - Status bar and screen drawing were not run: the replay used dumb
    mode.
  - Plugins under dll/ were not reviewed, apart from the title handling
-   in dll/xmms/xmms.c.  The format string check did not cover them.
+   in dll/xmms/xmms.c (removed after FJUTJUR-2.2.0).  The format
+   string check did not cover them.
  - Format strings built at run time and passed with arguments (status
    formats, timestamps, the /names column format) were not traced.
  - Bundled archives in script/ other than cyp1.0k.tar.gz were not

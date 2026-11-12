@@ -10,11 +10,17 @@ behavior.
 
 Unreleased
 ----------
- - DCC over TLS is removed: /dcc chat -ssl, /dcc bot -ssl and
-   /chat -ssl.  It checked no certificate, and two BitchX clients
-   could not negotiate it with default OpenSSL settings.  -ssl is
-   now refused with a message; scripts that pass it must drop the
-   flag.  DCC has no secure encryption.  Server TLS is unchanged.
+ Removed
+
+ - DCC over TLS: /dcc chat -ssl, /dcc bot -ssl and /chat -ssl.  It
+   checked no certificate, and two BitchX clients could not negotiate
+   it with default OpenSSL settings.  -ssl is now refused with a
+   message; scripts that pass it must drop the flag.  DCC has no
+   secure encryption.  Server TLS is unchanged.
+ - Plugins amp, arcfour, cavlink, cdrom, europa, identd, nap, nicklist,
+   pkga, qbx and xmms, and the configure checks only they used: XMMS
+   (--with-xmms-prefix, --with-xmms-exec-prefix), MySQL and mlock().
+   The built-in /CDPLAY (--enable-cdrom) is unchanged.
 
 
 FJUTJUR-2.2.0 (2026-11-12)

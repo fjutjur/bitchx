@@ -970,25 +970,14 @@ bx-conf/Makefile
 dll/Makefile
 dll/abot/Makefile
 dll/acro/Makefile
-dll/amp/Makefile
-dll/arcfour/Makefile
 dll/autocycle/Makefile
 dll/blowfish/Makefile
-dll/cavlink/Makefile
-dll/cdrom/Makefile
 dll/encrypt/Makefile
-dll/europa/Makefile
 dll/fserv/Makefile
 dll/hint/Makefile
-dll/identd/Makefile
-dll/nap/Makefile
-dll/nicklist/Makefile
-dll/pkga/Makefile
 dll/possum/Makefile
-dll/qbx/Makefile
 dll/qmail/Makefile
 dll/wavplay/Makefile
-dll/xmms/Makefile
 source/Makefile ])
 AC_CONFIG_COMMANDS([default],[[ echo timestamp > stamp-h 
 ]],[[]])

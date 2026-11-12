@@ -1,8 +1,10 @@
 Plugins
 =======
 
-The plugins in this directory are inherited from upstream BitchX. Several
-are long obsolete (nap, cdrom, xmms, amp, qmail).
+The plugins in this directory are inherited from upstream BitchX. The
+qmail plugin is long obsolete. The plugins amp, arcfour, cavlink, cdrom,
+europa, identd, nap, nicklist, pkga, qbx and xmms were removed after
+FJUTJUR-2.2.0.
 
  - They are not built by default. ./configure builds them only when
    --with-plugins or --with-plugins=LIST is given.
@@ -10,16 +12,14 @@ are long obsolete (nap, cdrom, xmms, amp, qmail).
    tests cover the client and wserv, not this directory.
  - A loaded plugin runs inside the client with full access to it. Some
    parse network input themselves.
- - Several (abot, acro, cavlink, fserv, nap) write save files with plain
-   fopen(), without the private-file checks the client uses for its own
-   files: they follow a final symlink and take their mode from the umask.
- - The xmms plugin handles text supplied by the player (song titles)
-   without review. See doc/advisories.txt under CVE-2007-4399.
+ - Several (abot, acro, fserv) write save files with plain fopen(),
+   without the private-file checks the client uses for its own files:
+   they follow a final symlink and take their mode from the umask.
  - Security reports about plugins are handled on a best-effort basis; see
    SECURITY.md.
 
-Licenses differ from the client's in places: europa is under the GPLv2
-(europa/COPYING) and possum carries University of California notices.
-Check the files of a plugin before redistributing it.
+Licenses differ from the client's in places: possum carries University
+of California notices. Check the files of a plugin before redistributing
+it.
 
 doc/plugins.txt is upstream's guide to writing plugins.
