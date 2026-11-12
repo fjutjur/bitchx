@@ -77,7 +77,7 @@ Documentation
  dll/README              status of the inherited plugins
  doc/README-1.2.1        original 1.2.1 release notes and acknowledgements
  INSTALL                 upstream build/install instructions
- Changelog               upstream development history
+ doc/Changelog           upstream development history
 
 Security
 --------

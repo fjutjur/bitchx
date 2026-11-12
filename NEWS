@@ -1,7 +1,8 @@
 Releases of the FJUTJUR fork of BitchX 1.2.1
 ============================================
 
-Upstream history up to eaf6456 (2019-12-28) is in Changelog, unchanged.
+Upstream history up to eaf6456 (2019-12-28) is in doc/Changelog,
+unchanged.
 
 Version numbers: patch = fixes only, minor = new or changed behavior,
 major = breaks scripts or settings.  See doc/fjutjur.txt for current
