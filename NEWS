@@ -48,6 +48,12 @@ Unreleased
  - $lastmessage() and $lastnotice() read outside their history with a
    negative index.
 
+ Build
+
+ - Source layout: the installed data files are in data/, the upstream
+   Changelog is in doc/, and install-sh, mkinstalldirs and
+   gitversion.sh are in macros/.  Installed files are unchanged.
+
 
 FJUTJUR-2.2.0 (2026-11-12)
 --------------------------
