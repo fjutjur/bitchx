@@ -272,9 +272,11 @@ Defended:
    checks the local length.
  - DCC CHAT write errors are reported; the line is not shown as sent
    (new_dcc_message_transmit()).  CHAT and BOT writes never wait: a
-   peer that stops reading has its link closed (dcc_write()).  FTP
-   downloads are stored in full or report failure and close the data
-   connection (read_ftp_file()).
+   peer that stops reading has its link closed (dcc_write()).  File
+   sends and GET acknowledgements never wait either: what does not
+   fit is sent when the socket is writable (dcc_send_block(),
+   dcc_get_ack()).  FTP downloads are stored in full or report
+   failure and close the data connection (read_ftp_file()).
  - Only the main loop frees DCC records.  Hooks and peer disconnects
    no longer leave dangling records.
  - DCC CHAT uses the same dgets() limits and display path as server
@@ -416,7 +418,8 @@ width), the ident request parser, SASL framing, hostile server lines
 and private saves (including the message log, /LASTLOG -FILE and the
 URL list), server identity across hooks, nonblocking connects, DCC
 downloads, early EOF and write faults, DCC CHAT and FTP write faults,
-DCC CHAT, BOT and partyline peers that stop reading,
+DCC CHAT, BOT and partyline peers that stop reading, DCC SEND,
+TSEND and GET peers that read slowly, not at all or half-close,
 DCC teardown from a hook, ignore commands with over-long and unusable
 USERHOST replies, host masks from cluster(), password checks and
 changes, bot link argument handling, /EHELP, the /EXEC write path,

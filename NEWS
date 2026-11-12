@@ -53,6 +53,11 @@ behavior.
    negative index.
  - A DCC CHAT or BOT peer that stopped reading froze the client once
    its socket was full.  The link is now closed instead.
+ - A DCC TSEND receiver, a SEND receiver with DCC_FAST OFF (also one
+   that sent half an acknowledgement), or a GET sender with DCC_FAST
+   OFF could freeze the client by not reading.  The transfer now waits.
+   TSEND to a receiver that sends no acknowledgements stopped after
+   one block; it now completes.
 
  Build
 

@@ -287,6 +287,13 @@ simply refuse them.  INPUT_ALIASES is off by default; leave it off.
    client.  When its socket takes no more, the link is closed and
    reported lost; the lines that did not fit are not sent.  There is
    no queue, so a long burst to a slow peer can close it the same way.
+ - A DCC SEND or TSEND receiver, or a GET sender, that stops reading no
+   longer freezes the client; the transfer waits for the peer.  File
+   data and GET acknowledgements that do not fit are sent when the
+   socket has room.  TSEND no longer needs the receiver to send
+   acknowledgements: before, a receiver that sent none got one block.
+   A SEND receiver that stops sending acknowledgements is closed;
+   DCC_FAST keeps its meaning.
 
  - Downloads also require an owned regular file with one link and no
    final symlink. New downloads use mode 0644 subject to your umask.

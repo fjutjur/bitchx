@@ -1888,11 +1888,12 @@ void close_dcc_file(int snum)
  * following 3 functions process dcc filesends.
  */
 
+static void dcc_send_block(int);
+
 void BX_dcc_send_socketread(int snum)
 {
 	SocketList *s;
 	DCC_int *n;
-	int bytesread = 0;
 	char buffer[MAX_DCC_BLOCK_SIZE+1];
 
 	s = get_socket(snum);
@@ -1970,6 +1971,27 @@ void BX_dcc_send_socketread(int snum)
 		}
 		return;
 	}
+	else if (s->flags & DCC_TDCC)
+	{
+		/* TDCC ignores what the receiver sends; once it sends no more, stop reading */
+		if (!recv(snum, buffer, sizeof buffer, 0))
+			s->flags |= DCC_NOREAD;
+		return;
+	}
+	dcc_send_block(snum);
+}
+
+/*
+ * Sends the next block.  It never waits: what the socket does not take goes
+ * back to the file and is sent when the socket is writable again.  TDCC
+ * reads no acks, so writability alone drives it.
+ */
+static void dcc_send_block(int snum)
+{
+	SocketList *s = get_socket(snum);
+	DCC_int *n = (DCC_int *)s->info;
+	char buffer[MAX_DCC_BLOCK_SIZE+1];
+	int bytesread;
 
 	if ((bytesread = read(n->file, buffer, n->blocksize)) > 0)
 	{
@@ -1994,12 +2016,15 @@ void BX_dcc_send_socketread(int snum)
 				n->bytes_sent += num;
 			}
 			n->readwaiting = 1;
+			set_socket_write(snum);
 			return;
 		}
 		n->bytes_sent += bytesread;
 		n->packets = n->bytes_sent / n->blocksize;
 		n->readwaiting = 1;
 		get_time(&n->lasttime);
+		if (s->flags & DCC_TDCC)
+			set_socket_write(snum);
 		if (!(n->packets % 10))
 		{
 			update_transfer();
@@ -2011,11 +2036,20 @@ void BX_dcc_send_socketread(int snum)
 	{
 		n->eof = 1;
 		n->readwaiting = 1;
+		/* a TDCC receiver that stopped sending cannot report its close */
+		if (s->flags & DCC_NOREAD)
+			close_dcc_file(snum);
 	}
 	else if (!n->dcc_fast)
 		close_dcc_file(snum);
 	else
 		n->readwaiting = 1;
+}
+
+static void dcc_send_writable(int snum)
+{
+	get_socket(snum)->is_write = 0;
+	dcc_send_block(snum);
 }
 
 void start_dcc_send(int s)
@@ -2041,7 +2075,7 @@ void start_dcc_send(int s)
 	n = get_socketinfo(s);		
 
 	set_display_target(NULL, LOG_DCC);
-	if ((add_socketread(new_s, ntohs(remaddr.sin_port), flags, nick, dcc_send_socketread, NULL)) < 0)
+	if ((add_socketread(new_s, ntohs(remaddr.sin_port), flags, nick, dcc_send_socketread, dcc_send_writable)) < 0)
 	{
 		erase_dcc_info(s, 1, "%s", convert_output_format("$G %RDCC error: accept() failed. punt!!", NULL, NULL));
 		close_socketread(s);
@@ -2091,11 +2125,10 @@ void start_dcc_send(int s)
 		else
 			put_it("%s", convert_output_format("$G %RDCC%n reget starting at $0", "%s", ulongcomma(n->transfer_orders.byteoffset)));
 	}
+	/* a receiver that stops reading, or sends half an ack, must not stop the client */
+	set_non_blocking(new_s);
 	if (get_int_var(DCC_FAST_VAR) && !(flags & DCC_TDCC))
-	{
-		set_non_blocking(new_s);
 		n->dcc_fast = 1;
-	}
 	lseek(n->file, n->transfer_orders.byteoffset, SEEK_SET);
 	errno = 0;
 	type_name = dcc_type_name(type, tdcc);
@@ -2123,7 +2156,7 @@ void start_dcc_send(int s)
 	get_time(&n->starttime);
 	get_time(&n->lasttime);
 	close_socketread(s);
-	dcc_send_socketread(new_s);
+	dcc_send_block(new_s);
 	reset_display_target();
 }
 
@@ -2318,13 +2351,56 @@ void BX_dcc_resend(char *command, char *args)
 
 
 
+static void dcc_get_writable(int);
+
+/*
+ * GET acks are cumulative, so a newer one replaces one not yet sent, but a
+ * partly sent one is finished first: the sender reads 4-byte frames.  It
+ * never waits; a full socket resumes in dcc_get_writable().  Returns 1 once
+ * the newest ack is out.
+ */
+static int dcc_get_ack(int snum)
+{
+	SocketList *s = get_socket(snum);
+	DCC_int *n = (DCC_int *)s->info;
+	u_32int_t frame;
+	int w;
+
+	s->is_write = 0;
+	while (n->acked || n->ack != htonl(n->bytes_read))
+	{
+		frame = n->acked ? n->ack : htonl(n->bytes_read);
+		if ((w = send(snum, (char *)&frame + n->acked, 4 - n->acked, MSG_DONTWAIT)) <= 0)
+		{
+			if (w < 0 && (errno == EWOULDBLOCK || errno == ENOBUFS))
+			{
+				s->func_write = dcc_get_writable;
+				set_socket_write(snum);
+			}
+			return 0;
+		}
+		n->ack = frame;
+		n->acked = (n->acked + w) % 4;
+	}
+	return 1;
+}
+
+/* a complete GET is closed once its last ack is out */
+static void dcc_get_writable(int snum)
+{
+	DCC_int *n = (DCC_int *)get_socketinfo(snum);
+
+	if (dcc_get_ack(snum) && n->filesize && (unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
+		close_dcc_file(snum);
+}
+
 void start_dcc_get(int snum)
 {
 	SocketList *s = get_socket(snum);
 	DCC_int *n = s->info;
 	int bytes_read;
 	char buffer[MAX_DCC_BLOCK_SIZE+1];
-	int err, written = 0;
+	int err, written = 0, acked;
 
 	set_display_target(NULL, LOG_DCC);
 	bytes_read = read(snum, buffer, MAX_DCC_BLOCK_SIZE);
@@ -2372,17 +2448,14 @@ void start_dcc_get(int snum)
 	}
 	n->bytes_read += bytes_read;
 	n->packets = n->bytes_read / n->blocksize;
-	{
-		u_32int_t bytes;
-		bytes = htonl(n->bytes_read);
-		send(snum, (char *)&bytes, sizeof(u_32int_t), 0);
-	}	
+	acked = dcc_get_ack(snum);
 	if (n->filesize)
 	{
 		/* more than the offered size was refused above */
 		if ((unsigned long long)n->bytes_read + n->transfer_orders.byteoffset == n->filesize)
 		{
-			close_dcc_file(snum);
+			if (acked)	/* else dcc_get_writable() closes it */
+				close_dcc_file(snum);
 			reset_display_target();
 			return;
 		}

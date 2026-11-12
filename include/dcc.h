@@ -106,6 +106,7 @@ extern DCC_dllcommands *dcc_dllcommands;
 #define DCC_TDCC	0x00800000
 #define DCC_BOTCHAT	0x01000000
 #define DCC_ECHO	0x02000000
+#define DCC_NOREAD	0x04000000	/* not polled for input: the peer sends no more */
 #define DCC_STATES	0xffffff00
 
 /* This collects together the various broken-out fields of a

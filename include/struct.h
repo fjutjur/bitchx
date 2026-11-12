@@ -1061,6 +1061,8 @@ typedef struct _dcc_internal {
 	struct	in_addr	remote;			/* this dcc's remote address */
 	unsigned int	dccnum;			/* dcc number we are at */
 	UserList	*ul;			/* is this person on the userlist */
+	u_32int_t	ack;			/* GET ack being sent, network order */
+	int		acked;			/* bytes of it sent */
 } DCC_int;
 
 typedef struct _dcc_struct_type {
