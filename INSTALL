@@ -68,8 +68,7 @@ are marked with an asterisk, "*")
      default server list. To change, locate "DEFAULT_SERVER" and remove the
      original default servers and add as many as you please (These will
      be appended to the "/usr/local/lib/bx/ircII.servers" and "~/.ircservers"
-     list). Alternatively, you can run "make bxconf" and use the graphical
-     configuration utility to change many of BitchX's options.
+     list).
 
   4) Execute "make" inside the BitchX directory (on BSD-based platforms, use
      "gmake" instead). If any error messages are shown (Error, *not* Warning 

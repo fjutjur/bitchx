@@ -12157,7 +12157,7 @@ _ACEOF
 
 
 
-                                                                                                                                                      ac_config_files="$ac_config_files Makefile bx-conf/Makefile dll/Makefile dll/abot/Makefile dll/acro/Makefile dll/autocycle/Makefile dll/blowfish/Makefile dll/encrypt/Makefile dll/fserv/Makefile dll/hint/Makefile dll/possum/Makefile dll/qmail/Makefile dll/wavplay/Makefile source/Makefile"
+                                                                                                                                            ac_config_files="$ac_config_files Makefile dll/Makefile dll/abot/Makefile dll/acro/Makefile dll/autocycle/Makefile dll/blowfish/Makefile dll/encrypt/Makefile dll/fserv/Makefile dll/hint/Makefile dll/possum/Makefile dll/qmail/Makefile dll/wavplay/Makefile source/Makefile"
 
           ac_config_commands="$ac_config_commands default"
 
@@ -12697,7 +12697,6 @@ do
   case "$ac_config_target" in
   # Handling of arguments.
   "Makefile" ) CONFIG_FILES="$CONFIG_FILES Makefile" ;;
-  "bx-conf/Makefile" ) CONFIG_FILES="$CONFIG_FILES bx-conf/Makefile" ;;
   "dll/Makefile" ) CONFIG_FILES="$CONFIG_FILES dll/Makefile" ;;
   "dll/abot/Makefile" ) CONFIG_FILES="$CONFIG_FILES dll/abot/Makefile" ;;
   "dll/acro/Makefile" ) CONFIG_FILES="$CONFIG_FILES dll/acro/Makefile" ;;

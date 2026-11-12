@@ -5,10 +5,8 @@
 /config.status
 /config.cache
 /stamp-h
-/bx-conf/Makefile
 /dll/Makefile
 /dll/*/Makefile
-/doc/BitchX.bat
 /include/defs.h
 /source/Makefile
 /source/BitchX
