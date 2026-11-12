@@ -170,6 +170,7 @@ run python3 tests/reload_passwords.py "$client"
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"
+run python3 tests/dcc_chat.py "$client"
 if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
     run python3 tests/dcc_offer_address.py "$client" --ipv6
 else
@@ -194,7 +195,6 @@ if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
     done
     run python3 tests/test_tls_connections.py "$client"
     run python3 tests/test_tls_pending.py "$client"
-    run python3 tests/dcc_tls.py "$client"
 else
     run python3 tests/test_tls_connections.py "$client" --without-ssl
 fi

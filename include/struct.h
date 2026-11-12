@@ -52,11 +52,6 @@ typedef struct
 	void (*func_write) (int);
 	void (*cleanup) (int);
 	void *info;
-#if defined(HAVE_LIBSSL) && !defined(IN_MODULE)
-	SSL_CTX* ctx;
-	int ssl_error;
-	SSL* ssl_fd;
-#endif
 } SocketList;
 
 typedef char *(bf) (char *, char *);

@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""DCC CHAT against loopback peers: -SSL is refused, plain chat works, and
+an offer whose socket cannot be registered is dropped.
+
+Usage: python3 tests/dcc_chat.py /absolute/path/to/BitchX [case ...]
+Imports Client from network_regression.
+"""
+import os
+from pathlib import Path
+import resource
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+from compat import compiler, preload_libs, report
+import network_regression
+from network_regression import Client  # consumes binary path from argv
+
+WORK = tempfile.TemporaryDirectory(prefix="bitchx-dcc-chat-")
+WORKDIR = Path(WORK.name)
+
+
+def preload(source):
+    """LD_PRELOAD value for the interposer built from source, or None where
+    interposing does not work (decided with a trivial interposer)."""
+    libs = preload_libs(WORKDIR)
+    if libs is None:
+        return None
+    lib = WORKDIR / (Path(source).stem + ".so")
+    subprocess.run(compiler() + ["-shared", "-fPIC", str(Path(__file__).with_name(source)),
+                                 "-o", str(lib)] + libs, check=True)
+    # ASan's runtime must stay first; a client without it needs no ldd.
+    linked = ""
+    if shutil.which("ldd"):
+        linked = subprocess.run(["ldd", network_regression.BINARY], check=True,
+                                capture_output=True, text=True).stdout
+    asan = next((line.split("=>", 1)[1].strip().split()[0] for line in linked.splitlines()
+                 if "libasan.so" in line and "=>" in line), None)
+    return ":".join(part for part in (asan, str(lib)) if part)
+
+
+def wait_output(c, needle, timeout=8):
+    end = time.monotonic() + timeout
+    while needle not in c.output:
+        assert c.process.poll() is None, c.output[-2500:]
+        assert time.monotonic() < end, (needle, c.output[-2500:].decode(errors="replace"))
+        time.sleep(0.02)
+
+
+def closed_by_client(sock, timeout=4):
+    """True if the client closed its end of the connection."""
+    sock.settimeout(timeout)
+    try:
+        while sock.recv(65536):
+            pass
+    except ConnectionResetError:
+        pass
+    except socket.timeout:
+        return False
+    return True
+
+
+def no_connection(listener, seconds=1.0):
+    listener.settimeout(seconds)
+    try:
+        conn, _ = listener.accept()
+    except socket.timeout:
+        return True
+    conn.close()
+    return False
+
+
+def finish(c):
+    c.close()
+    assert c.process.returncode == 0, (c.process.returncode, c.output[-2500:])
+    assert b"ERROR: AddressSanitizer" not in c.output
+    assert b"runtime error:" not in c.output
+
+
+def start_client(env=None):
+    saved = dict(os.environ)
+    os.environ.update(env or {})
+    try:
+        c = Client()
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    c.command("/on ^DCC_CONNECT * {echo $toupper(dcc-connected) $*}")
+    c.barrier("dcc-chat-ready")
+    return c
+
+
+def chat_listener():
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    return listener, listener.getsockname()[1]
+
+
+def offer(c, kind, nick, port):
+    c.send(f":{nick}!u@h PRIVMSG bxreview :\x01DCC {kind} chat 2130706433 {port}\x01\r\n".encode())
+
+
+def no_active_chat(c, marker):
+    start = len(c.output)
+    c.command("/msg =peer must-not-be-sent")
+    c.barrier(marker)
+    after = bytes(c.output[start:])
+    assert b"No DCC CHAT connection open to peer" in after or b"No active" in after, after
+
+
+def ssl_refused():
+    """DCC over TLS was removed: an offer typed SCHAT is unknown, and
+    /dcc chat -ssl and /chat -ssl refuse instead of connecting in
+    plaintext.  Plain /dcc chat still works both ways."""
+    c = start_client()
+    listener = conn = None
+    try:
+        listener, port = chat_listener()
+        offer(c, "SCHAT", "peer", port)
+        c.barrier("schat-offer")
+        wait_output(c, b"Unknown DCC SCHAT")
+        assert no_connection(listener), "connected for an SCHAT offer"
+
+        offer(c, "CHAT", "peer", port)
+        c.barrier("chat-offer")
+        sent = len(c.received)
+        for command in ("/dcc chat -ssl peer", "/chat -ssl peer", "/dcc chat -SSL other"):
+            start = len(c.output)
+            c.command(command)
+            c.barrier("refused")
+            assert b"-SSL is not supported" in c.output[start:], (command, c.output[start:])
+        assert no_connection(listener), "connected for /dcc chat -ssl"
+        assert not any(b"DCC CHAT" in line for line in c.received[sent:]), c.received[sent:]
+        assert b"DCC-CONNECTED" not in c.output
+
+        c.command("/dcc chat peer")
+        listener.settimeout(5)
+        conn, _ = listener.accept()
+        conn.settimeout(5)
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        conn.sendall(b"hello-from-peer\n")
+        wait_output(c, b"hello-from-peer")
+        c.command("/msg =peer hello-from-client")
+        got = b""
+        while b"hello-from-client\n" not in got:
+            block = conn.recv(4096)
+            assert block, got
+            got += block
+        print("PASS -SSL refused, SCHAT unknown, plain DCC CHAT works", flush=True)
+    finally:
+        for sock in (conn, listener):
+            if sock:
+                sock.close()
+        finish(c)
+
+
+def high_descriptor():
+    """The connected socket's descriptor is too high for select(): the
+    socket cannot be registered, so the offer is dropped.  An automatic
+    GET has opened its file by then; that must be closed too."""
+    library = preload("force_high_fd.c")
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if library is None:
+        report("SKIP", "high descriptor: LD_PRELOAD does not work here")
+        return
+    if hard != resource.RLIM_INFINITY and hard < 1100:
+        report("SKIP", f"high descriptor: open file limit {hard} is below FD_SETSIZE")
+        return
+    flag = WORKDIR / "high-fd"
+    resource.setrlimit(resource.RLIMIT_NOFILE, (2048 if hard == resource.RLIM_INFINITY else min(hard, 2048), hard))
+    try:
+        c = start_client({"LD_PRELOAD": library, "BX_TEST_HIGH_FD_FLAG": str(flag)})
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    peer = None
+    try:
+        listener, port = chat_listener()
+        listener.settimeout(5)
+        offer(c, "CHAT", "peer", port)
+        c.barrier("offer-seen")
+        flag.touch()
+        c.command("/dcc chat peer")
+        peer, _ = listener.accept()
+        listener.close()
+        flag.unlink()
+        wait_output(c, b"File descriptor limit reached", 5)
+        c.barrier("high-descriptor")
+        assert closed_by_client(peer), "socket left open"
+        no_active_chat(c, "high-descriptor-gone")
+        peer.close()
+        peer = None
+
+        if not Path(f"/proc/{c.process.pid}/fd").exists():
+            report("SKIP", "high descriptor, file offer: needs Linux /proc to see descriptors")
+            return
+        c.command(f"/set DCC_DLDIR {c.path}")
+        c.command("/set DCC_AUTOGET ON")
+        listener, port = chat_listener()
+        listener.settimeout(5)
+        c.barrier("autoget-on")
+        flag.touch()
+        c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC SEND high.bin 2130706433 {port} 10\x01\r\n".encode())
+        c.barrier("file-offer")
+        flag.unlink()
+        peer, _ = listener.accept()
+        listener.close()
+        assert closed_by_client(peer), "socket left open"
+        c.barrier("high-descriptor-file")
+        assert (c.path / "high.bin").exists(), "the download file was not opened"
+        left = []
+        for fd in Path(f"/proc/{c.process.pid}/fd").iterdir():
+            try:
+                target = os.readlink(fd)
+            except OSError:
+                continue
+            if target.startswith(str(c.path) + "/"):
+                left.append((int(fd.name), target))
+        assert not left, f"download file left open: {left}"
+        print("PASS socket that cannot be registered: offer dropped, download file closed", flush=True)
+    finally:
+        if flag.exists():
+            flag.unlink()
+        if peer:
+            peer.close()
+        finish(c)
+
+
+CASES = {
+    "ssl-refused": ssl_refused,
+    "high-descriptor": high_descriptor,
+}
+
+try:
+    for name in sys.argv[1:] or CASES:
+        CASES[name]()
+finally:
+    WORK.cleanup()

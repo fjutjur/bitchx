@@ -131,12 +131,12 @@ What is covered
    fallback and the IPv6 cases run only in builds configured with
    --enable-ipv6.
  - DCC offers: dcc_offer_address (addresses in outgoing and incoming
-   offers) and ftp_control_family (/DCC FTP control connection).
+   offers), dcc_chat (-SSL refused, plain chat, an offer whose socket
+   cannot be registered) and ftp_control_family (/DCC FTP control
+   connection).
  - TLS, in --with-ssl builds: test_tls_pins, test_tls_policy,
    test_tls_connections (verification, pins, saved entries, refusal to
-   send credentials), test_tls_pending and dcc_tls (DCC over TLS:
-   handshake deadline, failed setup, writes during the handshake,
-   cleanup, minimum protocol version).  A --without-ssl build runs
+   send credentials) and test_tls_pending.  A --without-ssl build runs
    the part of test_tls_connections that checks TLS requests are refused.
  - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
@@ -148,7 +148,7 @@ What is not covered
  - Most of BitchX.  The suite follows the fork's patches; the bulk of the
    upstream commands, the scripting language, the plugins in dll/, Tcl
    and the bundled scripts have no tests here.  The SOCKS tests use
-   fake proxies, and the DCC TLS tests use a Python peer.
+   fake proxies.
  - Real IRC servers, real SOCKS proxies and real certificate
    authorities.  IPv6 is tested only on loopback and only in builds
    configured with --enable-ipv6.

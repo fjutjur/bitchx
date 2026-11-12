@@ -17,9 +17,9 @@ Changes since upstream
    and control bytes reaching the terminal.
  - Files the client writes are checked: regular, owned, no final
    symlink, mode 0600.
- - Server connections and DCC TLS handshakes no longer block input
-   (through a SOCKS proxy the wait is bounded). Binding the configured
-   local address fails closed.
+ - Server connections no longer block input (through a SOCKS proxy the
+   wait is bounded). Binding the configured local address fails closed.
+ - DCC over TLS is removed; DCC is plaintext.
  - Native detach and scr-bx are removed (use tmux or screen). Code for
    OS/2, native Windows and the GTK and PM front ends is removed.
  - Regression suite under tests/, run by make check.

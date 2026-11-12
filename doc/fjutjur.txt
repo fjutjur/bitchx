@@ -245,7 +245,6 @@ Pending server connections
  input until the proxy answers or CONNECT_TIMEOUT expires.
 
  DCC socket setup still uses a blocking connect bounded by CONNECT_TIMEOUT.
- The DCC TLS handshake (below) no longer blocks.
  A full loopback accept queue with CONNECT_TIMEOUT set to two seconds held
  input for about two seconds; input resumed when that attempt timed out.
 
@@ -270,22 +269,11 @@ simply refuse them.  INPUT_ALIASES is off by default; leave it off.
 DCC
 ---
 
- - DCC over TLS (/dcc chat -ssl and friends) is encrypted but not
-   authenticated. Neither side's certificate is checked, so it protects
-   only against eavesdropping, not someone in the middle. It uses
-   anonymous Diffie-Hellman, which needs OpenSSL security level 0.
-   Two BitchX clients cannot negotiate it with the default OpenSSL
-   configuration on current systems. It works only where that
-   configuration has been changed. TLS 1.2 or later is required.
- - The handshake of a DCC over TLS runs from the main loop and is
-   abandoned after CONNECT_TIMEOUT (30 seconds if unset); a peer that
-   connects and says nothing no longer stops the client.  Nothing is
-   written to the DCC before the handshake has finished, and
-   every write to a DCC CHAT or BOT link, including those of
-   scripts ($writesocket()) and modules, goes through TLS.  If a TLS
-   line cannot be written, the chat is closed and the line is not
-   shown as sent.  DCC types that a module has hooked with
-   add_dcc_bind() use BitchX's own I/O when the DCC uses TLS.
+ - DCC is plaintext and unauthenticated.  DCC over TLS (/dcc chat -ssl,
+   /dcc bot -ssl, /chat -ssl) was removed after 2.2.0: it checked no
+   certificate, and two BitchX clients could not negotiate it with the
+   default OpenSSL configuration.  -ssl is now refused with a message,
+   not ignored.
  - /dcc bot accepts the first connection to its port and the bot link
    protocol can run commands; use it only on networks you trust.
 
