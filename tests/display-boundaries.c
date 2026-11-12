@@ -60,6 +60,10 @@ int main(void)
     check("plain text", "plain text");
     check("\305\233 \304\233", "\305\233 \304\233"); /* ś ě: 0x9b as UTF-8 continuation */
     check("\233", "\026[\026"); /* standalone C1 CSI remains visible */
+    /* Every other C1 control the same way: OSC, ST, DCS, raw or as UTF-8 */
+    check("\235\234\220\205", "\026]\026\026\\\026\026P\026\026E\026");
+    check("\302\235x\302\233", "\026]\026x\026[\026");
+    check("\302\240\305\235", "\302\240\305\235"); /* U+00A0, U+015D stay */
     check("\305\233\233", "\305\233\026[\026");
     check("\300\233", "\300\026[\026"); /* malformed overlong lead */
     check("\305", "\305"); /* truncated sequence at the NUL */
