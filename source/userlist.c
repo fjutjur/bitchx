@@ -46,7 +46,6 @@ CVS_REVISION(userlist_c)
 #include <sys/types.h>
 #include <sys/stat.h>
 
-static int reading_savefile (void);
 
 /*
  *  Shit levels
@@ -487,7 +486,7 @@ BUILT_IN_COMMAND(add_user)
 			char *newuh = NULL;
 			char *e_pass = passwd;
 			*bang++ = 0;
-			if (passwd && !reading_savefile())
+			if (passwd && !loading_savefile())
 				e_pass = cryptit(passwd);
 			if (ppp)
 			{
@@ -1447,26 +1446,26 @@ static char *savefile_path(void)
 }
 
 /*
- * /SAVE writes each userlist password as it is stored: a hash, or "*"
- * for an entry that has none that can match.  ADDUSER keeps such a
- * field as it is and hashes any other password.  Nothing in the line
- * itself tells a stored field from a typed password, so look at where
- * the line comes from: the file being loaded right now, compared with
- * the save file by device and inode.  That covers the load at startup,
- * /RELOAD and a /LOAD of the save file, and leaves a script loaded from
- * it, and commands typed or run by aliases elsewhere, hashed as usual.
+ * /SAVE writes each userlist password as stored (a hash, or "*" for none
+ * that can match), in the syntax of a typed ADDUSER.  Only where the line
+ * comes from tells them apart: /LOAD asks this once per file it opens,
+ * and ADDUSER keeps the field as it is while that file's lines are read.
+ * uzfopen() may have found file as BitchX.sav.gz and the like instead.
  */
-static int reading_savefile(void)
+int is_savefile(const char *file)
 {
-	const char *file = current_filename();
+	static const char *forms[] = { "", ".gz", ".Z", ".z", ".bz2" };
 	struct stat now, saved;
-	char *path;
-	int same = 0;
+	char *path = savefile_path(), *form;
+	int i, same = 0;
 
-	if (!*file || stat(file, &now) || !(path = savefile_path()))
-		return 0;
-	if (!stat(path, &saved))
-		same = now.st_dev == saved.st_dev && now.st_ino == saved.st_ino;
+	for (i = 0; path && !same && i < 5; i++)
+	{
+		form = m_sprintf("%s%s", path, forms[i]);
+		same = !stat(file, &now) && !stat(form, &saved) &&
+		       now.st_dev == saved.st_dev && now.st_ino == saved.st_ino;
+		new_free(&form);
+	}
 	new_free(&path);
 	return same;
 }

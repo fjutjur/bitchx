@@ -11,8 +11,14 @@ other ADDUSER, such as one in a script that the save file loads, has a
 password typed by a person and must hash it.  Whether a password is
 accepted is observed with CTCP INVITE, as in pass_change.py.
 """
+import gzip
+import os
 from pathlib import Path
+import pty
+import select
 import subprocess
+import tempfile
+import time
 import unittest
 
 import network_regression
@@ -24,10 +30,15 @@ ENTRY = b"ADDUSER peer!*@host * INVITE "
 class FilesClient(SavedClient):
     """SavedClient that also writes files into its HOME first, and may keep
     -q (which leaves the save file unread at startup)."""
-    def __init__(self, saved, files=None, quiet=False):
+    def __init__(self, saved, files=None, quiet=False, gzipped=False):
         real = subprocess.Popen
 
         def popen(args, **kwargs):
+            if gzipped:
+                # Only BitchX.sav.gz, which the loader falls back to.
+                sav = Path(kwargs["cwd"]) / ".BitchX" / "BitchX.sav"
+                sav.with_name("BitchX.sav.gz").write_bytes(gzip.compress(sav.read_bytes()))
+                sav.unlink()
             for name, data in (files or {}).items():
                 (Path(kwargs["cwd"]) / name).write_bytes(data)
             if quiet:
@@ -43,8 +54,8 @@ class FilesClient(SavedClient):
 
 
 class SavedPasswords(unittest.TestCase):
-    def start(self, saved, files=None, quiet=False):
-        c = FilesClient(saved, files, quiet)
+    def start(self, saved, files=None, quiet=False, gzipped=False):
+        c = FilesClient(saved, files, quiet, gzipped)
         self.addCleanup(self.finish, c)
         c.op_channel()
         return c
@@ -133,6 +144,65 @@ class SavedPasswords(unittest.TestCase):
         self.assertTrue(self.accepts(c, b"secret"))
         self.type(c, "/load ~/users.script")
         self.assertTrue(self.accepts(c, b"typed", other))
+
+    def test_compressed_save_file(self):
+        for field, good in ((SECRET_HASH, b"secret"), (b"*", None)):
+            with self.subTest(field=field):
+                c = self.start(ENTRY + field + b"\n", gzipped=True)
+                for attempt in range(2):
+                    if good:
+                        self.assertTrue(self.accepts(c, good))
+                    for password in (field, b"*"):
+                        self.assertFalse(self.accepts(c, password), password)
+                    self.type(c, "/reload")
+                self.finish(c)
+
+    def test_hook_while_a_load_ends(self):
+        """The loader frees the file's name, then updates the status line;
+        a STATUS_UPDATE hook can run ADDUSER there.  That needs a
+        full-screen client, which is on a terminal."""
+        with tempfile.TemporaryDirectory(prefix="bx-reload-") as home:
+            Path(home, ".BitchX").mkdir()
+            Path(home, "hook.bx").write_bytes(
+                b"on ^status_update * {if (!added) {@added=1;"
+                b"adduser peer!*@host * INVITE typed}}\n")
+            master, slave = pty.openpty()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("IRC")}
+            env.update(HOME=home, IRCLIB=home, IRCPATH=home, TERM="xterm",
+                       ASAN_OPTIONS="detect_leaks=0:abort_on_error=1")
+            child = subprocess.Popen(
+                [network_regression.BINARY, "-N", "-q", "-n", "bxreview", "127.0.0.1:1"],
+                cwd=home, env=env, stdin=slave, stdout=slave, stderr=slave,
+                start_new_session=True)
+            os.close(slave)
+            output = bytearray()
+            saved = Path(home, ".BitchX", "BitchX.sav")
+            try:
+                os.write(master, b"/load hook.bx\n/save\n")
+                deadline = time.monotonic() + 15
+                while not (saved.exists() and b"ADDUSER peer" in saved.read_bytes()):
+                    self.assertLess(time.monotonic(), deadline, bytes(output[-2000:]))
+                    if select.select([master], [], [], 0.1)[0]:
+                        try:
+                            output.extend(os.read(master, 65536))
+                        except OSError:
+                            self.fail(("client exited", bytes(output[-8000:])))
+                fields = [line.split()[4] for line in saved.read_bytes().split(b"\n")
+                          if line.startswith(b"ADDUSER peer")]
+                # A typed password is stored hashed.
+                self.assertEqual(len(fields), 1, fields)
+                self.assertNotIn(fields[0], (b"typed", b"*"))
+            finally:
+                if child.poll() is None:
+                    os.write(master, b"/quit\n")
+                    try:
+                        child.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait()
+                os.close(master)
+            self.assertNotIn(b"AddressSanitizer", bytes(output))
+            self.assertEqual(child.returncode, 0, bytes(output[-2000:]))
 
 
 if __name__ == "__main__":
