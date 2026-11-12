@@ -40,8 +40,9 @@ Finally, a list of servers may also be specified on the command line:
 
    irc Mr_Prez irc.foobar.com irc.cia.gov:31337:secret-password
 
-As well a list of servers can be placed in the file ~/.ircservers which will
-augment the IRCSERVER variable or the systemwide list of servers.
+As well a list of servers can be placed in the file ~/.ircservers, which is
+read together with the systemwide list.  The servers files are read only when
+neither IRCSERVER nor the command line names a server, or with -a or -r.
 
 See Also:
    Command_Line(7); Environment(7); server(1)

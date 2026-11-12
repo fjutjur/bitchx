@@ -19,7 +19,7 @@ desired.  The available switches are as follows:
    -S         use a separate server processes, ircserv
    -d         run the client in "dumb" terminal mode
    -q         skip loading of ~/.ircrc startup file
-   -a         add default servers and command line servers to server list
+   -a         also read the servers files when servers are given
    -x         run the client in "debug" mode
    -v         print the client's version string and exit
    -b         force the client to fork and return you to your shell

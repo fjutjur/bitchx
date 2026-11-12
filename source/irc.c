@@ -225,7 +225,7 @@ static const char * const switch_help =
 	"   -q\t\tdoes not load ~/" IRCRC_NAME "\n"
 	"   -r file\tload file as list of servers\n"
 	"   -n nickname\tnickname to use\n"
-	"   -a\t\tadds default servers and command line servers to server list\n"
+	"   -a\t\talso reads the servers files when servers are given\n"
 	"   -x\t\truns BitchX in \"debug\" mode\n"
 	"   -Z\t\tuse NAT address when doing DCC\n"
 	"   -P\t\ttoggle check pid.nickname for running program\n"
