@@ -23,6 +23,7 @@ extern char *after_expando(char *, int, int *);
 #define INT_TYPE_VAR		2
 #define STR_TYPE_VAR		3
 #define SPECIAL_TYPE_VAR	4
+#define EMPTY_TYPE_VAR		5	/* a removed field kept in place: always empty */
 
 #define VAR_READ_WRITE		0
 #define VAR_READ_ONLY		1
@@ -184,6 +185,7 @@ static LookupStruct dcc_struct[] = {
 	{ "USER",		offsetof(DCC_int, user),	STR_TYPE_VAR , VAR_READ_WRITE },
 	{ "USERHOST",		offsetof(DCC_int, userhost),	STR_TYPE_VAR , VAR_READ_WRITE },
 	{ "SERVER",		offsetof(DCC_int, server),	INT_TYPE_VAR , VAR_READ_ONLY },
+	{ "ENCRYPT",		0,				EMPTY_TYPE_VAR , VAR_READ_ONLY },
 	{ "FILENAME",		offsetof(DCC_int, filename),	STR_TYPE_VAR , VAR_READ_ONLY },
 	{ "OTHERNAME",		offsetof(DCC_int, othername),	STR_TYPE_VAR , VAR_READ_ONLY },
 	{ "BYTES_READ",		offsetof(DCC_int, bytes_read),	INT_TYPE_VAR , VAR_READ_ONLY },
@@ -486,6 +488,8 @@ char *s;
 			m_s3cat(&ret, ",", on_off(get_offset_int(user, name[j].offset)));
 		else if (name[j].type == CHAR_TYPE_VAR)
 			m_s3cat(&ret, ",", get_offset_char(user, name[j].offset));
+		else if (name[j].type == EMPTY_TYPE_VAR)
+			m_s3cat(&ret, ",", empty_string);
 		else if (name[j].type == SPECIAL_TYPE_VAR)
 		{
 			s = LOCAL_COPY(name[j].code);

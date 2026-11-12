@@ -19,7 +19,9 @@ behavior.
    unchanged.
  - The -e password of /dcc chat, send, get and related commands.  It
    scrambled DCC data with a repeating key and protected nothing.  -e
-   is now refused with a message.  DCC is plaintext.
+   is now refused with a message.  DCC is plaintext.  The ENCRYPT
+   field of $DCC(fd)-> and the last argument of the DCC_STAT and
+   DCC_STATF hooks are now always empty.
  - Plugins amp, arcfour, cavlink, cdrom, europa, identd, nap, nicklist,
    pkga, qbx, qmail and xmms, and the configure checks only they used:
    XMMS (--with-xmms-prefix, --with-xmms-exec-prefix), MySQL and
