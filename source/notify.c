@@ -865,9 +865,9 @@ int servnum = 0;
 				my_send_to_server(from_server, "%s l", command);
 			else if (*nick == 'C')
 			{
-				for (servnum = 0; servnum < server_list_size(); servnum++)
+				for (servnum = 0; servnum < SERVER_SLOTS; servnum++)
 				{
-					if (!get_server_watch(servnum))
+					if (server_list_size() && !get_server_watch(servnum))
 						continue;
 					while ((new_n = (NotifyItem *)array_pop(
 						(Array *)WATCH_LIST(servnum), 0)))

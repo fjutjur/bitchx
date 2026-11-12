@@ -7,7 +7,7 @@ and IRCLIB, so there is no servers file.  It must say so, stay up
 through the commands that act on the server list or index it, connect to
 the loopback server named with /SERVER and exit cleanly on /QUIT.
 /NOTIFY and /WATCH entries made before then are saved by /SAVE and kept
-for that server.  /SERVER -DELETE refuses to delete that only entry.
+for that server; clearing them clears them.  /SERVER -DELETE refuses to delete that only entry.
 
 A client that still had a compiled-in server list would dial it at
 startup, so the test runs in a network namespace of its own with only
@@ -59,7 +59,8 @@ class NoServerClient(Client):
             server = args.pop()
             process = real(args, **kwargs)
             host, port = server.split(":")
-            process.stdin.write(b"/notify bob\n/watch +carol\n/save\n"
+            process.stdin.write(b"/notify zed\n/notify -\n/watch +dave\n/watch C\n"
+                                b"/notify bob\n/watch +carol\n/save\n"
                                 b"/server\n/server +\n/server -\n/reconnect\n"
                                 b"/disconnect\n/server -send 0 PING :x\n"
                                 b"/eval echo $isaway(0) $usermode()\n"
