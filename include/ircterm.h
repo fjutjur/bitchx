@@ -49,7 +49,8 @@ extern	int	meta_mode;
 #include "translat.h"
 static inline int xlate_char(int c)
 {
-	return translation ? transToClient[c] : c;
+	/* Callers pass plain chars, negative from 0x80 up */
+	return translation ? transToClient[(unsigned char)c] : c;
 }
 #else
 static inline int xlate_char(int c)

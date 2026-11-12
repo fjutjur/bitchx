@@ -644,10 +644,12 @@ int	term_echo (int flag)
  *
  * Um... well, it will work if DISPLAY_ANSI_VAR is set to on... (hop)
  */
+/* The UTF-8 state of term_putchar(); a cursor move ends any character */
+static unsigned char last;
+static int need;
+
 void	term_putchar (unsigned char c)
 {
-	static unsigned char last;
-	static int need;
 	unsigned char sent, before, show = 0;
 	int width, more;
 
@@ -1166,7 +1168,7 @@ void term_clreol (void)
 /* Set the cursor position */
 void term_gotoxy (int col, int row)
 {
-	
+	last = need = 0;
 	if (current_term->TI_cup)
 		tputs_x(tparm2(current_term->TI_cup, row, col));
 	else

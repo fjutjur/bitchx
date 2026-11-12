@@ -1404,12 +1404,14 @@ int BX_output_with_count(const char *str, int clreol, int output)
 			 */
 			if (!(n = utf8_char(ptr, &w)))
 				n = w = 1;
-			if (output && translated_control(ptr, n))
+			if (translated_control(ptr, n))
 			{
 				/* Untranslated, so that it stays what it is */
-				fputc('?', current_ftarget);
+				if (output)
+					fputc('?', current_ftarget);
 				ptr += n - 1;
 				n = 0;
+				w = 1;
 			}
 			while (n--)
 			{

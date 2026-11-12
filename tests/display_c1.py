@@ -175,7 +175,8 @@ def exercise(session, tag):
            b":peer!u@h NOTICE bxreview :notice" + RAW + ENCODED + b"\r\n")
     s.sync(tag + "-text")
     # Text pasted into the input line, then cleared without running it.
-    s.type(b"pasted" + RAW + ENCODED, end=b"")
+    # The input line moves the cursor between the bytes of a character.
+    s.type(b"pasted" + RAW + ENCODED + UTF8_TEXT, end=b"")
     s.settle()
     s.type(b"\x15", end=b"")
     s.type("/lastlog 20")
@@ -227,13 +228,20 @@ for locale in (UTF8_LOCALE, "C"):
     table, text = ("ASCII", "\u015b".encode()) if utf8 else ("NEXT", b"\xc9")
     session = Session(locale)
     try:
+        # Width as measured for the status line and prompt, of what the
+        # table turns into "?" (U+4E2D is two columns wide).
+        session.type("/on ^notice * eval echo PLEN-$printlen($1-)-END")
         session.type("/set TRANSLATION " + table)
         session.sync("table")
         if b"character table" in session.output:
             report("SKIP", f"{locale}: translation table {table} is not installed")
         else:
             start = len(session.output)
-            session.send(b":peer!u@h PRIVMSG bxreview :tr" + text + b"x\r\n")
+            session.send(b":peer!u@h PRIVMSG bxreview :tr" + text + b"x\r\n"
+                         # A byte from 0x80 up indexes the table, not below it.
+                         b":peer!u@h PRIVMSG bxreview :hi\xa3x\r\n")
+            if utf8:
+                session.send(b":peer!u@h NOTICE bxreview :" + "\u4e2d".encode() + b"\r\n")
             session.sync("translated")
             session.type(b"typed" + text + b"x", end=b"")
             session.settle()
@@ -241,7 +249,7 @@ for locale in (UTF8_LOCALE, "C"):
             session.sync("typed")
             shown = bytes(session.output[start:])
             found = c1_reached(shown, utf8)
-            if found or b"tr?x" not in shown:
+            if found or b"tr?x" not in shown or (utf8 and b"PLEN-1-END" not in shown):
                 failures.append((locale, "TRANSLATION " + table, found[:3],
                                  shown[shown.find(b"tr"):][:40]))
     finally:
