@@ -131,9 +131,9 @@ What is covered
    fallback and the IPv6 cases run only in builds configured with
    --enable-ipv6.
  - DCC offers: dcc_offer_address (addresses in outgoing and incoming
-   offers), dcc_chat (-SSL refused, plain chat, an offer whose socket
-   cannot be registered) and ftp_control_family (/DCC FTP control
-   connection).
+   offers), dcc_chat (-SSL refused, plain chat, bot link and partyline
+   output, an offer whose socket cannot be registered) and
+   ftp_control_family (/DCC FTP control connection).
  - TLS, in --with-ssl builds: test_tls_pins, test_tls_policy,
    test_tls_connections (verification, pins, saved entries, refusal to
    send credentials) and test_tls_pending.  A --without-ssl build runs

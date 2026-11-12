@@ -104,6 +104,21 @@ def offer(c, kind, nick, port):
     c.send(f":{nick}!u@h PRIVMSG bxreview :\x01DCC {kind} chat 2130706433 {port}\x01\r\n".encode())
 
 
+class Stream:
+    """A peer socket and what it has received but not yet matched."""
+    def __init__(self, sock):
+        self.sock = sock
+        self.buf = b""
+        sock.settimeout(5)
+
+    def expect(self, marker):
+        while marker not in self.buf:
+            block = self.sock.recv(65536)
+            assert block, (marker, self.buf)
+            self.buf += block
+        self.buf = self.buf[self.buf.index(marker) + len(marker):]
+
+
 def no_active_chat(c, marker):
     start = len(c.output)
     c.command("/msg =peer must-not-be-sent")
@@ -156,6 +171,55 @@ def ssl_refused():
         for sock in (conn, listener):
             if sock:
                 sock.close()
+        finish(c)
+
+
+def partyline():
+    """Plaintext BOT link and partyline chats: a join reaches the bot and
+    the other chats, .whom answers and asks the bot, /csay reaches both."""
+    c = start_client()
+    socks = []
+    try:
+        listener, port = chat_listener()
+        socks.append(listener)
+        listener.settimeout(5)
+        offer(c, "BOT", "peerbot", port)
+        c.barrier("bot-offer-seen")
+        c.command("/dcc bot peerbot")
+        conn, _ = listener.accept()
+        socks.append(conn)
+        bot = Stream(conn)
+        wait_output(c, b"DCC-CONNECTED peerbot BOT")
+
+        offer(c, "CHAT", "peer", port)
+        c.barrier("chat-offer-seen")
+        c.command("/dcc chat peer")
+        conn, _ = listener.accept()
+        socks.append(conn)
+        chat = Stream(conn)
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        conn.sendall(b".chat\n")
+        chat.expect(b"TwilightZone")
+        bot.expect(b"join bxreview peer 0")
+
+        c.command("/dcc chat peerc")
+        line = c.wait_wire(lambda l: l.startswith(b"PRIVMSG peerc :\x01DCC CHAT "))
+        conn = socket.create_connection(("127.0.0.1", int(line.rstrip(b"\x01").split()[-1])), timeout=5)
+        socks.append(conn)
+        party = Stream(conn)
+        conn.sendall(b".chat\n")
+        party.expect(b"TwilightZone")
+        chat.expect(b"peerc")                   # chanout_but()
+        conn.sendall(b".whom\n")
+        party.expect(b"peerc")
+        bot.expect(b"whom ")                    # dcc_printf()
+        c.command("/csay csay-text")
+        bot.expect(b"csay-text")
+        chat.expect(b"csay-text")
+        print("PASS plaintext bot link and partyline: join, .whom and /csay delivered", flush=True)
+    finally:
+        for sock in socks:
+            sock.close()
         finish(c)
 
 
@@ -232,6 +296,7 @@ def high_descriptor():
 
 CASES = {
     "ssl-refused": ssl_refused,
+    "partyline": partyline,
     "high-descriptor": high_descriptor,
 }
 
