@@ -5,9 +5,6 @@
 # this file is used to automatically load scripts. -power
 ##############################################################################
 
-# loads the script 'venoma.irc' located in your ~/.BitchX/ directory.
-^load venoma.irc
-
 # sets up an alias for an easy way to change channel modes
 ^alias cm {mode $C $*}
 
