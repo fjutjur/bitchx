@@ -1996,7 +1996,7 @@ static void dcc_send_block(int snum)
 	if ((bytesread = read(n->file, buffer, n->blocksize)) > 0)
 	{
 		int num;
-		num = send(snum, buffer, bytesread, 0);
+		num = send(snum, buffer, bytesread, MSG_DONTWAIT);	/* whatever the socket mode */
 		if (num != bytesread)
 		{
 			if (num == -1)
@@ -2125,10 +2125,11 @@ void start_dcc_send(int s)
 		else
 			put_it("%s", convert_output_format("$G %RDCC%n reget starting at $0", "%s", ulongcomma(n->transfer_orders.byteoffset)));
 	}
-	/* a receiver that stops reading, or sends half an ack, must not stop the client */
-	set_non_blocking(new_s);
 	if (get_int_var(DCC_FAST_VAR) && !(flags & DCC_TDCC))
+	{
+		set_non_blocking(new_s);
 		n->dcc_fast = 1;
+	}
 	lseek(n->file, n->transfer_orders.byteoffset, SEEK_SET);
 	errno = 0;
 	type_name = dcc_type_name(type, tdcc);
