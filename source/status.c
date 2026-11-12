@@ -565,11 +565,7 @@ static void justify_status(Window *win, char *buffer, size_t buffer_size)
 		{
 			int n, w;
 
-			/*
-			 * fjutjur: a UTF-8 character is one unit of
-			 * its display width.  Never cut one in half,
-			 * and only pad with one that is one column wide.
-			 */
+			/* a UTF-8 character is one unit: never cut one, pad only with a narrow one */
 			if (!(n = utf8_char(ptr, &w)))
 				n = w = 1;
 			if (printable + w > win->screen->co)
@@ -1037,7 +1033,7 @@ static	char	my_buffer[IRCD_BUFFER_SIZE + 1];
 			hebrew_process((char *)&channel);
 		#endif
 
-		/* fjutjur (FJU-57): cut at a column, never inside a UTF-8 character */
+		/* cut at a column, never inside a UTF-8 character */
 		if ((num = get_int_var(CHANNEL_NAME_WIDTH_VAR)) > 0)
 			*(char *)utf8_walk(channel, num, NULL) = (char) 0;
 		snprintf(my_buffer, IRCD_BUFFER_SIZE, window->wset->channel_format, channel);
