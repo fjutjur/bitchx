@@ -1654,7 +1654,6 @@ Screen	* BX_create_new_screen(void)
 	}
 	new->last_window_refnum = 1;
 
-
 /*	new->fdout = 1;*/
 	
 	new->fpout = stdout;

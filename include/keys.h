@@ -27,5 +27,4 @@ typedef void (*KeyBinding) (char, char *);
 	void		disable_stop	(void);
 	char		*convert_to_keystr (char *);
 		
-
 #endif /* KEYS_H_ */

@@ -94,7 +94,6 @@ extern Function_ptr *global;
 #define space " "
 #endif
 
-
 /* Changed these to cast the function pointer rather than the arguments and result.  The old method wasn't portable to
  * some 64 bit platforms.  Next step - change instances of global[XYZ] to &xyzfunc in the code.
  *
@@ -672,7 +671,6 @@ extern Function_ptr *global;
 #undef get_time
 #define get_time(a) BX_get_time(a)
 #endif /* MAIN_SOURCE */
-
 
 #endif /* WTERM_C */
 #endif

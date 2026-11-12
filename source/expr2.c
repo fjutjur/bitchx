@@ -537,8 +537,6 @@ static inline  NUMBER	getnval (expr_info *c, TOKEN s)
 	return retval; 
 }
 
-
-
 /* ******************** ASSIGNING TO VARIABLES ************************** */
 /*
  * When you have an lvalue (left hand side of an assignment) that needs to

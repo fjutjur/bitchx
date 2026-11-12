@@ -11,7 +11,6 @@
  * connection has been made.
  */
 
-
 #include "defs.h"
 #include "config.h"
 #include "irc.h"

@@ -1213,11 +1213,6 @@ int msg_die(int idx, char *par)
 	return TCL_OK;
 }
 
-
-
-
-
-
 void init_public_tcl(Tcl_Interp *intp)
 {
 	Tcl_CreateCommand(intp, "ircii",	tcl_ircii,	NULL,NULL);

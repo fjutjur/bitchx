@@ -1010,8 +1010,6 @@ int i = 0;
 }
 #endif
 
-
-
 /* This is a horrible hack so that the standard List functions can be used
  * for the numeric list.
  */

@@ -179,7 +179,6 @@ int			lame_resolv (const char *, struct sockaddr_foobar *);
 #define _1TER	(_1KB * _1KB * _1KB * _1KB)
 #define _1ETA	(_1KB * _1KB * _1KB * _1KB * _1KB)
 
-
 #define	_GMKs(x)	( ((double)x > _1ETA) ? "eb" : \
 			(((double)x > _1TER) ? "tb" : (((double)x > _1GIG) ? "gb" : \
 			(((double)x > _1MEG) ? "mb" : (((double)x > _1KB)? "kb" : "bytes")))))

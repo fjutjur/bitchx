@@ -114,7 +114,6 @@ void refresh_screen (unsigned char dumb, char *dumber)
  * screen that was passed as a parameter. 
  */
 
-
 int init_output(void)
 {
 	if (!putbuf)

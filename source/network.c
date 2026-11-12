@@ -1003,7 +1003,6 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 		server_len = sizeof server.sins.sin;
 #endif /* IPV6 */
 		
-
 #ifdef NON_BLOCKING_CONNECTS
 		if (!use_socks && nonblocking && set_non_blocking(fd) < 0)
 			return close(fd), -4;

@@ -23,7 +23,6 @@
  * because there is to much to keep track of - phone, jan 1993.
  */
 
-
 #include "irc.h"
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(help_c)

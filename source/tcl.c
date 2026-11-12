@@ -2008,7 +2008,6 @@ void check_tcl_chat(char *from,int chan,char *text)
 	check_tcl_bind(&H_chat,text,0," $_n $_a $_aa",MATCH_MASK|BIND_STACKABLE, NULL);
 }
 
-
 void check_tcl_split(char *nick,char *uhost,char *hand,char *chname)
 {
 int atr = 0; 
@@ -2044,7 +2043,6 @@ UserList *n;
 	check_tcl_bind(&H_rejn,args,atr," $_n $_uh $_h $_a",
 		MATCH_MASK|BIND_USE_ATTR|BIND_STACKABLE,NULL);
 }
-
 
 void check_tcl_tand(char *nick, char *opcode, char *param)
 {

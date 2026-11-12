@@ -102,7 +102,6 @@ static int r_send(char *, char *);
 /* re-send pack to remote user */
 static int r_rsend(char *, char *);
 
-
 /* add files */
 static void add_files(char *, char *);
 /* add description */
@@ -612,7 +611,6 @@ static int r_rmsend(char *from, char *args)
 	return 0;
 }
 #endif
-
 
 /* senD a pack to the remote user */
 static int r_send(char *from, char *args)

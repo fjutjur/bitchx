@@ -67,7 +67,6 @@ extern	int	from_server;
 #define NO_RESET 0
 #define RESET 1
 
-
 static void get_flood_val(ChannelList *chan, enum flood_type type, int *flood_count, int *flood_rate)
 {
 	*flood_count = get_int_var(FLOOD_AFTER_VAR);

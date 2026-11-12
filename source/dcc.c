@@ -66,7 +66,6 @@ CVS_REVISION(dcc_c)
 
 #include <float.h>
 
-
 extern int use_socks;
 
 #define DCC_HASHSIZE 11
@@ -263,7 +262,6 @@ static int doing_multi = 0;	/*
 				 * helps prevent console spam by reducing
 				 * the amount of output.
 				 */
-
 
 /* get_dcc_type()
  *
@@ -3083,7 +3081,6 @@ register int type;
 	return active;
 }
 
-
 int check_dcc_list (char *name)
 {
 int do_it = 0;
@@ -4746,7 +4743,6 @@ void dcc_raw_transmit (char *user, char *text, unsigned stxt_flags)
 {
 	return;
 }
-
 
 char *dcc_raw_connect(char *host, u_short port)
 {

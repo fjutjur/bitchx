@@ -91,8 +91,6 @@ static	Window	*window_previous (Window *window, char **args, char *usage);
 
 void *default_output_function = BX_add_to_window;
 
-
-
 /*
  * new_window: This creates a new window on the screen.  It does so by either
  * splitting the current window, or if it can't do that, it splits the
@@ -745,7 +743,6 @@ void BX_resize_window(int how, Window *window, int offset)
 
 	window_size = window->display_size + offset;
 	other_size = other->display_size - offset;
-
 
 	if ((window_size < 0) || (other_size < 0))
 	{
@@ -1850,7 +1847,6 @@ void BX_message_to(unsigned long refnum)
 	target_window = (refnum) ? get_window_by_refnum(refnum) : NULL;
 }
 
-
 /*
  * save_message_from: this is used to save (for later restoration) the
  * who_from variable.  This is needed when a function (do_hook) is about 
@@ -2140,8 +2136,6 @@ void	set_display_target_by_winref (unsigned int refnum)
 	else
 		target_window = w;
 }
-
-
 
 /*
  * message_from_level: Like set_lastlog_msg_level, except for message_from.
@@ -2618,7 +2612,6 @@ static Window *window_bind (Window *window, char **args, char *usage)
 			return window;
 		}
                 
-
 		/*
 		 * So we know this window doesn't have a current channel.
 		 * So we have to find the window where it IS the current
@@ -3959,7 +3952,6 @@ static Window *window_menu(Window *window, char **args, char *usage)
 {
 	return window;
 }
-
 
 static Window *window_help (Window *, char **, char *);
 

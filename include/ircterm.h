@@ -27,7 +27,6 @@
 #include <termcap.h>
 #endif
 
-
 #include "irc_std.h"
 #include "screen.h"
 
@@ -42,8 +41,6 @@ extern	int	meta_mode;
  */
 #if !defined(WTERM_C) && !defined(WSERV_C)
 #define current_ftarget (output_screen ? output_screen->fpout : stdout)
-
-
 
 #ifdef TRANSLATE
 #include "translat.h"
@@ -103,7 +100,6 @@ static inline void term_flush (void)
 #define TERM_CAN_REVERSE	1 << 14
 #define TERM_CAN_COLOR		1 << 15
 #define TERM_CAN_GCHAR		1 << 16
-
 
 extern	int	termfeatures;
 
@@ -689,6 +685,5 @@ SIGNAL_HANDLER(term_cont);
 	void		term_reset2		(void);
 	char *		term_getsgr		(int, int, int);
 	char *		get_term_capability	(char *, int, int);
-
 
 #endif /* IRCTERM_H_ */

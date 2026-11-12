@@ -2031,7 +2031,6 @@ void parse_server(char *orig_line)
 		return;
 #endif
 
-
 	/*
 	 * I reformatted these in may '96 by using the output of /stats m
 	 * from a few busy servers.  They are arranged so that the most

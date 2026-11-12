@@ -179,8 +179,6 @@ BUILT_IN_COMMAND(send_kline);
 BUILT_IN_COMMAND(show_revisions);
 BUILT_IN_COMMAND(ctcp_simple);
 
-
-
 BUILT_IN_COMMAND(detachcmd);
 
 /*
@@ -3132,7 +3130,6 @@ BUILT_IN_COMMAND(away)
 	}
 	update_all_status(current_window, NULL, 0);
 }
-
 
 static void real_quit (char *dummy, char *ptr)
 {

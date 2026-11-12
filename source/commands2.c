@@ -72,8 +72,6 @@ CVS_REVISION(commands2_c)
 
 void    toggle_reverse_status(Window *, char *, int);
 
-
-
 char *org_nick = NULL;
 
 static int delay_gain_nick (void *, char *);
@@ -242,7 +240,6 @@ void save_banwords(FILE *outfile)
 	if (count && do_hook(SAVEFILE_LIST,"BanWords %d", count))
 		bitchsay("Saved %d Banned Words List", count);
 }
-
 
 int check_mode_lock(char *channel, char *mode_list, int server)
 {
@@ -1125,7 +1122,6 @@ BUILT_IN_COMMAND(traceserv)
         send_to_server("TRACE %s", server);
 }
 
-
 BUILT_IN_COMMAND(lkw)
 {
 	delete_window(current_window);
@@ -1835,8 +1831,6 @@ BUILT_IN_COMMAND(pastecmd)
 		count--;
 	}
 }
-
-
 
 BUILT_IN_COMMAND(detachcmd)
 {

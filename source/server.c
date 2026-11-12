@@ -47,8 +47,6 @@ CVS_REVISION(server_c)
 #include <pwd.h>
 #endif
 
-
-
 static	char *	set_umode (int du_index);
 
 static const char umodes[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -4567,14 +4565,12 @@ int 	save_servers (FILE *fp)
 	return i;
 }
 
-
 char *get_server_sasl_nick(int server)
 {
 	if (server <= -1 || server >= number_of_servers)
 		return NULL;
 	return server_list[server].sasl_nick;
 }
-
 
 char *get_server_sasl_pass(int server)
 {

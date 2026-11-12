@@ -1344,15 +1344,12 @@ void edit_char(char key)
 	if (xxx_return)
 		return;
 
-                                                                                                                                                                
 #ifdef TRANSLATE
 	if (translation)
 		extended_key = transFromClient[(unsigned char)key];
 	else
 #endif
 	extended_key = key;
-
-
 
 	/* did we just hit the quote character? */
 	if (last_input_screen->quote_hit)
@@ -1373,7 +1370,6 @@ void edit_char(char key)
 			func(extended_key, SAFE(ptr));
 	}
 }
-
 
 BUILT_IN_KEYBINDING(my_scrollback)
 {
@@ -2145,7 +2141,6 @@ char *path = NULL;
 char *path2, *freeme;
 glob_t globbers;
 int globtype = GLOB_MARK, i;
-
 
 	switch(type)
 	{

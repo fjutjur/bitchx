@@ -226,7 +226,6 @@ int setitimer (int, struct itimerval *, struct itimerval *);
 int ioctl (int, int, ...);
 #endif
 
-
 /* We provide our own ltoa() rather than rely on the various non-standard ones
  * that some platforms provide. */
 #define ltoa(a) my_ltoa(a)
@@ -251,9 +250,6 @@ int ioctl (int, int, ...);
 
 /* Used in compat.c */
 
-
-
-
 #ifndef HAVE_STRLCPY
 	size_t	strlcpy (char *, const char *, size_t);
 #endif
@@ -261,8 +257,5 @@ int ioctl (int, int, ...);
 #ifndef HAVE_STRLCAT
 	size_t	strlcat (char *, const char *, size_t);
 #endif
-
-
-
 
 #endif /* IRC_STD_H_ */

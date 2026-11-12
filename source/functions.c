@@ -429,7 +429,6 @@ extern		char *	function_timer		(char *, char *);
 static		char *	function_runlevel		(char *, char *);
 static		char *	function_ovserver		(char *, char *);
         
-
 static		char *	function_ipv6		(char *, char *);
 
 #undef BUILT_IN_FUNCTION
@@ -3833,7 +3832,6 @@ BUILT_IN_FUNCTION(function_stripansi, input)
 	RETURN_STR(input);
 }
 
-
 BUILT_IN_FUNCTION(function_stripc, input)
 {
 	char	*retval;
@@ -6266,9 +6264,6 @@ BUILT_IN_FUNCTION(function_stripcrap, input)
 	return output;			/* DON'T MALLOC THIS */
 }
 
-
-
-
 BUILT_IN_FUNCTION(function_long_to_comma, word)
 {
 long l = 0;
@@ -6405,8 +6400,6 @@ char *s;
 	s = get_server_network(snum);
 	RETURN_STR(s ? s : empty_string);
 }
-
-
 
 /*
  * Date: Wed, 2 Sep 1998 18:20:34 -0500 (CDT)

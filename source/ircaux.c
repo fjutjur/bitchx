@@ -450,7 +450,6 @@ register char *foo = str;
         return (cocs + 1) / 2;
 }
 
-
 char *BX_next_arg(char *str, char **new_ptr)
 {
 	char *ptr;
@@ -818,7 +817,6 @@ char *	BX_strmcat(char *dest, const char *src, int maxlen)
 	return dest;
 }
 
-
 /*
  * m_strcat_ues: Given two strings, concatenate the 2nd string to
  * the end of the first one, but if the "unescape" argument is 1, do
@@ -895,8 +893,6 @@ extern	int	BX_scanstr (char *str, char *source)
 	}
 	return (0);
 }
-
-
 
 /* expand_twiddle: expands ~ in pathnames. */
 char	*BX_expand_twiddle (char *str)
@@ -1502,8 +1498,6 @@ FILE *BX_uzfopen (char **filename, char *path, int hook)
 	return NULL;
 }
 
-
-
 /* swift and easy -- returns the size of the file */
 off_t file_size (char *filename)
 {
@@ -1797,7 +1791,6 @@ extern	int	BX_parse_number(char **str)
 	return (int)ret;
 }
 
-
 extern int BX_splitw (char *str, char ***to)
 {
 	int numwords = word_count(str);
@@ -1853,7 +1846,6 @@ extern int BX_check_val (char *sub)
 	if (!sub || !*sub)
 		return 0;
 
-
 	/* get the numeric value (if any). */
 	sval = strtod(sub, &endptr);
 
@@ -1901,7 +1893,6 @@ int i = 0;
 	buffer[num] = 0;
 	return buffer;
 }
-
 
 extern int BX_empty (const char *str)
 {
@@ -1955,7 +1946,6 @@ long BX_my_atol (const char *str)
 		return 0L;
 }
 
-
 char *BX_m_dupchar(int i)
 {
 	char c = (char) i;	/* blah */
@@ -1965,7 +1955,6 @@ char *BX_m_dupchar(int i)
 	ret[1] = 0;
 	return ret;
 }
-
 
 /* Returns the number of characters they are equal at. */
 size_t BX_streq (const char *one, const char *two)
@@ -1994,7 +1983,6 @@ char *n_m_strndup (const char *str, size_t len, const char *module, const char *
 	char *retval = (char *)n_malloc(len + 1, module, file, line);
 	return strmcpy(retval, (char *)str, len);
 }
-
 
 char *BX_strmopencat (char *dest, int maxlen, ...)
 {
@@ -2255,7 +2243,6 @@ int	BX_figure_out_address (char *nuh, char **nick, char **user, char **host, cha
 	return 0;
 }
 
-
 char 	*BX_strnrchr(char *start, char which, int howmany)
 {
 	char *ends = start + strlen(start);
@@ -2315,7 +2302,6 @@ size_t 	BX_ccspan (const char *string, int s)
 
 	return count;
 }
-
 
 int	BX_charcount (const char *string, char what)
 {
@@ -2491,7 +2477,6 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 
 	stuff = how;
 	buffer = alloca(how_much + 1);	/* Absurdly large */
-
 
 	if (stuff & MANGLE_ESCAPES)
 	{

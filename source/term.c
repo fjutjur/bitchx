@@ -18,9 +18,6 @@ CVS_REVISION(term_c)
 #include "screen.h"
 #include "ircaux.h"
 
-
-
-
 #include "vars.h"
 #include "struct.h"
 #include "ircterm.h"
@@ -617,10 +614,6 @@ static	char	termcap[2048];	/* bigger than we need, just in case */
 #endif
 static	char	termcap2[2048];	/* bigger than we need, just in case */
 
-/* 
- * Any GUI system modules must be included here to make the GUI support
- *  routines accessible to the rest of BitchX. 
- */
 #ifndef WTERM_C
 #endif
 /*
@@ -865,8 +858,6 @@ int term_init (char *term)
 		if (current_term->TI_sgr0 && strcmp(current_term->TI_rmul, current_term->TI_sgr0))
 			strcat (current_term->TI_normal, current_term->TI_rmul);
 	}
-
-
 
 	/*
 	 * Finally set up the current_term->TI_sgrstrs array.  Clean it out first...

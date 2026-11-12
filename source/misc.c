@@ -24,7 +24,6 @@ CVS_REVISION(misc_c)
 #include <sys/resource.h>
 #include <unistd.h>
 
-
 #include "struct.h"
 
 #include "server.h"
@@ -61,8 +60,6 @@ CVS_REVISION(misc_c)
 #include "if.h"
 #define MAIN_SOURCE
 #include "modval.h"
-
-
 
 extern int user_count;
 extern int shit_count;
@@ -3068,8 +3065,6 @@ struct _sock_manager
 
 #define SOCKET_TIMEOUT 120
 
-
-
 void read_clonelist(int s)
 {
 char buffer[IRCD_BUFFER_SIZE + 1];
@@ -4361,7 +4356,6 @@ char *BX_convert_output_format(const char *format, const char *str, ...)
 	alias_debug = old_alias_debug;
 	return s;
 }
-
 
 void add_last_type(LastMsg *array, int size, const char *from, const char *uh, const char *to, const char *msg)
 {

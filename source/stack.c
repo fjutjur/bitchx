@@ -26,7 +26,6 @@ CVS_REVISION(stack_c)
 	AliasStack1	*set_stack = NULL;
 extern void do_stack_set (int, char *);
 
-
 BUILT_IN_COMMAND(stackcmd)
 {
 	char	*arg;

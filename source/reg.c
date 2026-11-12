@@ -30,7 +30,6 @@ CVS_REVISION(reg_c)
  */
 #define	mkupper(c)	(((c) >= 'a' && (c) <= 'z') ? ((c) - 'a' + 'A') : c)
 
-
 int new_match (const char *pattern, const char *string)
 {
 	int		count = 1;

@@ -613,7 +613,6 @@ static IsonEntry *get_new_ison_entry (void)
 	return new_w;
 }
 
-
 BUILT_IN_COMMAND(isoncmd)
 {
 	if (!args || !*args)

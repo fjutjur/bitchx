@@ -259,7 +259,6 @@ UserList *t;
 	}
 }
 
-
 static inline int check_best_passwd(const char *passwd, const char *test)
 {
 	if (passwd && test)

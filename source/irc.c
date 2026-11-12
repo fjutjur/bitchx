@@ -55,7 +55,6 @@ CVS_REVISION(irc_c)
 #define MAIN_SOURCE
 #include "modval.h"
 
-
 /*
  * irc_version is what others see (CTCP VERSION, quit, $J): the release.
  * irc_version_full adds the commit between releases (/version, -v).
@@ -458,7 +457,6 @@ static int sigpipe_hit = 0;
 	
 }
           
-
 /* irc_exit: cleans up and leaves */
 void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 {
@@ -506,7 +504,6 @@ void BX_irc_exit (int really_quit, char *reason, char *format, ...)
 	}
 
 	destroy_call_stack();
-
 
 	remove_pid();
 	if (really_quit)
@@ -1467,9 +1464,6 @@ int main(int argc, char *argv[], char *envp[])
 	 */
 	init_global_functions();
 
-	/* Setup OS/2 */
-	/* Setup the GUIs */
-        
 #ifdef SOCKS
 	SOCKSinit(argv[0]);
 #endif
@@ -1538,7 +1532,6 @@ int main(int argc, char *argv[], char *envp[])
 	init_variables();
 	init_dcc_table();
 
-	
 	if (!dumb_mode)
 	{
 		build_status(current_window, NULL, 0);
@@ -1584,7 +1577,6 @@ int main(int argc, char *argv[], char *envp[])
 	display_bitchx(-1);
 	if (bflag)
 		load_scripts();
-
 
 	reinit_autoresponse(current_window, NULL, 0);
 	if (auto_connect)

@@ -51,7 +51,6 @@ void add_tcl_vars(void);
 #define MAIN_SOURCE
 #include "modval.h"
 
-
 char	*var_settings[] =
 {
 	"OFF", "ON", "TOGGLE"

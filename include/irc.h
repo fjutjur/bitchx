@@ -40,7 +40,6 @@ extern char	thing_star[4];
 #include <signal.h>
 #include <sys/param.h>
 
-
 #ifdef HAVE_SYS_SOCKET_H
 #include <sys/socket.h>
 #endif

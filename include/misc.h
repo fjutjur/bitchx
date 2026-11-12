@@ -160,7 +160,6 @@ int freadln(FILE *, char *, size_t);
 	int		BX_get_max_fd(void);
 	int		BX_set_socketwrite(int);
 	
-
 #ifdef WANT_NSLOOKUP
 /*
  * alib.h (C)opyright 1992 Darren Reed.
