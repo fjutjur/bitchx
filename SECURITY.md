@@ -52,8 +52,7 @@ Best effort:
 Known limits documented in `doc/fjutjur.txt` and `doc/threat-model.txt`
 are not treated as new reports:
 
-- DCC has no secure encryption (the `-e` password scramble is not
-  protection) and does not authenticate the peer;
+- DCC is plaintext and does not authenticate the peer;
 - `/dcc bot` accepts the first connection to its port and can run
   commands;
 - a script or `/on` hook that changes state during a command

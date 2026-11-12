@@ -103,7 +103,7 @@ DCC_STAT
 	status
 	"N/A"
 	Description
-	"E" for encrypted or nothing.
+	empty (was "E" for a DCC with the removed -e password).
 
 DCC_STATF
 	/* this hook should only display files being transfered */

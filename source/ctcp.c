@@ -333,9 +333,9 @@ char *nick = NULL, *password = NULL, *port = NULL;
 		if (pass && !strcmp(pass, password) && !my_stricmp(nick, from))
 		{
 			if (port)
-				malloc_sprintf(&t, "%s -p %s -e %s", from, port, password);
+				malloc_sprintf(&t, "%s -p %s", from, port);
 			else
-				malloc_sprintf(&t, "%s -e %s", from, password);
+				malloc_sprintf(&t, "%s", from);
 			dcc_chat("BOT", t);
 			new_free(&t);
 			set_int_var(BOT_MODE_VAR, 1);

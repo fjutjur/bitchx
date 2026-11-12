@@ -4,9 +4,8 @@
 Description:
    CHAT initiates a direct connection to another client, allowing
    the users to chat without needing to pass messages through the irc
-   network.  This is a very secure way of communicating on irc, not
-   to mention that it is generally faster than sending messages across
-   the irc network.
+   network.  It is generally faster than sending messages across the
+   irc network.  DCC is plaintext and unauthenticated.
 
    To send a message across the DCC CHAT connection, use MSG as you
    normally would, but prefix the nickname with a "=".  Additionally,
