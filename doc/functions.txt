@@ -2,7 +2,7 @@ BitchX function doc.
 Last updated: 9/10/98 by power <power@power.zepa.net>
 
 This is not a complete function manual.  For all functions
-please look in ../bitchx-docs/6_Functions/
+please look in ../help/6_Functions/
 
 
 

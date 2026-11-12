@@ -50,9 +50,10 @@ Unreleased
 
  Build
 
- - Source layout: the installed data files are in data/, the upstream
-   Changelog is doc/changelog, and install-sh, mkinstalldirs and
-   gitversion.sh are in macros/.  Installed files are unchanged.
+ - Source layout: the installed data files are in data/, the help
+   tree is help/ (was bitchx-docs/), the upstream Changelog is
+   doc/changelog, and install-sh, mkinstalldirs and gitversion.sh are
+   in macros/.  Installed files are unchanged.
 
 
 FJUTJUR-2.2.0 (2026-11-12)
