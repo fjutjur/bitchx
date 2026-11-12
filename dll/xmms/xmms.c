@@ -1,4 +1,3 @@
-#if !defined(WINNT) && !defined(EMX)
 /*
  * xmms.c: This file handles all the XMMS routines, in BitchX
  *
@@ -359,4 +358,3 @@ int Xmms_Init(IrcCommandDll **interp, Function_ptr *global_table)
 	       "Type /XMMS for command help."));
 	return 0;
 }
-#endif

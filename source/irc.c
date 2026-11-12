@@ -236,8 +236,6 @@ static const char * const switch_help =
 	"   -i\t\tignores the autojoin list entries\n"
 	"   -l <file>\tloads <file> in place of your " IRCRC_NAME "\n"
 	"   -L <file>\tloads <file> in place of your " IRCRC_NAME " and expands $ expandos\n"
-	"   -b\t\tskip startup scripts\n"
-	"   -B\t\tUnavailable; run BitchX inside tmux or screen.\n"
 	;
 
 char	*time_format = NULL;	/* XXX Bogus XXX */

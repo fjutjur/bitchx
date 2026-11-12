@@ -614,8 +614,6 @@ static	char	termcap[2048];	/* bigger than we need, just in case */
 #endif
 static	char	termcap2[2048];	/* bigger than we need, just in case */
 
-#ifndef WTERM_C
-#endif
 /*
  * term_echo: if 0, echo is turned off (all characters appear as blanks), if
  * non-zero, all is normal.  The function returns the old value of the

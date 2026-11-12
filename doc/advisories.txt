@@ -36,12 +36,11 @@ Method
    to put_it, say, bitchsay, yell, error, serversay, send_to_server and
    its variants, logmsg, putlog, do_hook, convert_output_format,
    malloc_sprintf, m_sprintf, dcc_printf, send_ctcp and irc_exit, and the
-   core was compiled with -Wformat-security.  Nine calls pass a
-   non-literal format without arguments.  All nine pass local text: the
-   empty string, compiled-in revision strings, the digraph table and a
-   descriptor list.  None passes text from the network.  This check ran
-   on d707f41; the commits from there to a0a60c7 add output calls, all
-   with literal formats.
+   core was compiled with -Wformat-security.  Seven calls pass a
+   non-literal format without arguments.  All seven pass local text: the
+   empty string, compiled-in revision strings, the digraph count line and
+   a descriptor list.  None passes text from the network.  This check ran
+   on c29e302.
 
 Status words:
 
