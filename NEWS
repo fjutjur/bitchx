@@ -28,6 +28,14 @@ Unreleased
  - The built-in server list and --with-default-server.  Name a server
    on the command line, in IRCSERVER or in ~/.ircservers; without one
    BitchX starts unconnected.
+ - Leftovers of removed front ends and tools: menu.bx and actplug.gmz
+   (GTK only), the front end icons in doc/misc, autogen.sh, the broken
+   export, package and distrib make targets, and plugin build flags for
+   NEXTSTEP, OSF/1, SCO, SINIX, MP-RAS, BSD/OS and OS/2.
+ - The script archives in script/ (Cypress, two file servers,
+   operchallenge), the upstream sites, channel and mailing list in the
+   man page, docs and default quit messages, and old notes
+   (IPv6-support, doc/tcl/tcl-ideas, a second copy of pana-docs).
 
  Fixed
 
