@@ -21,8 +21,6 @@
 #			  built BitchX
 #   clean		- remove all .o files, core, and binaries
 #   distclean		- remove all files geneated by compilation/installation
-#   distrib		- makes a tarball of the BitchX binaries
-#   package		- makes a tarball of the BitchX source
 #   depend		- computes the dependencies
 
 SHELL = @SHELL@
@@ -130,7 +128,6 @@ BZIP2 = @BZIP2@
 # Standard programs.
 RM = @RM@
 LN = @LN_S@
-CP = @CP@
 MV = @MV@
 
 INSTALL = @INSTALL@
@@ -316,19 +313,6 @@ distclean: clean
 	-$(RM) doc/*~ *.spec
 	-$(RM) Makefile
 	-$(RM) .config.h
-
-export: distclean
-	$(top_srcdir)/autogen.sh || :
-
-package: export
-	cd ..; tar -cvf $(VERSION).tar $(_VERSION_); gzip $(_VERSION_)
-	cd ..; tar --use bzip2 -cvf $(VERSION).tar $(_VERSION_); bzip2 $(_VERSION_)
-
-distrib: export source/$(_VERSION_)$(EXEEXT)
-	$(CP) source/$(_VERSION_)$(EXEEXT) $(_VERSION_)$(EXEEXT)
-	strip --strip-all $(_VERSION_)$(EXEEXT); gzip $(_VERSION_)$(EXEEXT)
-	tar -cvf $(VERSION)-bin.tar dll/*$(SHLIB_SUFFIX) \
-		dll/hint/BitchX.hints BitchX.*; gzip $(VERSION)-bin.tar
 
 dep: depend
 

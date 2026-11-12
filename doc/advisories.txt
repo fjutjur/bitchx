@@ -123,6 +123,7 @@ Backdoored 1.0c19 tarballs (no CVE).  2002 and 2003.  configure.
    Evidence: The added code used setjmp, longjmp, SOCK_STREAM and
              sleep (3600).  None of these strings occurs in configure,
              configure.in, aclocal.m4, autogen.sh or Makefile.in here.
+             autogen.sh was removed after FJUTJUR-2.2.0.
    Source:   https://seclists.org/bugtraq/2002/Jul/0
              https://seclists.org/bugtraq/2003/Apr/196
 
