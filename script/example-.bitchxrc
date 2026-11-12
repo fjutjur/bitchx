@@ -8,9 +8,6 @@
 # loads the script 'venoma.irc' located in your ~/.BitchX/ directory.
 ^load venoma.irc
 
-# loads cypress script located in /your_home_dir/cyp/
-^load ~/cyp/cyp.bx
-
 # sets up an alias for an easy way to change channel modes
 ^alias cm {mode $C $*}
 
