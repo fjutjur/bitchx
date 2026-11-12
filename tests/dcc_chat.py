@@ -501,9 +501,11 @@ def pending_offer_kept():
         finish(c)
 
 
-def struct_ports():
-    """$DCC(fd)-> lists REMPORT and LOCALPORT, unsigned short members, as
-    their values (they were read as int, past the member)."""
+def struct_fields():
+    """Structure fields narrower than int are read at their own size:
+    REMPORT and LOCALPORT of $DCC(fd)-> (unsigned short) and CHOP, HOP,
+    VOICE, BOUND and CONNECTED of $CHANNEL()-> (char).  They were read as
+    int, taking in the members after them."""
     probe = socket.socket()
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
@@ -524,7 +526,21 @@ def struct_ports():
         assert int(local) == port, (local, port)
         assert 0 <= int(rem) < 65536, rem
         assert whole.split(b",")[13:15] == [rem, local], whole
-        print(f"PASS $DCC(fd)-> ports: LOCALPORT {int(local)}, REMPORT {int(rem)}", flush=True)
+
+        # voiced, nothing else: only VOICE is set among the flags
+        c.send(b":bxreview!u@h JOIN :#fields\r\n"
+               b":test.local 353 bxreview = #fields :bxreview other\r\n"
+               b":test.local 366 bxreview #fields :End of /NAMES list.\r\n"
+               b":other!u@h MODE #fields +v bxreview\r\n")
+        c.barrier("fields-joined")
+        names = ("CHOP", "HOP", "VOICE", "BOUND", "CONNECTED")
+        c.command("/eval echo FIELDS " + " ".join(f"$CHANNEL(#fields)->{f}" for f in names))
+        c.barrier("fields")
+        values = re.search(rb"FIELDS (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)", bytes(c.output)).groups()
+        flags = dict(zip(names, (int(v) for v in values)))
+        assert flags["VOICE"] == 1 and flags["CHOP"] == 0 and flags["HOP"] == 0, flags
+        assert all(v in (0, 1) for v in flags.values()), flags
+        print(f"PASS $DCC(fd)-> ports LOCALPORT {int(local)} REMPORT {int(rem)}; $CHANNEL()-> {flags}", flush=True)
     finally:
         if conn:
             conn.close()
@@ -539,7 +555,7 @@ CASES = {
     "not-reading": not_reading,
     "fanout-not-reading": fanout_not_reading,
     "pending-offer-kept": pending_offer_kept,
-    "struct-ports": struct_ports,
+    "struct-fields": struct_fields,
 }
 
 try:

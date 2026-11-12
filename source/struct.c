@@ -25,6 +25,7 @@ extern char *after_expando(char *, int, int *);
 #define SPECIAL_TYPE_VAR	4
 #define EMPTY_TYPE_VAR		5	/* a removed field kept in place: always empty */
 #define USHORT_TYPE_VAR		6	/* unsigned short, read only */
+#define CHARNUM_TYPE_VAR	7	/* a char used as a number, read only */
 
 #define VAR_READ_WRITE		0
 #define VAR_READ_ONLY		1
@@ -95,12 +96,12 @@ static LookupStruct channel_struct[] = {
 		
 	{ "LIMIT",		offsetof(ChannelList, limit), INT_TYPE_VAR, VAR_READ_ONLY  },
 	{ "KEY",		offsetof(ChannelList, key), STR_TYPE_VAR, VAR_READ_ONLY  },
-	{ "CHOP",		offsetof(ChannelList, have_op), INT_TYPE_VAR, VAR_READ_ONLY  },
-	{ "HOP",		offsetof(ChannelList, hop), INT_TYPE_VAR, VAR_READ_ONLY  },
-	{ "VOICE",		offsetof(ChannelList, voice), INT_TYPE_VAR, VAR_READ_ONLY  },
-	{ "BOUND",		offsetof(ChannelList, bound), INT_TYPE_VAR, VAR_READ_ONLY  },
+	{ "CHOP",		offsetof(ChannelList, have_op), CHARNUM_TYPE_VAR, VAR_READ_ONLY  },
+	{ "HOP",		offsetof(ChannelList, hop), CHARNUM_TYPE_VAR, VAR_READ_ONLY  },
+	{ "VOICE",		offsetof(ChannelList, voice), CHARNUM_TYPE_VAR, VAR_READ_ONLY  },
+	{ "BOUND",		offsetof(ChannelList, bound), CHARNUM_TYPE_VAR, VAR_READ_ONLY  },
 	{ "CHANPASS",		offsetof(ChannelList, chanpass), STR_TYPE_VAR, VAR_READ_ONLY  },
-	{ "CONNECTED",		offsetof(ChannelList, connected), INT_TYPE_VAR, VAR_READ_ONLY  },
+	{ "CONNECTED",		offsetof(ChannelList, connected), CHARNUM_TYPE_VAR, VAR_READ_ONLY  },
 	{ "REFNUM",		offsetof(ChannelList, refnum), INT_TYPE_VAR, VAR_READ_ONLY  },
 	{ "WINDOW",		offsetof(ChannelList, window), SPECIAL_TYPE_VAR, VAR_READ_ONLY },
 
@@ -304,7 +305,7 @@ static LookupStruct cset_struct[] = {
 
 	{ "CHANNEL_LOG",	offsetof(CSetList, channel_log), BOOL_TYPE_VAR, VAR_READ_WRITE },
 	{ "CHANNEL_LOG_FILE",	offsetof(CSetList, channel_log_file), STR_TYPE_VAR, VAR_READ_WRITE },
-	{ "CHANNEL_LOG_LEVEL",	offsetof(CSetList, log_level), INT_TYPE_VAR, VAR_READ_WRITE },
+	{ "CHANNEL_LOG_LEVEL",	offsetof(CSetList, log_level), STR_TYPE_VAR, VAR_READ_ONLY },
 
 	{ "COMPRESS_MODES",	offsetof(CSetList, compress_modes), BOOL_TYPE_VAR, VAR_READ_WRITE },
 	{ "CTCP_FLOOD_BAN",	offsetof(CSetList, set_ctcp_flood_ban), BOOL_TYPE_VAR, VAR_READ_WRITE },
@@ -493,6 +494,8 @@ char *s;
 			m_s3cat(&ret, ",", empty_string);
 		else if (name[j].type == USHORT_TYPE_VAR)
 			m_s3cat(&ret, ",", ltoa(*(unsigned short *)((char *)user + name[j].offset)));
+		else if (name[j].type == CHARNUM_TYPE_VAR)
+			m_s3cat(&ret, ",", ltoa(*((char *)user + name[j].offset)));
 		else if (name[j].type == SPECIAL_TYPE_VAR)
 		{
 			s = LOCAL_COPY(name[j].code);
@@ -525,6 +528,8 @@ char *lookup_structure_item(int idx, LookupStruct *name, void *user, char *arg)
 			return m_strdup(ltoa(get_offset_int(user, name[idx].offset)));
 		case USHORT_TYPE_VAR:
 			return m_strdup(ltoa(*(unsigned short *)((char *)user + name[idx].offset)));
+		case CHARNUM_TYPE_VAR:
+			return m_strdup(ltoa(*((char *)user + name[idx].offset)));
 		case BOOL_TYPE_VAR:
 			if (arg && *arg && !name[idx].readwrite)
 			{
@@ -596,6 +601,7 @@ int code = -1;
 	{
 		case INT_TYPE_VAR:
 		case USHORT_TYPE_VAR:
+		case CHARNUM_TYPE_VAR:
 		case STR_TYPE_VAR:
 		case BOOL_TYPE_VAR:
 		case CHAR_TYPE_VAR:

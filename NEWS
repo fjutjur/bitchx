@@ -58,8 +58,11 @@ behavior.
    The transfer now waits.
    TSEND to a receiver that sends no acknowledgements stopped after
    one block; it now completes.
- - $DCC(fd)->REMPORT and LOCALPORT read past their members and could
-   show wrong values.
+ - $DCC(fd)->REMPORT and LOCALPORT, and $CHANNEL()->CHOP, HOP, VOICE,
+   BOUND and CONNECTED, read past their members and could show wrong
+   values (CHOP read 65536 when only voiced).  $CSET()->CHANNEL_LOG_LEVEL
+   read the setting's pointer as a number, and writing it overwrote the
+   pointer; it now reads the level and is read-only (use /cset).
 
  Build
 
