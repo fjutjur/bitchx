@@ -1,33 +1,11 @@
 /*
  * tls.c: certificate checks for TLS server connections.
+ * Distributed under the same terms as the rest of BitchX.
+ * See the COPYRIGHT file.
  *
- * fjutjur patch (FJU-57), distributed under the same terms as the rest
- * of BitchX.  See the COPYRIGHT file.
- *
- * Upstream BitchX encrypts server connections with TLS (-s, /server -SSL,
- * /window server -SSL) but never checks the server's certificate, so a
- * man in the middle can read and change everything.  This file adds the
- * check.  After the handshake, and before anything is sent, a connection
- * is used only if:
- *
- *  - the pins file (CTOOLZ_DIR/tls_pins, normally ~/.BitchX/tls_pins)
- *    has an entry for this host and port and the certificate's SHA-256
- *    fingerprint matches it; or
- *  - there is no entry, and the certificate chains to a CA in the system
- *    trust store and is valid for the host name (or IP address) the user
- *    connected to.
- *
- * Anything else closes the connection.  There is no switch to turn the
- * check off.  TLS 1.2 is the minimum; stricter protocol requirements and
- * ciphers are left to the system's OpenSSL configuration.
- *
- * Pins file: plain text, one entry per line, '#' starts a comment:
- *     host port fingerprint
- * fingerprint is 64 hex digits, colons optional, as printed by
- *     openssl x509 -noout -fingerprint -sha256
- * Several lines for the same host and port are allowed; any may match.
- * /TLS ACCEPT, /TLS PIN, /TLS UNPIN and /TLS PINS edit and list the file from the
- * client.  See doc/tls.txt.
+ * A connection is used only if its certificate matches a pin for the host
+ * and port (CTOOLZ_DIR/tls_pins), or, with no pin, chains to the system
+ * trust store and is valid for the name connected to.  See doc/tls.txt.
  */
 
 #ifndef TLS_UNIT_TEST
@@ -69,10 +47,7 @@ static int hexval(int c)
 	return -1;
 }
 
-/*
- * Parse 64 hex digits (colons allowed anywhere between them) into a
- * 32-byte SHA-256 fingerprint.  Returns 0 on success, -1 otherwise.
- */
+/* 64 hex digits, colons anywhere between, into 32 bytes; 0 or -1 */
 int tls_parse_fingerprint(const char *s, unsigned char out[32])
 {
 	int n = 0, v;
@@ -107,10 +82,8 @@ void tls_format_fingerprint(const unsigned char fp[32], char out[96])
 }
 
 /*
- * Read one line of at most size-1 characters into buf, without the newline.
- * Returns -1 at end of file, 1 if the line was too long or contained a NUL
- * byte (buf then holds only part of it), 2 if the total file budget was
- * exhausted, 0 otherwise.
+ * One line, at most size-1 chars, no newline.  -1 EOF, 1 too long or
+ * holding a NUL, 2 file budget used up, else 0.
  */
 static int read_pin_line(FILE *f, char *buf, size_t size, size_t *remaining)
 {
@@ -140,14 +113,8 @@ static int read_pin_line(FILE *f, char *buf, size_t size, size_t *remaining)
 }
 
 /*
- * Look host/port up in the pins file at 'path'.  Returns
- *    1  there is an entry for host/port and one of them matches fp
- *    0  no entry for host/port (or no pins file at all)
- *   -1  there are entries for host/port, none matches fp
- *   -2  the file can't be read, an entry for host/port is malformed, or
- *       a line is too long or contains a NUL byte (it might be an entry
- *       for host/port that can't be read whole)
- * Both negative results mean: refuse the connection.
+ * Look host/port up in the pins file: 1 an entry matches fp, 0 no entry,
+ * -1 entries but none matches, -2 unreadable or malformed.  Refuse on < 0.
  */
 int tls_pin_check(const char *path, const char *host, int port, const unsigned char fp[32])
 {
@@ -157,7 +124,7 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 	size_t remaining = PINS_FILE_MAX;
 	int found = 0, result = 0, bad, fd;
 
-	/* fjutjur (FJU-57): O_NONBLOCK: a FIFO here must not hang the client */
+	/* O_NONBLOCK: a FIFO here must not hang the client */
 	if ((fd = open(path, O_RDONLY | O_NONBLOCK)) < 0)
 	{
 		/* A dangling symlink is an unreadable pins file, not no pins. */
@@ -229,15 +196,8 @@ int tls_pin_check(const char *path, const char *host, int port, const unsigned c
 }
 
 /*
- * Editing the pins file: /TLS PIN, /TLS UNPIN, /TLS PINS (fjutjur, FJU-57).
- *
- * The editor is stricter than the reader: it changes the file only when
- * every line is blank, a comment, or a complete entry, so the result reads
- * back exactly as meant.  Other lines, comments included, are kept byte for
- * byte.  The new contents go to a new file (mode 0600) in the same
- * directory, are checked with tls_pin_check(), and then replace the old
- * file with rename().  An fcntl() lock on the pins file keeps two clients
- * editing at the same time from losing each other's change.
+ * Pins file editing: changed only when every line parses, written to a
+ * new 0600 file, checked, renamed over; an fcntl() lock serializes clients.
  */
 
 /* A host name as an entry may hold it: 1-255 printable ASCII, no '#'. */
@@ -252,9 +212,8 @@ int tls_pin_host_ok(const char *h)
 }
 
 /*
- * One line (len bytes, no newline), split the way tls_pin_check() splits
- * it.  Returns 0 for a blank or comment line, 1 for a complete entry
- * (host, port and fp set; host has room for 256 bytes), -1 otherwise.
+ * Split one line as tls_pin_check() does: 0 blank or comment, 1 entry
+ * (host has room for 256 bytes), -1 otherwise.
  */
 static int parse_pin_entry(const char *line, size_t len, char *host, int *port, unsigned char fp[32])
 {
@@ -319,9 +278,8 @@ static int read_fd_all(int fd, char **out, size_t *outlen)
 }
 
 /*
- * Call fn for every line of data: kind 1 with the entry, kind -1 (host
- * NULL) for a line that is not a valid entry.  Stops and returns fn's
- * result if it is nonzero.
+ * fn for every line: kind 1 an entry, kind -1 (host NULL) not one.
+ * Stops at, and returns, a nonzero result.
  */
 typedef int (*pin_line_fn)(void *, int, int, const char *, size_t, const char *, int, const unsigned char *);
 
@@ -565,13 +523,8 @@ static int pins_written_ok(const char *tmp, const struct pin_edit *want)
 }
 
 /*
- * Add the entry host port fp (add != 0), or remove the entries for host
- * (port 0: on any port; fp NULL: with any fingerprint).  Calls fn for each
- * removed entry once the file has been replaced.  Returns 1 if the entry
- * was added, 0 if it was there already, or the number of entries removed;
- * -1 with err set if nothing could be changed.  *others: entries for
- * host/port with another fingerprint (adding only). TLS_PIN_FIRST refuses
- * to add a different fingerprint; this is checked under the same file lock.
+ * Add host port fp, or remove host's entries (port 0, fp NULL: any), under
+ * the lock.  1 added, 0 already there, or the number removed; -1, err set.
  */
 int tls_pins_edit(const char *path, const char *host, int port, const unsigned char *fp, int add,
 		  tls_pin_fn fn, void *arg, int *others, char *err, size_t errlen)
@@ -694,11 +647,7 @@ static int list_line(void *arg, int lineno, int kind, const char *line, size_t l
 	return 0;
 }
 
-/*
- * Call fn for every entry in the pins file, and with host NULL for every
- * line that is not a valid entry.  Returns the number of entries, -2 if
- * there is no pins file, -1 with err set if it can't be read.
- */
+/* fn for every entry, host NULL for a bad line; count, -2 no file, -1 err */
 int tls_pins_list(const char *path, tls_pin_fn fn, void *arg, char *err, size_t errlen)
 {
 	struct pin_list l;
@@ -740,11 +689,7 @@ int tls_pins_list(const char *path, tls_pin_fn fn, void *arg, char *err, size_t 
 	return l.n;
 }
 
-/*
- * Certificates refused in this session, by host and port, so that
- * PIN compares a typed fingerprint; ACCEPT uses the displayed one.
- * The last few are kept; a new attempt or successful pin clears the entry.
- */
+/* certificates refused this session, for /TLS PIN and ACCEPT; the last few */
 #define TLS_REFUSALS	8
 
 static struct tls_refusal {
@@ -822,10 +767,7 @@ static char *pins_path(void)
 	new_free(&copy);
 	if (!exp)
 		return NULL;
-	/*
-	 * expand_twiddle() cuts at BIG_BUFFER_SIZE/4 bytes; a cut path could
-	 * name a missing file, which would read as "no pins".  Refuse instead.
-	 */
+	/* expand_twiddle() cuts; a cut path would read as "no pins" */
 	if (strlen(exp) >= BIG_BUFFER_SIZE/4)
 	{
 		new_free(&exp);
@@ -852,9 +794,8 @@ static void tls_server_arg(char *buf, size_t size, const char *host, int port)
 }
 
 /*
- * Split "host:port", "[host]:port", "host,port" (as /server takes IPv6
- * addresses) or "host" (port 0) in place.
- * Returns 0, or -1 if it is not a valid host (and port).
+ * Split "host:port", "[host]:port", "host,port" or "host" (port 0) in
+ * place.  0, or -1 if not a valid host (and port).
  */
 static int split_hostport(char *arg, char **host, int *port)
 {
@@ -1051,10 +992,7 @@ static void tls_pins_cmd(const char *path)
 		say("TLS:   none");
 }
 
-/*
- * /TLS PIN host[:port] fingerprint, /TLS PINS, /TLS UNPIN host[:port]
- * [fingerprint] (fjutjur, FJU-57): edit the pins file from the client.
- */
+/* /TLS PIN, PINS, UNPIN: edit the pins file from the client */
 BUILT_IN_COMMAND(tlscmd)
 {
 	char *sub = next_arg(args, &args), *path;
@@ -1096,16 +1034,13 @@ BUILT_IN_COMMAND(tlscmd)
 #error "TLS certificate checks need OpenSSL 1.1.0 or later; configure --without-ssl"
 #endif
 #ifndef SSL_OP_NO_RENEGOTIATION
-/* fjutjur (FJU-57): without it a renegotiation could change the checked certificate */
+/* a renegotiation could change the checked certificate */
 #error "TLS certificate checks need SSL_OP_NO_RENEGOTIATION (OpenSSL 1.1.0h or later); configure --without-ssl"
 #endif
 
 /*
- * SSL_connect() on a socket that is otherwise blocking, but with a total
- * deadline: the socket is non-blocking during the handshake and we wait
- * in select() for at most what is left of 'seconds' (30 if 0).  A peer
- * that stalls or drips bytes, or a signal (^C), ends the handshake.
- * Returns SSL_connect()'s last result; anything but 1 is a failure.
+ * SSL_connect() on a blocking socket, bounded by 'seconds' (30 if 0):
+ * a stalling peer or a signal ends it.  Anything but 1 is a failure.
  */
 int tls_connect_deadline(SSL *ssl, int fd, int seconds)
 {
@@ -1148,11 +1083,7 @@ int tls_connect_deadline(SSL *ssl, int fd, int seconds)
 	return r;
 }
 
-/*
- * RFC 8996: never negotiate TLS 1.0/1.1, even with old system defaults.
- * Preserve an administrator's stricter minimum (for example TLS 1.3).
- * Returns 0, or -1 on failure.
- */
+/* TLS 1.2 at least (RFC 8996); keep a stricter system minimum.  0 or -1 */
 int tls_require_tls12(SSL_CTX *ctx)
 {
 	if (SSL_CTX_get_min_proto_version(ctx) < TLS1_2_VERSION &&
@@ -1178,23 +1109,16 @@ SSL_CTX *tls_client_ctx(void)
 		return NULL;
 	}
 	/*
-	 * SSL_VERIFY_NONE lets the handshake finish even for a certificate
-	 * that can only be trusted through a pin (self-signed).  OpenSSL
-	 * still verifies the chain and the host name and records the result;
-	 * tls_verify_peer() reads it and closes the connection unless it is
-	 * good or a pin matches.  Nothing is sent before that check.
+	 * SSL_VERIFY_NONE so pinned self-signed certificates get through; OpenSSL
+	 * still records the result and tls_verify_peer() refuses unless good.
 	 */
 	SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, NULL);
-	/* fjutjur (FJU-57): the certificate is checked once; don't let it change */
+	/* the certificate is checked once; don't let it change */
 	SSL_CTX_set_options(ctx, SSL_OP_NO_RENEGOTIATION);
 	return ctx;
 }
 
-/*
- * Set the name to verify and to send as SNI.  An IP address is checked
- * against the certificate's IP entries and not sent as SNI.
- * Returns 0, or -1 on failure.
- */
+/* the name to verify, and SNI unless it is an IP address; 0 or -1 */
 int tls_prepare(SSL *ssl, const char *host)
 {
 	unsigned char addr[sizeof(struct in6_addr)];
@@ -1214,9 +1138,8 @@ int tls_prepare(SSL *ssl, const char *host)
 }
 
 /*
- * Call after SSL_connect() has succeeded, before sending anything.
- * Returns 1 if the server may be used, 0 if the connection must be
- * closed.  Says why.  Never prints text that came from the server.
+ * After SSL_connect(), before anything is sent: 1 usable, 0 close it.
+ * Says why; never prints text from the server.
  */
 int tls_verify_peer(SSL *ssl, const char *host, int port)
 {

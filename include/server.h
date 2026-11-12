@@ -172,7 +172,7 @@ typedef	struct
 /* sent_nick: the nickname of the last person to whom you sent a privmsg */
 	char *sent_nick;
 	char *sent_body;
-/* fjutjur (FJU-57): the last TLS attempt was refused (certificate or pin) */
+/* the last TLS attempt was refused (certificate or pin) */
 	int tls_refused;
 	unsigned long tls_refusal_seq;	/* which refusal that was, see tls_user_command() */
 	unsigned long tls_slot_change; /* distinguish a server replaced by a diagnostic hook */
@@ -180,7 +180,7 @@ typedef	struct
 
 void	tls_user_command(int);
 int	get_server_tls_refused(int);
-/* fjutjur (FJU-57): see find_in_server_list() */
+/* see find_in_server_list() */
 extern	int	server_match_exact;
 
 typedef struct ser_group_list

@@ -62,7 +62,7 @@ typedef	struct	myio_struct
 static	MyIO	**io_rec = NULL;
 	int	dgets_errno = 0;
 
-/* fjutjur (FJU-57): is there a complete line buffered?  NUL bytes count as data. */
+/* is there a complete line buffered?  NUL bytes count as data. */
 static int has_newline(MyIO *ioe)
 {
 	return ioe->read_pos < ioe->write_pos &&
@@ -197,11 +197,7 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 		ioe->segments = 0;
 	}
 
-	/*
-	 * fjutjur (FJU-57): the buffer holds raw bytes; a NUL is data, not
-	 * its end.  String functions here used to drop everything buffered
-	 * after a NUL, including whole later lines.
-	 */
+	/* raw bytes: a NUL is data, not the end of the buffer */
 	if (!has_newline(ioe))
 	{
 		if (ioe->read_pos)
@@ -384,11 +380,7 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 		}
 		return 0;
 	}
-	/*
-	 * fjutjur (FJU-57, BX-21): a line too long for 'str' used to come
-	 * back in pieces, and its tail was then parsed as a line of its own.
-	 * When the caller wants whole lines, drop such a line instead.
-	 */
+	/* drop a line too long for 'str' when the caller wants whole lines */
 	if (buffer)
 	{
 		char *start = ioe->buffer + ioe->read_pos;
@@ -425,12 +417,7 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 	 */
 	if (cnt > 0 && str[cnt - 1] == '\n')
 	{
-		/*
-		 * fjutjur (FJU-57): callers treat str as a C string of the
-		 * returned length ending in '\n' (and strip it with
-		 * strlen() - 1).  A NUL inside the line broke that: "\0\n"
-		 * returned 1 with strlen() 0.  Cut the line at the NUL.
-		 */
+		/* callers take str as a C string ending in '\n': cut the line at a NUL */
 		size_t len = strlen(str);
 
 		if (len < (size_t)(cnt - 1))

@@ -61,11 +61,8 @@ static	int	number_of_servers = 0;
 
 #ifdef NON_BLOCKING_CONNECTS
 /*
- * For each server_list slot: the addresses of a pending connect that have
- * not been tried yet, and when the current one has had its share of
- * CONNECT_TIMEOUT.  This is kept beside the list, not in Server: loaded
- * modules index the list with the Server they were compiled with, so its
- * size must not change.  Resized and shifted together with server_list.
+ * Per server_list slot: addresses not tried yet and the current one's
+ * deadline.  Kept apart: modules know the size of Server.
  */
 typedef struct {
 	struct connect_alt *alt;
@@ -138,13 +135,7 @@ int (*serv_close_func) (int, struct sockaddr_foobar, int) = NULL;
 static QueueSend *serverqueue = NULL;
 
 #ifdef HAVE_LIBSSL
-/*
- * fjutjur (FJU-57): true once finalize_server_connect() has finished the
- * TLS handshake, and so has run tls_verify_peer() on it.  SSL_read() or
- * SSL_write() on an unfinished handshake would finish it without the
- * certificate check, and ssl_fd is NULL if TLS was switched on for an open
- * plaintext connection.
- */
+/* true once the handshake, and so tls_verify_peer(), is done */
 static int tls_ready(int i)
 {
 	/* app data is set only after tls_verify_peer() accepted the peer */
@@ -152,12 +143,7 @@ static int tls_ready(int i)
 		SSL_get_app_data(server_list[i].ssl_fd) != NULL;
 }
 
-/*
- * fjutjur (FJU-57): use the TLS path whenever this connection has a TLS
- * session or TLS is wanted.  /server and /window server can flip
- * enable_ssl on an open connection; that must never make the client
- * write cleartext on a TLS socket, or read TLS records as lines.
- */
+/* TLS whenever there is a session or it is wanted: /server can flip enable_ssl */
 static int server_tls(int i)
 {
 	return get_server_ssl(i) || server_list[i].ssl_fd;
@@ -244,7 +230,7 @@ void	BX_close_server (int cs_index, char *message)
 		}
 	}
 #ifdef HAVE_LIBSSL
-	/* fjutjur (FJU-57): free it even when the socket is already closed */
+	/* free it even when the socket is already closed */
 	tls_drop(cs_index);
 #endif
 #ifdef NON_BLOCKING_CONNECTS
@@ -392,7 +378,7 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 	}
 }
 
-/* fjutjur (FJU-57): see tls_user_command() and get_server_tls_refused() */
+/* see tls_user_command() and get_server_tls_refused() */
 extern int io_depth;
 static int tls_user_asked = 0;
 static int tls_user_depth = 0;
@@ -401,11 +387,8 @@ static unsigned long tls_user_seq = 0;
 static int tls_last_attempt_refused = 0;
 
 /*
- * fjutjur (FJU-57): may this connect to refused server s go ahead because
- * the user asked for it?  Only inside the user's command itself (not in a
- * nested io() that a hook or /pause starts during it, where automatic
- * reconnects run), and only for a refusal from before the command began
- * (a refusal during the command stays).
+ * May this connect to refused server s go ahead?  Only inside the user's
+ * own command, not a nested io(), for a refusal from before it began.
  */
 static int tls_user_may_retry(int s)
 {
@@ -422,10 +405,7 @@ int serv = -1;
 		return 0;
 	serv = atol(p);
 	new_free(&p);
-	/*
-	 * fjutjur (FJU-57): get_connected() leaves a refused TLS server alone
-	 * (set_server_reconnect()), so nothing would restart: don't say so.
-	 */
+	/* get_connected() leaves a refused TLS server alone: don't say it restarts */
 	if (get_server_tls_refused(serv))
 	{
 		set_server_in_timed(serv, 0);
@@ -534,11 +514,8 @@ static void server_local_address(int server, int des)
 
 #ifdef NON_BLOCKING_CONNECTS
 /*
- * While other addresses of a pending connect are waiting, the current one
- * gets an equal share of what is left of CONNECT_TIMEOUT, so that an
- * address that never answers cannot use all of it.  The share is not
- * rounded to whole seconds: with more addresses than seconds, each must
- * still get its turn.
+ * With addresses waiting, the current one gets an equal share of what is
+ * left of CONNECT_TIMEOUT, not rounded to seconds.
  */
 static void server_address_deadline(int i)
 {
@@ -562,11 +539,8 @@ static void server_address_deadline(int i)
 }
 
 /*
- * The pending TCP connect of server i failed, or used up its share of the
- * time.  Go on to the next address its name resolved to, if there is one.
- * The entry, its name and its descriptor number stay the same, so a TLS
- * certificate is still checked against the name the user asked for.
- * Returns 0 when nothing new was started.
+ * The pending connect of server i failed or timed out: try the next
+ * address, same entry, name and fd.  0 if nothing was started.
  */
 static int server_next_address(int i)
 {
@@ -619,7 +593,7 @@ static void scan_nonblocking(void)
 		    !(server_list[i].login_flags & SF_LOGGED_IN) &&
 		    time_since(&server_list[i].connect_time) >= connect_timeout) {
 #ifdef HAVE_LIBSSL
-			tls_drop(i);	/* fjutjur (FJU-57): don't reuse a stale handshake */
+			tls_drop(i);	/* don't reuse a stale handshake */
 #endif
 			connect_alt_free(&server_alt[i].alt);
 			if (server_list[i].read > -1)
@@ -680,12 +654,7 @@ static void	idle_servers (void)
 	}
 }
 
-/*
- * The main loop calls this when select() timed out.  No socket has anything
- * to report then, so an address that has had its share of CONNECT_TIMEOUT
- * can give way to the next at once.  do_server() does the same, but only
- * after it has dealt with what select() reported for the socket.
- */
+/* select() timed out: an address past its share can give way at once */
 void	do_idle_server (void)
 {
 	idle_servers();
@@ -730,9 +699,8 @@ static int tls_connect_error(int refnum, const char *reason, int show_errors)
 	return result;
 }
 
-/* WINDOW hooks run during certificate diagnostics.  Keep the checked SSL
- * object and hostname alive; a hook may close, delete or replace its server.
- * Holding a reference also prevents allocator reuse from faking identity. */
+/* WINDOW hooks run during diagnostics and may close, delete or replace
+ * the server: hold the SSL, so its address cannot be reused meanwhile. */
 static int finish_tls_connect(int refnum)
 {
 	SSL *ssl = server_list[refnum].ssl_fd;
@@ -807,7 +775,7 @@ static int finalize_server_connect(int refnum, int c_server)
 			 */
 			if (!server_list[refnum].ctx)
 			{
-				/* fjutjur (FJU-57): system trust store, see tls.c */
+				/* system trust store, see tls.c */
 				server_list[refnum].ctx = tls_client_ctx();
 
 				if (!server_list[refnum].ctx)
@@ -825,7 +793,7 @@ static int finalize_server_connect(int refnum, int c_server)
 
 			SSL_set_fd (server_list[refnum].ssl_fd, server_list[refnum].read);
 
-			/* fjutjur (FJU-57): name to verify, and SNI */
+			/* name to verify, and SNI */
 			if (tls_prepare(server_list[refnum].ssl_fd, server_list[refnum].name) < 0)
 			{
 				return tls_connect_error(refnum, "Could not set up certificate checks", 1);
@@ -833,10 +801,8 @@ static int finalize_server_connect(int refnum, int c_server)
 		}
 
 		/*
-		 * fjutjur (FJU-57): a blocking socket (always without
-		 * NON_BLOCKING_CONNECTS, and after a SOCKS proxy with it) runs
-		 * the handshake against a deadline: a peer that accepts and then
-		 * stalls (or drips one byte at a time) must not freeze the client.
+		 * A blocking socket (no NON_BLOCKING_CONNECTS, or after SOCKS) runs the
+		 * handshake against a deadline: a stalling peer must not freeze us.
 		 */
 		fl = fcntl(server_list[refnum].read, F_GETFL);
 		blocking = (fl < 0 || !(fl & O_NONBLOCK));
@@ -859,10 +825,8 @@ static int finalize_server_connect(int refnum, int c_server)
 				if (!blocking)
 					return 0;
 				/*
-				 * fjutjur (FJU-57): on a blocking socket this means the
-				 * handshake timed out or a signal (^C) interrupted it.
-				 * Nothing would call us again, and a later SSL_read()
-				 * would finish the handshake unchecked: give up.
+				 * Timed out or interrupted on a blocking socket: give up, a later
+				 * SSL_read() would finish the handshake unchecked.
 				 */
 				return tls_connect_error(refnum, "handshake timed out or was interrupted", 0);
 			}
@@ -880,18 +844,14 @@ static int finalize_server_connect(int refnum, int c_server)
 		if (blocking && fcntl(server_list[refnum].read, F_SETFL, fl | O_NONBLOCK) < 0)
 			return tls_connect_error(refnum, "Could not make TLS I/O nonblocking", 0);
 
-		/*
-		 * fjutjur (FJU-57): check the certificate (or its pin) before
-		 * register_server() sends anything.  close_server() with no
-		 * message sends no QUIT.
-		 */
+		/* check the certificate before register_server() sends anything */
 		err = finish_tls_connect(refnum);
 		if (err <= 0)
 			return err;
 	}
 #endif
 
-	/* fjutjur (FJU-57): connected (TLS checked, or plaintext): retry as usual again */
+	/* connected (TLS checked, or plaintext): retry as usual again */
 	server_list[refnum].tls_refused = 0;
 
 	if (!server_list[refnum].d_nickname)
@@ -1046,9 +1006,8 @@ void	do_server (fd_set *rd, fd_set *wr)
 			 * Only a peer address proves that the TCP socket is connected. */
 			if (getpeername(des, (struct sockaddr *)&peer_addr, &peer_len) < 0)
 			{
-				/* new_select() returns without select() when input is
-				 * buffered, with wr as it was given: a socket still
-				 * connecting gets here then, and its time is up all the same. */
+				/* new_select() can return buffered input without select(),
+				 * wr unchanged: the time is up all the same. */
 				if (server_address_expired(i) && server_next_address(i))
 				{
 					FD_CLR(des, rd);
@@ -1069,10 +1028,8 @@ void	do_server (fd_set *rd, fd_set *wr)
 #endif
 		}
 		/*
-		 * Only now, with what select() reported for its socket dealt with,
-		 * does an address that has had its share of CONNECT_TIMEOUT give
-		 * way: one that has just connected is kept.  rd and wr describe
-		 * the socket that is replaced, not the new one.
+		 * Only now, with select()'s report dealt with, does an address past its
+		 * share give way; one that has just connected stays.
 		 */
 		if (i < number_of_servers && server_address_expired(i))
 		{
@@ -1118,7 +1075,7 @@ void	do_server (fd_set *rd, fd_set *wr)
 #endif
 					if (!tls_ready(i))
 					{
-						/* fjutjur (FJU-57): see tls_ready() */
+						/* see tls_ready() */
 						dgets_errno = -1;
 						junk = -1;
 					}
@@ -1229,11 +1186,8 @@ void server_lag_reply(int s, unsigned long cookie, struct timeval lag_recv, stru
  * -1 if not found 
  */
 /*
- * fjutjur (FJU-57): set while /server -SSL looks up the name typed.  The
- * certificate is checked against the entry's name, so a prefix match
- * ("irc.ef" -> "irc.efnet.org") or a match on the name the server gave
- * itself (itsname) would connect to, and verify, a host other than the
- * one typed.  Only an exact match on the name counts then.
+ * Set while /server -SSL looks up the name typed: only an exact match,
+ * as the certificate is checked against the entry's name.
  */
 int server_match_exact = 0;
 
@@ -1491,7 +1445,7 @@ void 	remove_from_server_list (int i)
 	new_free(&server_list[i].sent_nick);
 	new_free(&server_list[i].sent_body);
 #ifdef HAVE_LIBSSL
-	tls_drop(i);	/* fjutjur (FJU-57) */
+	tls_drop(i);
 	if (server_list[i].ctx)
 		SSL_CTX_free(server_list[i].ctx);
 #endif
@@ -1528,9 +1482,8 @@ void 	remove_from_server_list (int i)
 		--last_server;
 
 	/*
-	 * Entries refer to each other by refnum: a pending change keeps the
-	 * server it replaces (c_server, from_server), a reconnect the one
-	 * it came from (old_server) and the one asked for (req_server).
+	 * Entries refer to each other by refnum: c_server, from_server,
+	 * old_server, req_server.
 	 */
 	for (j = 0; j < number_of_servers; j++)
 	{
@@ -2018,11 +1971,7 @@ noidentwd:
 	}
 #endif
 
-	/*
-	 * fjutjur (FJU-57): server_name is the entry's own name: find that
-	 * entry, not one whose name merely starts with it or whose server
-	 * calls itself that (itsname), which would get this socket.
-	 */
+	/* exact name: a prefix or itsname match would get this socket */
 	server_match_exact = 1;
 	add_to_server_list(server_name, port, NULL, NULL, NULL, 0, 1);
 	server_match_exact = 0;
@@ -2071,9 +2020,8 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 #endif
 
 	/*
-	 * fjutjur (FJU-57): every way of connecting ends up here.  A refused
-	 * server is connected again only from the user's own /server,
-	 * /reconnect or /window server, and only the server it connects to.
+	 * Every connect ends here.  A refused server is retried only by the
+	 * user's /server, /reconnect or /window server, and only that one.
 	 */
 	if (refnum < number_of_servers && server_list[refnum].tls_refused && server_list[refnum].read == -1)
 	{
@@ -2090,9 +2038,8 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 		tls_last_attempt_refused = 0;	/* a new attempt; see get_server_tls_refused() */
 
 	/*
-	 * A message below can run a hook that deletes, closes or replaces
-	 * this entry or c_server, or moves them to other refnums.  Keep a
-	 * copy of the name and find both again by their stamps after each.
+	 * Hooks below may delete, close, replace or move this entry or c_server:
+	 * keep the name, find both again by their stamps.
 	 */
 	sname = LOCAL_COPY(server_list[refnum].name);
 	sport = server_list[refnum].port;
@@ -2159,7 +2106,7 @@ static int next_server_ok(int server, const char *snetwork)
 	if (snetwork && (!server_list[server].snetwork || strcmp(server_list[server].snetwork, snetwork)))
 		return 0;
 
-	/* fjutjur (FJU-57): cycle past a refused TLS server, don't stop at it */
+	/* cycle past a refused TLS server, don't stop at it */
 	if (server_list[server].tls_refused)
 		return 0;
 
@@ -2180,10 +2127,7 @@ int next_server(int server)
 
 	if (get_int_var(SERVER_GROUPS_VAR))
 		snetwork = server_list[original].snetwork;
-	/*
-	 * fjutjur (FJU-57): when a TLS server fails, move on only to another
-	 * TLS server, never to a plaintext one.  With none, stay put.
-	 */
+	/* a failed TLS server gives way only to another TLS server */
 	tls_only = get_server_ssl(original);
 
 	do {
@@ -2356,9 +2300,8 @@ void BX_display_server_list (void)
  * server: the /SERVER command. Read the SERVER help page about 
  */
 /*
- * fjutjur (FJU-57): /server as typed by the user (the command table points
- * here) may retry a refused server.  Internal callers of servercmd() (a
- * KILL with AUTO_RECONNECT, a server collision) must not.
+ * /server as typed (the command table points here) may retry a refused
+ * server; internal callers of servercmd() may not.
  */
 BUILT_IN_COMMAND(servercmd_user)
 {
@@ -2509,7 +2452,7 @@ BUILT_IN_COMMAND(servercmd)
 		}
 		else
 		{
-			/* fjutjur (FJU-57): the next entry may be plaintext; -SSL needs a name */
+			/* the next entry may be plaintext; -SSL needs a name */
 			if (ssl_connect)
 			{
 				say("/server -SSL needs a server name");
@@ -2573,11 +2516,11 @@ void BX_flush_server (void)
 	int	des;
 	char	buffer[BIG_BUFFER_SIZE + 1];
 
-	/* fjutjur (FJU-57): from_server is -1 when not connected */
+	/* from_server is -1 when not connected */
 	if (from_server < 0 || from_server >= number_of_servers || (des = server_list[from_server].read) == -1)
 		return;
 #ifdef HAVE_LIBSSL
-	/* fjutjur (FJU-57): read TLS through SSL_read(), and only once verified */
+	/* read TLS through SSL_read(), and only once verified */
 	if (server_tls(from_server) && !tls_ready(from_server))
 		return;
 #endif
@@ -2596,7 +2539,7 @@ void BX_flush_server (void)
 			default:
 				if (FD_ISSET(des, &rd))
 				{
-					/* fjutjur (FJU-57): stop on EOF/error (-1) too, not only on 0 */
+					/* stop on EOF/error (-1) too */
 #ifdef HAVE_LIBSSL
 					if (dgets(buffer, des, 0, BIG_BUFFER_SIZE, server_list[from_server].ssl_fd) <= 0)
 #else
@@ -2612,7 +2555,7 @@ void BX_flush_server (void)
 	FD_SET(des, &rd);
 	if (new_select(&rd, NULL, &timeout) > 0)
 #ifdef HAVE_LIBSSL
-		dgets(buffer, des, 1, BIG_BUFFER_SIZE, server_list[from_server].ssl_fd);	/* fjutjur (FJU-57) */
+		dgets(buffer, des, 1, BIG_BUFFER_SIZE, server_list[from_server].ssl_fd);
 #else
 		dgets(buffer, des, 1, BIG_BUFFER_SIZE, NULL);
 #endif
@@ -3275,7 +3218,7 @@ static int write_to_server(int server, int des, char *buffer)
 			{
 				int ret = -1;
 
-				/* fjutjur (FJU-57): see tls_ready() */
+				/* see tls_ready() */
 				if (tls_ready(server))
 					ret = SSL_write(server_list[server].ssl_fd, buffer, strlen(buffer));
 				else
@@ -3610,7 +3553,7 @@ void BX_fudge_nickname(int servnum)
 	char l_nickname[NICKNAME_LEN];
 	Server *s;
 
-	/* fjutjur (FJU-57): use the server we were given; p_kill() had set from_server to -1 */
+	/* use the server we were given; p_kill() set from_server to -1 */
 	if (servnum < 0 || servnum >= number_of_servers)
 		return;
 	s = &server_list[servnum];
@@ -4077,10 +4020,8 @@ void set_server_reconnecting(int s, int val)
 }
 
 /*
- * fjutjur (FJU-57): between tls_user_command(1) and tls_user_command(0)
- * (the user's /server, /reconnect, /window server) the server the command
- * connects to may be tried again although it was refused.  The others
- * stay refused.
+ * Between tls_user_command(1) and (0), the user's command may retry the
+ * refused server it connects to; others stay refused.
  */
 void tls_user_command(int begin)
 {
@@ -4097,9 +4038,8 @@ void tls_user_command(int begin)
 }
 
 /*
- * fjutjur (FJU-57): nonzero while s is refused and waits for the user's
- * /server.  For s == -1 (no current server, as after a KILL followed by a
- * refused reconnect): nonzero if the last connection attempt was refused.
+ * Nonzero while s is refused and waits for the user's /server; for s -1,
+ * whether the last attempt was refused.
  */
 int get_server_tls_refused(int s)
 {
@@ -4113,9 +4053,8 @@ int get_server_tls_refused(int s)
 void set_server_reconnect(int s, int val)
 {
 	/*
-	 * fjutjur (FJU-57): after a refused certificate or pin, retrying
-	 * every few seconds only repeats the refusal (and keeps knocking on
-	 * a server that may be an impostor).  Leave it to the user.
+	 * After a refused certificate or pin, retrying only repeats the refusal:
+	 * leave it to the user.
 	 */
 	if (val > 0 && s > -1 && s < number_of_servers && server_list[s].tls_refused)
 	{
