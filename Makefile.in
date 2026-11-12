@@ -21,7 +21,6 @@
 #			  built BitchX
 #   clean		- remove all .o files, core, and binaries
 #   distclean		- remove all files geneated by compilation/installation
-#   bxconf		- compiles and runs bx-configure
 #   distrib		- makes a tarball of the BitchX binaries
 #   package		- makes a tarball of the BitchX source
 #   depend		- computes the dependencies
@@ -295,13 +294,6 @@ installdirs:
 local_installdirs:
 	umask 022; $(top_srcdir)/mkinstalldirs $(local_dir)/bin $(DEFAULT_CTOOLZ_DIR) $(DEFAULT_CTOOLZ_DIR)/plugins $(DEFAULT_CTOOLZ_DIR)/logs
 
-config: bxconf
-
-bxconf: $(srcdir)/Makefile $(srcdir)/bx-conf/Makefile.in
-	cd bx-conf \
-	  && $(MAKE) all
-	$(topdir)/bxconfigure || :
-
 check: source_all
 	CC='$(CC)' BX_BUILD_DIR='$(topdir)' $(SHELL) '$(top_srcdir)/tests/run.sh' \
 		'$(topdir)/source/$(_VERSION_)$(EXEEXT)'
@@ -309,19 +301,17 @@ check: source_all
 clean:
 	-@(if test -f source/Makefile; then cd source; $(MAKE) clean; fi)
 	-@(if test -f dll/Makefile; then cd dll; $(MAKE) clean; fi)
-	-@(if test -f bx-conf/Makefile; then cd bx-conf; $(MAKE) clean; fi)
 
 distclean: clean
 	-@(if test -f source/Makefile; then cd source; $(MAKE) distclean; fi)
 	-@(if test -f dll/Makefile; then cd dll; $(MAKE) distclean; fi)
-	-@(if test -f bx-conf/Makefile; then cd bx-conf; $(MAKE) distclean; fi)
 	-$(RM) config.status configure.lineno
 	-$(RM) config.cache config.log stamp-h stamp-h[0-9]*
 	-$(RM) include/defs.h include/sig.inc
 	-$(RM) *~ *.rej core *.orig .#*
 	-$(RM) include/*~ include/*.rej include/core include/*.orig include/.#*
 	-$(RM) source/*~ source/*.rej source/core source/*.orig source/.#*
-	-$(RM) bitchx-docs/.#* bx-conf/.#* contrib/.#* dll/.#* doc/.#*
+	-$(RM) bitchx-docs/.#* dll/.#* doc/.#*
 	-$(RM) script/.#* macros/.#* translation/.#*
 	-$(RM) doc/*~ *.spec
 	-$(RM) Makefile

@@ -8,6 +8,16 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+Unreleased
+----------
+ Removed
+
+ - contrib/ (old patches and archives), debian/ (stale packaging),
+   bx-conf/ with "make bxconf", and the upstream FAQ, mailing list,
+   site list and sample server list in doc/.  The client still reads
+   ircII.servers from its library directory when one is installed.
+
+
 FJUTJUR-2.2.0 (2026-11-12)
 --------------------------
  Behavior changes are in doc/fjutjur.txt.  Each fix marked "reachable"

@@ -966,7 +966,6 @@ AC_SUBST(HINT_FILE)
 
 AC_CONFIG_FILES([
 Makefile
-bx-conf/Makefile
 dll/Makefile
 dll/abot/Makefile
 dll/acro/Makefile
