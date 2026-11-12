@@ -83,6 +83,14 @@ class DumbOutput(unittest.TestCase):
         self.assertNotIn(b"runtime error:", c.output)
         self.assertNotIn(b"ERROR: AddressSanitizer", c.output)
 
+    def commands(self, *commands):
+        """Run commands and wait until they have run: a server line sent
+        right after a command can otherwise be handled before it."""
+        for command in commands:
+            self.client.command(command)
+        self.step += 1
+        self.client.barrier(f"commands-{self.step}")
+
     def shown(self, lines):
         """Send server lines; return what the client printed for them."""
         c = self.client
@@ -110,7 +118,7 @@ class DumbOutput(unittest.TestCase):
         # extension), so a channel name here has none.
         chan = b"#c" + NAME.replace(b"\x07", b"")
         nick = b"n" + NAME
-        self.client.command("/set BEEP OFF")
+        self.commands("/set BEEP OFF")
         output = self.shown([
             b":bxreview!u@h JOIN :" + chan,
             b":test.local 332 bxreview " + chan + b" :topic" + HOSTILE,
@@ -146,7 +154,7 @@ class DumbOutput(unittest.TestCase):
             # Outside UTF-8 a byte from 0x80 to 0x9f is a C1 control,
             # even where it would complete a UTF-8 character.
             self.assertIn(b"<" + cat_v(TEXT, False) + b"\x1b[1;31mred\x1b[0m>", output)
-        c.command("/set DISPLAY_ANSI OFF")
+        self.commands("/set DISPLAY_ANSI OFF")
         output = self.shown([b":peer!u@h PRIVMSG bxreview :<\x1b[1;31mred\x1b[0m>"])
         self.assertIn(b"<red>", output)
         self.assertNotIn(b"\x1b", output)
@@ -154,9 +162,9 @@ class DumbOutput(unittest.TestCase):
     def test_bells_follow_beep(self):
         c = self.client
         line = b":peer!u@h PRIVMSG bxreview :<" + b"\x07" * 5 + b">"
-        c.command("/set BEEP_MAX 3")
+        self.commands("/set BEEP_MAX 3")
         self.assertIn(b"<\x07\x07\x07^G^G>", self.shown([line]))
-        c.command("/set BEEP OFF")
+        self.commands("/set BEEP OFF")
         self.assertIn(b"<^G^G^G^G^G>", self.shown([line]))
 
     def test_script_output_routes(self):
@@ -166,12 +174,12 @@ class DumbOutput(unittest.TestCase):
         # in dumb mode, and crashed the client.
         c = self.client
         utf8 = self.locale == UTF8_LOCALE
-        c.command("/set BEEP OFF")
+        self.commands("/set BEEP OFF")
         for command in ("xecho -R", "xecho -X 0", "xecho -Y 0", "window echo"):
             with self.subTest(command=command):
-                c.command(f"/on ^msg * {command} <$1->")
+                self.commands(f"/on ^msg * {command} <$1->")
                 output = self.shown([b":peer!u@h PRIVMSG bxreview :x" + HOSTILE])
-                c.command("/on ^msg -*")
+                self.commands("/on ^msg -*")
                 self.assert_inert(output)
                 self.assertIn(b"<x" + cat_v(HOSTILE, utf8), output)
 
