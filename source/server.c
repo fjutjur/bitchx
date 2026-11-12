@@ -3727,7 +3727,6 @@ static int identd_ports(const char *input, unsigned int *local, unsigned int *re
 			return 0;
 		errno = 0;
 		value = strtoul(input, &end, 10);
-		/* Keep the range accepted before this change. */
 		if (errno || value < 1 || value > 65534)
 			return 0;
 		*ports[i] = (unsigned int)value;
