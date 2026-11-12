@@ -10680,7 +10680,7 @@ sed 's/^/| /' conftest.$ac_ext >&5
 
         echo "$as_me:$LINENO: result: no" >&5
 echo "${ECHO_T}no" >&6
-        LD_FLAGS="$hold_ldflags"
+        LDFLAGS="$hold_ldflags"
 
 fi
 rm -f conftest.err conftest.$ac_objext \
@@ -11495,7 +11495,7 @@ sed 's/^/| /' conftest.$ac_ext >&5
 
         echo "$as_me:$LINENO: result: no" >&5
 echo "${ECHO_T}no" >&6
-        LD_FLAGS="$hold_ldflags"
+        LDFLAGS="$hold_ldflags"
 
 fi
 rm -f conftest.err conftest.$ac_objext \

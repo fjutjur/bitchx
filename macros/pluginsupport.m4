@@ -88,7 +88,7 @@ AC_DEFUN(AC_CHECK_PLUGIN_SUPPORT,
         AC_MSG_RESULT(yes)
         ], [
         AC_MSG_RESULT(no)
-        LD_FLAGS="$hold_ldflags"
+        LDFLAGS="$hold_ldflags"
         ])
         ;;
       CYGWIN*)

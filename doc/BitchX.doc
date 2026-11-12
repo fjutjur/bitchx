@@ -90,18 +90,6 @@ Usage: BitchX [switches] [nickname] [server list]
 note. there are other switches that are os-type specific. ie -H under unix
 for virtual hostname support. As well there might be other 
 
-[Windows]
-As well we have a few environment variables that should be setup so that
-things will run smooth. (Remember this is a unix client port). One
-thing that really helps this client is the existance of what's called a
-$HOME directory. This is where the special character ~ (tilde) points to
-in a unix enviroment. All the following need tobe set in either
-autoexec.bat or the WinNT registry. Remember that changes to the
-autoexec.bat file do not take effect until either you run the autoexec.bat
-file or reboot the system. ~/bx-rc is the default startup file for the
-client itself (where ~ means the HOME directory)
-
-
 [Unix]
 All the following can be or will be set in your environment already.
 Depending on what type of shell you use for your account, will determine 
@@ -160,25 +148,6 @@ IRC_SERVERS_FILE Sets the name of the irc-servers file that is loaded first
 		before any other	
 
 IRCFINGER	Sets your ctcp finger information. 
-
-[Windows]
-Currently a identd server will be required to use the client on most efnet
-servers. I will look at the possibility of adding a small identd server to
-the client internally. Of course if your root running some unix variant,
-then many differant options exist for a identd server. Pick one and install
-it. Personally I like cidentd which is available from sunsite.unc.edu.
-Although cidentd is known to have several buffer overrun problems, these are
-relatively easy to fix. (replacing strcpy()'s with strncpy()'s). There is
-apparently a exploit floating around for this as well...
-
-
-Most of the BitchX scripts will currently run with this windows client. 
-Your only problem will be to get someone to actually give you a non-tar'd 
-non gzip'd version. At some point I will make it so that you can just
-download a package of all the scripts in one zip file. Currently the 
-following popular scripts are being written  evolver, dRK, neon apple, 
-mdk and crackrock. I'm sure there are many many more that I've missed.
-
 
 All the following command are available from within BitchX. Documentation on
 these commands can be found in one of two places. BitchX.help and the epic
