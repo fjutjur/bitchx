@@ -1,7 +1,8 @@
 Releases of the FJUTJUR fork of BitchX 1.2.1
 ============================================
 
-Upstream history up to eaf6456 (2019-12-28) is in Changelog, unchanged.
+Upstream history up to eaf6456 (2019-12-28) is in doc/Changelog,
+unchanged.
 
 Version numbers: patch = fixes only, minor = new or changed behavior,
 major = breaks scripts or settings.  See doc/fjutjur.txt for current
@@ -46,6 +47,12 @@ Unreleased
  - /server -delete refuses to delete the only entry instead of exiting.
  - $lastmessage() and $lastnotice() read outside their history with a
    negative index.
+
+ Build
+
+ - Source layout: the installed data files are in data/, the upstream
+   Changelog is in doc/, and install-sh, mkinstalldirs and
+   gitversion.sh are in macros/.  Installed files are unchanged.
 
 
 FJUTJUR-2.2.0 (2026-11-12)
