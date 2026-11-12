@@ -363,8 +363,8 @@ def high_descriptor():
         finish(c)
 
 
-def stuck_peer(c, kind, nick, direction):
-    """A DCC CHAT or BOT whose peer has a 4 KB receive buffer and never
+def stuck_peer(c, kind, nick, direction, rcvbuf=4096):
+    """A DCC CHAT or BOT whose peer has a small receive buffer and never
     reads.  "accepted": the client offers and the peer connects;
     "connected": the peer offers and the client connects, as it does
     with DCC_FAST OFF for "blocking"."""
@@ -372,7 +372,8 @@ def stuck_peer(c, kind, nick, direction):
         c.command(f"/dcc {kind.lower()} {nick}")
         line = c.wait_wire(lambda l: l.startswith(f"PRIVMSG {nick} :\x01DCC {kind} ".encode()))
         conn = socket.socket()
-        conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        if rcvbuf:
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, rcvbuf)
         conn.settimeout(5)
         conn.connect(("127.0.0.1", int(line.rstrip(b"\x01").split()[-1])))
     else:
@@ -435,21 +436,11 @@ def not_reading():
                 finish(c)
 
 
-def drain(sock, got):
-    try:
-        while True:
-            block = sock.recv(65536)
-            if not block:
-                return
-            got.append(block)
-    except OSError:
-        pass
-
-
 def fanout_not_reading():
     """Partyline fan-out: a linked bot sends chan lines, which go to every
     partyline chat.  A member that stops reading is closed; the bot link
-    and the other member are still served."""
+    and the other member, which reads every batch before the next is
+    sent, are still served."""
     c = watched_client()
     socks = []
     try:
@@ -459,29 +450,23 @@ def fanout_not_reading():
         stuck = stuck_peer(c, "CHAT", "stuck", "accepted")
         socks.append(stuck)
         stuck.sendall(b".chat\n")
-        member = Stream(stuck_peer(c, "CHAT", "member", "accepted"))
+        member = Stream(stuck_peer(c, "CHAT", "member", "accepted", rcvbuf=None))
         socks.append(member.sock)
         member.sock.sendall(b".chat\n")
         member.expect(b"TwilightZone")
-        member.sock.settimeout(None)
-        got = []
-        threading.Thread(target=drain, args=(member.sock, got), daemon=True).start()
-        for batch in range(120):
+        for batch in range(250):
             bot.sendall(b"".join(b"chan otherbot 0 who@otherbot %03d%03d%s\n" % (batch, i, b"y" * 400)
-                                 for i in range(100)))
+                                 for i in range(50)))
+            member.expect(b"%03d049" % batch)
             c.barrier(f"fanout-{batch}")
             if b"DCC-LOST stuck CHAT" in c.output:
                 break
         else:
-            raise AssertionError("4 MB fanned out to a member that does not read")
+            raise AssertionError("5 MB fanned out to a member that does not read")
         assert b"DCC-LOST member" not in c.output and b"DCC-LOST peerbot" not in c.output, c.output[-2000:]
         assert closed_by_client(stuck), "stuck member left open"
         c.command("/csay after-fanout")
-        c.barrier("fanout-done")
-        end = time.monotonic() + 5
-        while b"after-fanout" not in b"".join(got):
-            assert time.monotonic() < end, "member no longer served"
-            time.sleep(0.05)
+        member.expect(b"after-fanout")
         print(f"PASS partyline member not reading: closed after {batch + 1} batches, link and member kept", flush=True)
     finally:
         for sock in socks:
