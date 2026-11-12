@@ -2598,7 +2598,7 @@ char *BX_get_umode (int gu_index)
 {
 	if (gu_index == -1)
 		gu_index = primary_server;
-	else if (gu_index >= number_of_servers)
+	if (gu_index < 0 || gu_index >= number_of_servers)
 		return empty_string;
 
 	return server_list[gu_index].umode;
@@ -2695,21 +2695,21 @@ char *	BX_get_server_away (int gsa_index)
 		}
 		return NULL;
 	}
-	if (gsa_index < 0 || gsa_index > number_of_servers)
+	if (gsa_index < 0 || gsa_index >= number_of_servers)
 		return NULL;
 	return server_list[gsa_index].away;
 }
 
 void set_server_awaytime(int server, time_t t)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 	server_list[server].awaytime = t;
 }
 
 time_t get_server_awaytime(int server)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return 0;
 	return server_list[server].awaytime;
 }
@@ -2732,7 +2732,7 @@ void BX_update_server_umode(int server, char mode, int value)
 {
 	const int flag = umode_index(mode);
 
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 
 	if (flag < 0)
@@ -2766,7 +2766,7 @@ int	BX_get_server_umode(int server, char mode)
 {
 	const int flag = umode_index(mode);
 
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return 0;
 
 	if (flag < 0)
@@ -2934,11 +2934,14 @@ int	BX_is_server_connected (int isc_index)
 
 void	clear_sent_to_server (int servnum)
 {
-	server_list[servnum].sent = 0;
+	if (servnum >= 0 && servnum < number_of_servers)
+		server_list[servnum].sent = 0;
 }
 
 int	sent_to_server (int servnum)
 {
+	if (servnum < 0 || servnum >= number_of_servers)
+		return 0;
 	return server_list[servnum].sent;
 }
 
@@ -3034,6 +3037,8 @@ void 	BX_set_server_nickname (int ssn_index, char *nick)
 
 void 	BX_set_server_redirect (int s, const char *who)
 {
+	if (s < 0 || s >= number_of_servers)
+		return;
 	malloc_strcpy(&server_list[s].redirect, who);
 }
 
@@ -3154,7 +3159,7 @@ char *	get_server_version_string (int servnum)
 
 unsigned long get_server_ircop_flags(int servnum)
 {
-	if (servnum >= 0 && (servnum <= number_of_servers))
+	if (servnum >= 0 && (servnum < number_of_servers))
 		return server_list[servnum].ircop_flags;
 	return 0;
 }
@@ -3299,7 +3304,7 @@ static void vsend_to_server(int server, int type, const char *format, va_list ar
 
 	if (server == -1)
 		server = primary_server;
-	if (server < 0 || !format)
+	if (server < 0 || server >= number_of_servers || !format)
 		return;
 
 	des = server_list[server].write;
@@ -3683,6 +3688,8 @@ void password_sendline (char *data, char *line)
 
 char *BX_get_pending_nickname(int servnum)
 {
+	if (servnum < 0 || servnum >= number_of_servers)
+		return NULL;
 	return server_list[servnum].s_nickname;
 }
 
@@ -3900,35 +3907,35 @@ Sping *tmp = NULL, *next;
 
 ChannelList *BX_get_server_channels(int server)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return NULL;
 	return server_list[server].chan_list;
 }
 
 void BX_set_server_last_ctcp_time(int server, time_t t)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 	server_list[server].ctcp_last_reply_time = t;
 }
 
 time_t BX_get_server_last_ctcp_time(int server)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return 0;
 	return server_list[server].ctcp_last_reply_time;
 }
 
 void BX_set_server_trace_flag(int server, int flag)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 	server_list[server].trace_flags = flag;
 }
 
 int BX_get_server_trace_flag(int server)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return 0;
 	return server_list[server].trace_flags;
 }
@@ -3940,28 +3947,28 @@ int BX_get_server_read(int server)
 
 void BX_set_server_linklook(int server, int val)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 	server_list[server].link_look = val;
 }
 
 int BX_get_server_linklook(int server)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return 0;
 	return server_list[server].link_look;
 }
 
 void BX_set_server_stat_flag(int server, int val)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 	server_list[server].stats_flags = val;
 }
 
 int BX_get_server_stat_flag(int server)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return 0;
 	return server_list[server].stats_flags;
 }
@@ -3978,21 +3985,21 @@ void BX_set_server_linklook_time(int server, time_t t)
 
 void BX_set_server_trace_kill(int server, int val)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 	server_list[server].in_trace_kill = val;
 }
 
 int BX_get_server_trace_kill(int server)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return 0;
 	return server_list[server].in_trace_kill;
 }
 
 void BX_add_server_channels(int server, ChannelList *chan)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 	if (chan)
 		add_to_list((List **)&server_list[server].chan_list, (List *)chan);
@@ -4002,7 +4009,7 @@ void BX_add_server_channels(int server, ChannelList *chan)
 
 void BX_set_server_channels(int server, ChannelList *chan)
 {
-	if (server <= -1 || server > number_of_servers)
+	if (server <= -1 || server >= number_of_servers)
 		return;
 	if (chan)
 		server_list[server].chan_list = chan;

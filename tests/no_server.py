@@ -4,7 +4,7 @@
 Usage: python3 tests/no_server.py /absolute/path/to/BitchX
 The fixture's client is started without a server and with an empty HOME
 and IRCLIB, so there is no servers file.  It must say so, stay up through
-the commands that act on the server list, connect to the loopback server
+the commands that act on the server list or index it, connect to the loopback server
 named with /SERVER and exit cleanly on /QUIT.
 """
 import re
@@ -26,8 +26,10 @@ class NoServerClient(Client):
             process = real(args, **kwargs)
             host, port = server.split(":")
             process.stdin.write(b"/server\n/server +\n/server -\n/reconnect\n"
-                                b"/disconnect\n/server %s %s\n"
-                                % (host.encode(), port.encode()))
+                                b"/disconnect\n/server -send 0 PING :x\n"
+                                b"/eval echo $isaway(0) $usermode()\n"
+                                b"/redirect nobody /echo x\n/nick\n"
+                                b"/server %s %s\n" % (host.encode(), port.encode()))
             process.stdin.flush()
             return process
 
