@@ -1456,13 +1456,15 @@ int is_savefile(const char *file)
 {
 	static const char *forms[] = { "", ".gz", ".Z", ".z", ".bz2" };
 	struct stat now, saved;
-	char *path = savefile_path(), *form;
+	char *path = savefile_path(), *form, *found;
 	int i, same = 0;
 
 	for (i = 0; path && !same && i < 5; i++)
 	{
+		/* Looked up in LOAD_PATH as the loader does */
 		form = m_sprintf("%s%s", path, forms[i]);
-		same = !stat(file, &now) && !stat(form, &saved) &&
+		found = path_search(form, get_string_var(LOAD_PATH_VAR));
+		same = !stat(file, &now) && found && !stat(found, &saved) &&
 		       now.st_dev == saved.st_dev && now.st_ino == saved.st_ino;
 		new_free(&form);
 	}

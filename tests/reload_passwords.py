@@ -40,6 +40,7 @@ class FilesClient(SavedClient):
                 sav.with_name("BitchX.sav.gz").write_bytes(gzip.compress(sav.read_bytes()))
                 sav.unlink()
             for name, data in (files or {}).items():
+                (Path(kwargs["cwd"]) / name).parent.mkdir(exist_ok=True)
                 (Path(kwargs["cwd"]) / name).write_bytes(data)
             if quiet:
                 # SavedClient's own wrapper drops -q; put it back.
@@ -144,6 +145,21 @@ class SavedPasswords(unittest.TestCase):
         self.assertTrue(self.accepts(c, b"secret"))
         self.type(c, "/load ~/users.script")
         self.assertTrue(self.accepts(c, b"typed", other))
+
+    def test_save_file_found_through_load_path(self):
+        # A relative CTOOLZ_DIR, read from another directory: the loader
+        # finds the save file through LOAD_PATH.
+        for field, good in ((SECRET_HASH, b"secret"), (b"*", None)):
+            with self.subTest(field=field):
+                c = self.start(b"", {"state/BitchX.sav": ENTRY + field + b"\n",
+                                     "elsewhere/x": b""}, quiet=True)
+                self.type(c, "/set CTOOLZ_DIR state", f"/set LOAD_PATH {c.path}",
+                          f"/cd {c.path}/elsewhere", "/reload")
+                if good:
+                    self.assertTrue(self.accepts(c, good))
+                for password in (field, b"*"):
+                    self.assertFalse(self.accepts(c, password), password)
+                self.finish(c)
 
     def test_compressed_save_file(self):
         for field, good in ((SECRET_HASH, b"secret"), (b"*", None)):
