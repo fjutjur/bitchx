@@ -94,12 +94,6 @@ extern Function_ptr *global;
 #define space " "
 #endif
 
-#ifndef HAVE_VSNPRINTF
-#define vsnprintf ((char * (*)())global[VSNPRINTF])
-#endif
-#ifndef HAVE_SNPRINTF
-#define snprintf ((char * (*)())global[SNPRINTF])
-#endif
 
 /* Changed these to cast the function pointer rather than the arguments and result.  The old method wasn't portable to
  * some 64 bit platforms.  Next step - change instances of global[XYZ] to &xyzfunc in the code.
@@ -668,10 +662,6 @@ extern Function_ptr *global;
 #define serv_input_func (*(int (**)(int, char *, int, int, int))global[SERV_INPUT_FUNC])
 #define serv_output_func (*(int (**)(int, int, char *, int))global[SERV_OUTPUT_FUNC])
 #define serv_close_func (*(int (**)(int, unsigned long, int))global[SERV_CLOSE_FUNC])
-#if 0
-#define check_ext_mail_status (*(int (**)()) global[CHECK_EXT_MAIL_STATUS])
-#define check_ext_mail (*(char *(**)())global[CHECK_EXT_MAIL])
-#endif
 
 #ifdef WANT_TCL
 #define tcl_interp ((Tcl_Interp *)((Tcl_Interp **)(global[VAR_TCL_INTERP])))
@@ -683,16 +673,6 @@ extern Function_ptr *global;
 #define get_time(a) BX_get_time(a)
 #endif /* MAIN_SOURCE */
 
-#ifdef GUI
-#ifndef MAIN_SOURCE
-#define lastclicklinedata ((char *) *global[LASTCLICKLINEDATA])
-#define contextx ((int) *((int *)global[CONTEXTX]))
-#define contexty ((int) *((int *)global[CONTEXTY]))
-#define guiipc ((int) *((int *)global[GUIIPC]))
-#endif
-#define gui_mutex_lock() ((void (*)(void)) global[GUI_MUTEX_LOCK])()
-#define gui_mutex_unlock() ((void (*)(void))global[GUI_MUTEX_UNLOCK])()
-#endif
 
 #endif /* WTERM_C */
 #endif

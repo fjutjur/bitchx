@@ -27,7 +27,7 @@ CVS_REVISION(dcc_c)
 #include <sys/filio.h>
 #endif
 
-#if defined(HAVE_SYSCONF) && defined(_SC_OPEN_MAX) && !defined(__EMX__)
+#if defined(HAVE_SYSCONF) && defined(_SC_OPEN_MAX)
 # define IO_ARRAYLEN sysconf(_SC_OPEN_MAX)
 #else
 # ifdef FD_SETSIZE
@@ -59,15 +59,13 @@ CVS_REVISION(dcc_c)
 #include "tcl_bx.h"
 #include "userlist.h"
 #include "hash2.h"
-#include "gui.h"
+#include "timer.h"
+#include "tls.h"
 #define MAIN_SOURCE
 #include "modval.h"
 
 #include <float.h>
 
-#ifdef WINNT
-#include <windows.h>
-#endif
 
 extern int use_socks;
 
@@ -272,42 +270,6 @@ static int doing_multi = 0;	/*
 				 * the amount of output.
 				 */
 
-#if 0
-int add_dcc_command(char *name, char *help, void (*func)(char *, char *))
-{
-int count = 0;
-	if (!dcc_dllcommands) /* ooh first time. need to init. make it double*/
-		dcc_dllcommands = new_malloc(sizeof(DCC_commands) * 2);
-	else
-	{
-		for ( ; dcc_dllcommands[count].name; count++) ;
-		RESIZE(dcc_dllcommands, DCC_commands, count + 2);
-	}
-	malloc_strcpy(&dcc_dllcommands[count].name, name);
-	malloc_strcpy(&dcc_dllcommands[count].help, help);
-	dcc_dllcommands[count].function = func;
-	return count + 1;
-}
-
-int remove_dcc_hook(char *name)
-{
-int i, count = 0;
-int done = 0;
-	for ( ; dcc_dllcommands[count].name; count++) ;
-	for (i = 0; i < count; i++)
-	{
-		if (dcc_dllcommands[i].name && !my_stricmp(dcc_dllcommands[i].name, name))
-		{
-			new_free(&dcc_dllcommands[i].name);
-			new_free(&dcc_dllcommands[i].help);
-			dcc_dllcommands[i].function = NULL;
-			done++;
-			break;
-		}
-	}
-	return done;
-}
-#endif
 
 /* get_dcc_type()
  *
@@ -336,6 +298,86 @@ void send_ctcp_booster(char *nick, char *type, char *file, unsigned long address
 	else
 		send_ctcp(CTCP_PRIVMSG, nick, CTCP_DCC,
 			 "%s %s %lu %u", type, file, address, portnum);
+}
+
+/*
+ * The address to put in a DCC request: the NAT address in NAT mode, else
+ * the gateway or local address of the server connection.  A DCC request
+ * carries an IPv4 address and the peer connects to an IPv4 socket here,
+ * so a server connection over IPv6 has no address to offer; what is at
+ * the place of the IPv4 address in its sockaddr is something else.
+ * NAT mode alone does not mean an address is known: -Z turns it on before
+ * the server has said what our host is, and that host, or NAT_ADDRESS, may
+ * not be an IPv4 address.  nat_address stays 0.0.0.0 until one is.
+ * Returns NULL, or the format of the message that says why not; the
+ * caller prints it with the nick as $0.
+ */
+static const char *dcc_offer_refused(unsigned long *address)
+{
+	struct sockaddr_foobar sf;
+
+	/*
+	 * 0.0.0.0 and 255.255.255.255 are no address of ours: a peer told
+	 * to connect to one would connect to itself, or to the broadcast
+	 * address.  NAT_ADDRESS and a server's USERHOST reply can name either.
+	 */
+	if (use_nat_address)
+	{
+		if (nat_address.s_addr == htonl(INADDR_ANY) ||
+		    nat_address.s_addr == htonl(INADDR_BROADCAST))
+			return "$G %RDCC%n No NAT address to offer $0: it is not known yet, or what was given is not an IPv4 address of this host";
+		*address = ntohl(nat_address.s_addr);
+		return NULL;
+	}
+	if (get_int_var(DCC_USE_GATEWAY_ADDR_VAR))
+		sf = get_server_uh_addr(from_server);
+	else
+		sf = get_server_local_addr(from_server);
+	if (sf.sf_family != AF_INET)
+		return "$G %RDCC%n No IPv4 address to offer $0: this server connection is not IPv4. /SET NAT_ADDRESS can supply one";
+	if (sf.sf_addr.s_addr == htonl(INADDR_ANY) ||
+	    sf.sf_addr.s_addr == htonl(INADDR_BROADCAST))
+		return "$G %RDCC%n No IPv4 address to offer $0: the address known for this connection is not one of this host. /SET NAT_ADDRESS can supply one";
+	*address = ntohl(sf.sf_addr.s_addr);
+	return NULL;
+}
+
+static int dcc_offer_address(char *nick, unsigned long *address)
+{
+	const char *refused = dcc_offer_refused(address);
+
+	if (refused)
+		put_it("%s", convert_output_format(refused, "%s", nick));
+	return !refused;
+}
+
+/*
+ * Send the request again for a DCC that is still waiting for the peer.
+ * If there is no address to offer any more, close it: the listener would
+ * otherwise wait for a peer that was never told again where to connect,
+ * and the socket timeout that ends it does not release the DCC record.
+ */
+static void dcc_repeat_request(SocketList *s, char *nick, char *type, char *file)
+{
+	DCC_int *n = (DCC_int *)s->info;
+	unsigned long address;
+	const char *refused;
+	int snum = s->is_read;
+
+	if (!(refused = dcc_offer_refused(&address)))
+	{
+		/* Sending can run hooks that close the DCC: set its timeout first. */
+		add_sockettimeout(snum, 120, NULL);
+		send_ctcp_booster(nick, type, file, address, s->port, n->filesize);
+	}
+	else
+	{
+		/* Close it before saying why: a WINDOW hook on the message may
+		 * close this DCC itself, or open another on the same descriptor. */
+		erase_dcc_info(snum, 1, NULL);
+		close_socketread(snum);
+		put_it("%s", convert_output_format(refused, "%s", nick));
+	}
 }
 
 void send_reject_ctcp(char *nick, char *type, char *name)
@@ -439,7 +481,7 @@ static time_t last_reject = 0;
 		 * run from here (the reject CTCP) cannot erase and park it again.
 		 */
 		set_socketinfo(s, NULL);
-		if (dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)
+		if (!(s1->flags & DCC_SSL) && dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)
 			(*dcc_types[s1->flags & DCC_TYPES]->dcc_ops->close)(s, n->remote.s_addr, n->remport);
 		if (reject && ((now - last_reject) < 2))
 			send_reject_ctcp(s1->server, 
@@ -574,26 +616,206 @@ struct stat buf;
 } 
 
 #ifdef HAVE_LIBSSL
-int SSL_dcc_create(SocketList *s, int sock, int doconnect)
+/*
+ * DCC over TLS.  The handshake runs from the main loop on a non-blocking
+ * socket, never in a blocking SSL_connect() or SSL_accept(): a peer that
+ * completes the TCP connection and then sends nothing, or drips bytes,
+ * must not freeze the client.  It has CONNECT_TIMEOUT seconds (30 if
+ * unset) to finish.  Until then the DCC is not active, so nothing is
+ * written to it, and DCC_CONNECT runs only once the handshake is done.
+ * The socket stays non-blocking, so that a partial TLS record cannot
+ * block SSL_read() later either.
+ */
+
+/* Close the DCC first, then say why: a hook may run while we print. */
+static void dcc_tls_fail(int s, const char *why)
 {
-	set_blocking(sock);
+	SocketList *sl = get_socket(s);
+	const char *type = dcc_types[sl->flags & DCC_TYPES]->name;
+	char *nick = sl->server ? LOCAL_COPY(sl->server) : "?";
+
+	erase_dcc_info(s, 0, NULL);
+	close_socketread(s);
+	set_display_target(NULL, LOG_DCC);
+	put_it("%s", convert_output_format("$G %RDCC%n $0 with $1: $2-", "%s %s %s", type, nick, why));
+	SSL_show_errors();
+	reset_display_target();
+}
+
+static void dcc_tls_expire(int s)
+{
+	dcc_tls_fail(s, "TLS handshake timed out");
+}
+
+/* While this is the socket's timeout handler, its handshake is running. */
+static int dcc_tls_pending(SocketList *sl)
+{
+	return sl->ssl_fd && sl->cleanup == dcc_tls_expire;
+}
+
+/*
+ * Socket timeouts are checked only when some descriptor is ready.  This
+ * timer keeps the deadline on an idle client.  It names the descriptor
+ * only: whatever handshake is running there by then has passed its own
+ * deadline if the socket's time has passed.
+ */
+static int dcc_tls_timer(void *arg, char *unused)
+{
+	int s = my_atol((char *)arg);
+
+	new_free(&arg);
+	if (check_dcc_socket(s) && dcc_tls_pending(get_socket(s)) &&
+	    time(NULL) >= get_socket(s)->time)
+		dcc_tls_expire(s);
+	return 0;
+}
+
+/* Returns NULL, or why the DCC must be closed. */
+static const char *dcc_tls_start(int s, int doconnect)
+{
+	SocketList *sl = get_socket(s);
+	int secs = get_int_var(CONNECT_TIMEOUT_VAR), fl, r;
+
+	if ((fl = fcntl(s, F_GETFL)) < 0 || fcntl(s, F_SETFL, fl | O_NONBLOCK) < 0)
+		return "could not start TLS";
 	if(doconnect)
-		s->ctx = SSL_CTX_new (SSLv23_client_method());
+		sl->ctx = SSL_CTX_new (SSLv23_client_method());
 	else
-		s->ctx = SSL_CTX_new (SSLv23_server_method());
-	SSL_CTX_set_cipher_list(s->ctx, "ADH:@STRENGTH");
-	s->ssl_fd = SSL_new (s->ctx);
-	SSL_set_fd (s->ssl_fd, sock);
-	if(doconnect)
-		return SSL_connect (s->ssl_fd);
-	return SSL_accept(s->ssl_fd);
+		sl->ctx = SSL_CTX_new (SSLv23_server_method());
+	/* TLS 1.2 or later, as for server connections */
+	if (!sl->ctx || tls_require_tls12(sl->ctx) < 0 ||
+	    SSL_CTX_set_cipher_list(sl->ctx, "ADH:@STRENGTH") != 1 ||
+	    !(sl->ssl_fd = SSL_new(sl->ctx)) || SSL_set_fd(sl->ssl_fd, s) != 1)
+		return "could not start TLS";
+	if (doconnect)
+		SSL_set_connect_state(sl->ssl_fd);
+	else
+		SSL_set_accept_state(sl->ssl_fd);
+
+	if (secs <= 0)
+		secs = 30;
+	sl->flags &= ~DCC_ACTIVE;
+	add_sockettimeout(s, secs, dcc_tls_expire);
+	sl->time = time(NULL) + secs;	/* now is stale after a slow command */
+	add_timer(0, empty_string, secs * 1000.0, 1, dcc_tls_timer, m_strdup(ltoa(s)), NULL, -1, "dcc-tls");
+
+	/* The client speaks first; the rest happens as the peer answers. */
+	if (doconnect)
+	{
+		ERR_clear_error();
+		if ((r = SSL_do_handshake(sl->ssl_fd)) != 1 &&
+		    SSL_get_error(sl->ssl_fd, r) != SSL_ERROR_WANT_READ)
+			return "TLS handshake failed";
+	}
+	return NULL;
+}
+
+/* The socket is readable while its handshake is running. */
+static void dcc_tls_handshake(int s)
+{
+	SocketList *sl = get_socket(s);
+	DCC_int *n = get_socketinfo(s);
+	struct sockaddr_in remaddr;
+	socklen_t rl = sizeof(remaddr);
+	char *nick = sl->server ? LOCAL_COPY(sl->server) : "?";
+	int type = sl->flags & DCC_TYPES, r;
+
+	/*
+	 * Readable sockets are served before timeouts are looked at, so the
+	 * client may get here after the deadline, when it was busy.  A late
+	 * flight from the peer must not complete the handshake then.
+	 */
+	if (time(NULL) >= sl->time)
+	{
+		dcc_tls_expire(s);
+		return;
+	}
+	ERR_clear_error();
+	if ((r = SSL_do_handshake(sl->ssl_fd)) != 1)
+	{
+		/*
+		 * Wait for more input.  Anything else ends it, a wish to write
+		 * as well: handshake messages are far smaller than a socket's
+		 * send buffer, and waiting for that here would spin.
+		 */
+		if (SSL_get_error(sl->ssl_fd, r) != SSL_ERROR_WANT_READ)
+			dcc_tls_fail(s, "TLS handshake failed");
+		return;
+	}
+	if (time(NULL) >= sl->time)
+	{
+		dcc_tls_expire(s);
+		return;
+	}
+	add_sockettimeout(s, 0, NULL);
+	sl->flags |= DCC_ACTIVE;
+
+	memset(&remaddr, 0, sizeof(remaddr));
+	getpeername(s, (struct sockaddr *) &remaddr, &rl);
+	set_display_target(NULL, LOG_DCC);
+	if (do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
+			inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port))
+	    && get_socketinfo(s) == n)	/* the hook can close this DCC */
+		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET),
+			"%s %s %s %s %s %d", update_clock(GET_TIME),
+			dcc_types[type]->name,
+			nick, n->userhost?n->userhost:"u@h",
+			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port)));
+	reset_display_target();
 }
 #endif
+
+/*
+ * May this DCC be written to?  Not while its TLS handshake is running:
+ * the peer would get plaintext in the middle of it.  dcc_write() asks,
+ * and every write to a DCC CHAT or BOT socket goes through dcc_write().
+ */
+int dcc_may_write(int fd)
+{
+#ifdef HAVE_LIBSSL
+	SocketList *sl;
+
+	if (check_socket(fd) && (sl = get_socket(fd))->ssl_fd)
+		return !dcc_tls_pending(sl) && SSL_is_init_finished(sl->ssl_fd);
+#endif
+	return 1;
+}
+
+/*
+ * Write to a DCC socket, through TLS if it has it, else with send().
+ * Returns what send() or SSL_write() does, or -1.  A TLS write that
+ * fails cannot be finished later with other data (OpenSSL keeps the
+ * record that did not go out), so the connection is shut down and the
+ * read callback then closes the DCC as for a peer that hung up.  Nothing
+ * is closed or printed here: callers walk the socket list and may use
+ * this socket again after us.
+ */
+int dcc_write(int fd, const char *buf, int len)
+{
+#ifdef HAVE_LIBSSL
+	SocketList *sl;
+
+	if (check_socket(fd) && (sl = get_socket(fd))->ssl_fd)
+	{
+		if (!dcc_may_write(fd))
+			return -1;
+		if (len <= 0)
+			return 0;
+		ERR_clear_error();
+		if (SSL_write(sl->ssl_fd, buf, len) == len)
+			return len;
+		ERR_clear_error();
+		shutdown(fd, SHUT_RDWR);
+		return -1;
+	}
+#endif
+	return send(fd, buf, len, 0);
+}
 
 DCC_int *BX_dcc_create(char *nick, char *filename, char *passwd, unsigned long filesize, int port, int type, unsigned long flags, void (*func)(int))
 {
 
-struct  sockaddr_foobar myip, blah;
+unsigned long address = 0;
 int	ofs	= from_server;
 int	s;
 DCC_int *new 	= NULL;
@@ -604,17 +826,6 @@ DCC_List		*new_i;
 		from_server = get_window_server(0);
 	if (from_server == -1)
 		return NULL;
-	if (get_int_var(DCC_USE_GATEWAY_ADDR_VAR))
-		blah = get_server_uh_addr(from_server);
-	else
-		blah = get_server_local_addr(from_server);
-	memcpy(&myip, &blah, sizeof(struct sockaddr_foobar));
-
-	if (use_nat_address)
-	{
-		myip.sf_family = AF_INET;
-		myip.sf_addr.s_addr = nat_address.s_addr;
-	}
 
 	set_display_target(NULL, LOG_DCC);
 	if ( ((new_i = find_dcc_pending(nick, filename, NULL, type, 1, -1)) && new_i->sock.flags & DCC_OFFER) || (flags & DCC_OFFER))
@@ -623,6 +834,9 @@ DCC_List		*new_i;
 		int			new_s;
 		struct	sockaddr_in	remaddr;
 		socklen_t		rl = sizeof(remaddr);
+#ifdef HAVE_LIBSSL
+		const char		*why;
+#endif
 
 
 		if (!new_i && !(new_i = find_dcc_pending(nick, filename, NULL, type, 1, -1)))
@@ -631,14 +845,8 @@ DCC_List		*new_i;
 		new = (DCC_int *)s->info;
 
 		if ((new_s = connect_by_number(inet_ntoa(new->remote), &new->remport, SERVICE_CLIENT, PROTOCOL_TCP, 0)) < 0
-#ifdef HAVE_LIBSSL
-			||  (flags & DCC_SSL ? SSL_dcc_create(s, new_s, 1) : 0) < 0
-#endif
 		   )
 		{
-#ifdef HAVE_LIBSSL
-			SSL_show_errors();
-#endif
 			erase_dcc_info(s->is_read, 1, "%s", convert_output_format("$G %RDCC%n Unable to create connection: $0-", "%s", errno ? strerror(errno) : "Unknown Host"));
 			close_socketread(s->is_read);
 			from_server = ofs;
@@ -647,13 +855,30 @@ DCC_List		*new_i;
 			return NULL;
 		}
 		flags |= DCC_ACTIVE;
-		add_socketread(new_s, new->remport, flags|type, nick, new_i->sock.func_read, NULL);
+		if (add_socketread(new_s, new->remport, flags|type, nick, new_i->sock.func_read, NULL) < 0)
+		{
+			/*
+			 * It has closed new_s (too high for select()) and said so.
+			 * The offer is off the pending list; nothing else holds it.
+			 * A GET or REGET has opened its file already: close it,
+			 * since dcc_reap() does not.
+			 */
+			if (new->file > 0)
+				close(new->file);
+			new->file = -1;
+			dcc_count--;
+			dcc_park(new, new_i);
+			from_server = ofs;
+			reset_display_target();
+			return NULL;
+		}
 		set_socketinfo(new_s, new);
 		if ((getpeername(new_s, (struct sockaddr *) &remaddr, &rl)) != -1)
 		{
 
 			flags &= ~DCC_OFFER;
-			if (type != DCC_RAW)
+			/* Over TLS, DCC_CONNECT runs when the handshake is done */
+			if (type != DCC_RAW && !(flags & DCC_SSL))
 			{
 				int blah;
 				
@@ -693,7 +918,12 @@ DCC_List		*new_i;
 				}
 			}
 		}
-		if (dcc_types[type]->dcc_ops->open)
+		/*
+		 * A module's open, input, output and close hooks do their own
+		 * I/O on the descriptor and cannot speak TLS.  A DCC over TLS
+		 * does not use them; the hooks of the plain DCC types do.
+		 */
+		if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->open)
 			(*dcc_types[type]->dcc_ops->open)(new_s, type, new->remote.s_addr, ntohs(remaddr.sin_port));
 		if (type == DCC_REFILEREAD)
 			refileread_send_start(new_s, new);
@@ -709,6 +939,16 @@ DCC_List		*new_i;
 		set_socketflags(new_s, flags|type);
 		get_time(&new->starttime);
 		get_time(&new->lasttime);
+#ifdef HAVE_LIBSSL
+		if ((flags & DCC_SSL) && (why = dcc_tls_start(new_s, 1)))
+		{
+			dcc_tls_fail(new_s, why);
+			dcc_park(NULL, new_i);	/* a hook's caller may hold it (dcc_glist) */
+			reset_display_target();
+			from_server = ofs;
+			return NULL;
+		}
+#endif
 		dcc_park(NULL, new_i);	/* fjutjur (FJU-57): a hook's caller may hold it (dcc_glist) */
 	}
 	else
@@ -717,6 +957,13 @@ DCC_List		*new_i;
 		char *file = NULL;
 		char *Type;
 		unsigned short 	portnum = port;
+
+		if ((flags & DCC_TWOCLIENTS) && !dcc_offer_address(nick, &address))
+		{
+			reset_display_target();
+			from_server = ofs;
+			return NULL;
+		}
 
 		/* If a port isn't specified and random local ports is on
 		 * generate a random port to use.
@@ -788,20 +1035,7 @@ DCC_List		*new_i;
 				new->filename = m_strdup("_bxglobal");
 		}
 		new->filesize = filesize;
-#if 0
-		if (use_socks && get_string_var(SOCKS_HOST_VAR))
-		{
-			struct hostent *hp;
-			struct sockaddr_in socks;
-			unsigned long addr;
-			hp = gethostbyname(get_string_var(SOCKS_HOST_VAR));
-			memcpy(&socks, hp->h_addr, sizeof(hp->h_length));
-			addr = inet_addr(inet_ntoa(socks.sin_addr));
-			send_ctcp_booster(nick, Type, file, addr, portnum, filesize);
-		}
-		else
-#endif
-			send_ctcp_booster(nick, Type, file, ntohl(myip.sf_addr.s_addr), portnum, filesize);
+			send_ctcp_booster(nick, Type, file, address, portnum, filesize);
 		if (!doing_multi && !dcc_quiet)
 		{
 			if (filesize)
@@ -833,9 +1067,12 @@ int	new_s = -1;
 char	*nick = NULL;	
 unsigned long flags;
 DCC_int *n = NULL;
-SocketList *sa, *new_sa;
+SocketList *sa;
 void	(*func)(int) = dcc_chat_socketread;
 int	show;
+#ifdef HAVE_LIBSSL
+const char *why;
+#endif
 
 	sa = get_socket(s);
 	flags = sa->flags;
@@ -867,18 +1104,18 @@ int	show;
 	 */
 	set_socketinfo(s, NULL);
 
-	new_sa = get_socket(new_s);
 #ifdef HAVE_LIBSSL
-	if((flags & DCC_SSL) && SSL_dcc_create(new_sa, new_s, 0) < 0)
+	if ((flags & DCC_SSL) && (why = dcc_tls_start(new_s, 0)))
 	{
-		say("SSL_accept failed.");
-		SSL_show_errors();
 		close_socketread(s);	/* fjutjur (FJU-57): it no longer holds n */
+		dcc_tls_fail(new_s, why);
+		reset_display_target();
 		return;
 	}
 #endif
 
-	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
+	/* Over TLS, DCC_CONNECT runs when the handshake is done */
+	show = (flags & DCC_SSL) ? 0 : do_hook(DCC_CONNECT_LIST, "%s %s %s %d", nick, dcc_types[type]->name,
 		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port));
 	/* fjutjur (FJU-57): a DCC_CONNECT hook can close this DCC, which frees n */
 	if (get_socketinfo(new_s) != n)
@@ -898,7 +1135,7 @@ int	show;
 	get_time(&n->starttime);
 	close_socketread(s);
 
-	if (dcc_types[type]->dcc_ops->open)
+	if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->open)	/* see dcc_create() */
 		(*dcc_types[type]->dcc_ops->open)(new_s, type, n->remote.s_addr, ntohs(remaddr.sin_port));
 	reset_display_target();
 }
@@ -924,8 +1161,15 @@ void BX_dcc_chat_socketread(int s)
 		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);	
+#ifdef HAVE_LIBSSL
+	if (dcc_tls_pending(sl))
+	{
+		dcc_tls_handshake(s);
+		return;
+	}
+#endif
 	bufptr = tmp;
-	if (dcc_types[type]->dcc_ops->input)
+	if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->input)	/* see dcc_create() */
 		bytesread = (*dcc_types[type]->dcc_ops->input)(s, type, bufptr, 1, BIG_BUFFER_SIZE);
 	else
 #ifdef HAVE_LIBSSL
@@ -1054,9 +1298,16 @@ SocketList *sl;
 		nick = LOCAL_COPY(nick);
 	type = flags & DCC_TYPES;
 	sl = get_socket(s);
+#ifdef HAVE_LIBSSL
+	if (dcc_tls_pending(sl))
+	{
+		dcc_tls_handshake(s);
+		return;
+	}
+#endif
 
 	bufptr = tmp;
-	if (dcc_types[type]->dcc_ops->input)
+	if (!(flags & DCC_SSL) && dcc_types[type]->dcc_ops->input)	/* see dcc_create() */
 		bytesread = (*dcc_types[type]->dcc_ops->input) (type, s, bufptr, 1, BIG_BUFFER_SIZE);
 	else
 #ifdef HAVE_LIBSSL
@@ -1161,12 +1412,26 @@ char		thing = 0;
 	len = strlen(tmp);
 	my_encrypt(tmp, len, n->encrypt);
 
-	if (dcc_types[type]->dcc_ops->output)
+	if (!(s->flags & DCC_SSL) && dcc_types[type]->dcc_ops->output)	/* see dcc_create() */
 		(*dcc_types[type]->dcc_ops->output)(type, s->is_read, tmp, len);
 	else
 #ifdef HAVE_LIBSSL
 		if(s->ssl_fd)
-			SSL_write(s->ssl_fd, tmp, len);
+		{
+			int fd = s->is_read;
+
+			if (dcc_write(fd, tmp, len) != len)
+			{
+				/*
+				 * The chat cannot go on (see dcc_write()): close it
+				 * now, then say so.
+				 */
+				erase_dcc_info(fd, 0, NULL);
+				close_socketread(fd);
+				put_it("%s", convert_output_format("$G %RDCC%n $0 to $1 not sent: write failed, connection closed", "%s %s", dcc_types[type]->name, user));
+				return;
+			}
+		}
 		else
 #endif
 		if (write(s->is_read, tmp, len) != len)
@@ -1297,11 +1562,12 @@ static int parse_offer_params(const struct dcc_offer *offer,
 	*p_addr = strtoul(offer->address, NULL, 10);
 	*p_port = (unsigned short)strtoul(offer->port, NULL, 10);
 
-	if (*p_addr == 0 || *p_port < 1024)
+	/* 0.0.0.0 would connect to this host, 255.255.255.255 is broadcast. */
+	if (*p_addr == 0 || *p_addr == 0xffffffffUL || *p_port < 1024)
 	{
 		struct in_addr in;
 		in.s_addr = htonl(*p_addr);
-		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because of privileged port or zero address [$0:$1]", "%s %d", inet_ntoa(in), *p_port));
+		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because of privileged port or zero or broadcast address [$0:$1]", "%s %d", inet_ntoa(in), *p_port));
 		return 0;
 	}
 
@@ -1479,15 +1745,6 @@ static void dcc_bot_offer(const struct dcc_offer *offer, int server)
 	if (do_hook(DCC_REQUEST_LIST, "%s %s %s 0", n->user, dcc_types[Ctype]->name, n->filename))
 	{
 		show_dcc_offer(n, dcc_types[Ctype]->name);
-#if 0
-		if (p = get_string_var(BOT_PASSWORD_VAR))
-		{
-			if (encrypt && !strcmp(p, encrypt))
-				;/* do it */
-			message_from(NULL, LOG_CRAP);
-			return;
-		}
-#endif
 	}
 
 	n->dccnum = ++dcc_count;
@@ -1707,10 +1964,6 @@ void handle_dcc_offer(struct dcc_offer *offer)
 	if (offer->description)
 	{
 		char *c;
-#if defined(__EMX__) || defined(WINNT)
-		if ((c = strrchr(offer->description, '\\'))
-			offer->description = c + 1;
-#endif
 		if ((c = strrchr(offer->description, '/')))
 			offer->description = c + 1;
 		if (*offer->description == '.')
@@ -1858,13 +2111,7 @@ void dcc_chat(char *command, char *args)
 				put_it("%s", convert_output_format("$G %RDCC%n A previous DCC chat to $0 exists", "%s", nick));
 			new = (DCC_int *)s->info;
 			if (s->flags & DCC_WAIT)
-			{
-				send_ctcp_booster(nick, 
-					dcc_types[DCC_CHAT]->name, "chat", 
-					htonl(get_int_var(DCC_USE_GATEWAY_ADDR_VAR) ? get_server_uh_addr(from_server).sf_addr.s_addr : get_server_local_addr(from_server).sf_addr.s_addr), 
-					htons(s->port), new->filesize);
-				add_sockettimeout(s->is_read, 120, NULL);
-			}
+				dcc_repeat_request(s, nick, dcc_types[DCC_CHAT]->name, "chat");
 			continue;
 		}
 		if ((new = dcc_create(nick, "chat", passwd, 0, port? atol(port) : 0, bot?DCC_BOTMODE:DCC_CHAT, DCC_TWOCLIENTS|flags, start_dcc_chat)))
@@ -1893,9 +2140,6 @@ void close_dcc_file(int snum)
 	char lame_ultrix3[30];
 	char *tofrom = NULL;
 	char *filename, *p;
-#ifdef GUI
-	char *who;
-#endif
 
 	double xtime;
 	double xfer;
@@ -1949,16 +2193,10 @@ void close_dcc_file(int snum)
 			update_clock(GET_TIME), type_name, strip_path(filename), 
 			lame_ultrix2, tofrom, s->server, lame_ultrix3, lame_ultrix));
 
-#ifdef GUI
-	who = LOCAL_COPY(s->server);
-#endif
 	erase_dcc_info(snum, 0, NULL);
 	close_socketread(snum);
 	update_transfer();
 	update_all_status(current_window, NULL, 0);
-#ifdef GUI
-	gui_setfileinfo(filename, who, from_server);
-#endif
 	reset_display_target();
 }
 
@@ -2219,11 +2457,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 	char	FileBuf[BIG_BUFFER_SIZE+1];
 	struct	stat st;
 	
-#if defined(__EMX__) || defined(WINNT)
-	if (*filename == '/' || *filename == '\\')
-#else
 	if (*filename == '/')
-#endif
 		strncpy(FileBuf, filename, BIG_BUFFER_SIZE);
 	else if (*filename == '~')
 	{
@@ -2236,10 +2470,6 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 		strncpy(FileBuf, fullname, BIG_BUFFER_SIZE);	
 		new_free(&fullname);
 	}
-#if defined(__EMX__) || defined(WINNT)
-	else if (strlen(filename) > 3 && ( (*(filename+1) == ':') && (*(filename+2) == '/' || *(filename+2) == '\\')) )
-		strlcpy(FileBuf, filename, BIG_BUFFER_SIZE);
-#endif
 	else
 	{
 		if (!getcwd(FileBuf, BIG_BUFFER_SIZE))
@@ -2250,9 +2480,6 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 		strlcat(FileBuf, "/", BIG_BUFFER_SIZE);
 		strlcat(FileBuf, filename, BIG_BUFFER_SIZE);
 	}
-#if defined(__EMX__) || defined(WINNT)
-	convert_unix(FileBuf);
-#endif
 
 	if (strchr(FileBuf , '*'))
 	{
@@ -2288,10 +2515,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 					put_it("%s", convert_output_format("$G %RDCC%n A previous DCC send to $0 exists", "%s", nick));
 				new = (DCC_int *)s->info;
 				if (s->flags & DCC_WAIT)
-				{
-					send_ctcp_booster(nick, dcc_types[type]->name, filebuf, htonl(get_server_local_addr(from_server).sf_addr.s_addr), htons(s->port), new->filesize);
-					add_sockettimeout(s->is_read, 120, NULL);
-				}
+					dcc_repeat_request(s, nick, dcc_types[type]->name, filebuf);
 				continue;
 			}
 			if ((new = dcc_create(nick, filebuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
@@ -2331,10 +2555,7 @@ void real_file_send(char *nick, char *filename, char *passwd, char *port, int td
 			put_it("%s", convert_output_format("$G %RDCC%n A previous DCC send to $0 exists", "%s", nick));
 		new = (DCC_int *)s->info;
 		if (s->flags & DCC_WAIT)
-		{
-			send_ctcp_booster(nick, dcc_types[type]->name, FileBuf, htonl(get_server_local_addr(from_server).sf_addr.s_addr), htons(s->port), new->filesize);
-			add_sockettimeout(s->is_read, 120, NULL);
-		}
+			dcc_repeat_request(s, nick, dcc_types[type]->name, FileBuf);
 		return;
 	}
 	if ((new = dcc_create(nick, FileBuf, passwd, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
@@ -2539,9 +2760,6 @@ char *nick;
 				tmp = m_strdup(new->filename);
 			if (!(fullname = expand_twiddle(tmp)))
 				malloc_strcpy(&fullname, tmp);
-#if defined(WINNT) || defined(__EMX__)
-			convert_unix(fullname);
-#endif
 			s = find_dcc(nick, new->filename, NULL, DCC_FILEREAD, 1, -1, -1);	/* fjutjur (FJU-57): this offer, not any */
 			if ((new->file = bx_open_download(fullname, O_TRUNC | O_CREAT)) == -1 && s)
 			{
@@ -2741,7 +2959,7 @@ void dcc_glist(char *command, char *args)
 	DCC_List *c;
 	
 	reset_display_target();
-#if !defined(WINNT) && !defined(__EMX__) && (defined(LATIN1) || defined(CHARSET_CUSTOM))
+#if defined(LATIN1) || defined(CHARSET_CUSTOM)
 	charset_ibmpc();
 #endif
 	if (do_hook(DCC_HEADER_LIST, "%s %s %s %s %s %s %s", "Dnum","Type","Nick", "Status", "K/s", "File","Encrypt"))
@@ -2913,12 +3131,10 @@ void dcc_glist(char *command, char *args)
 			}
 		}
 	}
-#if !defined(WINNT) && !defined(__EMX__)
 #if defined(LATIN1)
 	charset_lat1();
 #elif defined(CHARSET_CUSTOM)
 	charset_cst();
-#endif
 #endif
 	if (count)
 		do_hook(DCC_POST_LIST, "%s %s %s %s %s %s %s", "DCCnum","Type","Nick", "Status", "K/s", "File","Encrypt");
@@ -2959,26 +3175,6 @@ register int type;
 	return active;
 }
 
-#if 0
-void dcc_renumber_active(void)
-{
-register int i;
-SocketList *s;
-DCC_int *n;
-int j = 1;
-
-	for (i = 0; i < get_max_fd() + 1; i++)
-	{
-		if (check_dcc_socket(i))
-		{
-			s = get_socket(i);
-			n = (DCC_int *)s->info;
-			n->dccnum = j++;
-		}
-	}
-	dcc_count = j;
-}
-#endif
 
 int check_dcc_list (char *name)
 {
@@ -3045,10 +3241,6 @@ register int		i = 0;
 
 			}		
 			strmopencat(transfer_buffer, BIG_BUFFER_SIZE, ltoa((int)perc), "% ", NULL);
-#if 0
-			sprintf(temp_str,"%d%% ",(int) perc);
-			strcat(transfer_buffer,temp_str);
-#endif
 		}
 		if (count++ > 9)
 			break;
@@ -3086,13 +3278,6 @@ register int		i = 0;
 static char * strip_path(char *str)
 {
 	char	*ptr;
-#if 0
-	char	*q;
-
-	q = str;
-	while ((q = strchr(q, ' ')))
-		*q = '_';
-#endif
 	if (dcc_paths)
 		return str;
 	ptr = strrchr(str,'/');
@@ -4040,6 +4225,10 @@ int open_listen_port(int s)
 
 	if (getsockname(s, (struct sockaddr *)&data_addr, &len) < 0)
 		return -1;
+	/* PORT names an IPv4 address.  The first 16 bytes of any other
+	 * kind of address are not one to bind or to send. */
+	if (data_addr.sin_family != AF_INET)
+		return -1;
 
 	data_addr.sin_port = 0;
 	if ((data_s = socket(AF_INET, SOCK_STREAM, 0)) < 0)
@@ -4222,11 +4411,7 @@ char *filename = NULL;
 		return;
 	close(data);
 
-#if defined(WINNT) || defined(__EMX__)
-	if ((p = strrchr(args, '/')) || (p = strrchr(args, '\\')))
-#else
 	if ((p = strrchr(args, '/')))
-#endif
 		filename = ++p;
 	else
 		filename = args;
@@ -4463,19 +4648,38 @@ SocketList *s;
 	if ((s = find_dcc(host, "ftpopen", NULL, DCC_FTPOPEN, 0, -1, -1)))
 	{
 		put_it("%s", convert_output_format("$G %GFTP%n A previous DCC FTP to $0 exists", "%s", host));
-		new_free(&host);
-		return;
+		goto failed;
 	}
 		
-#if defined(WINNT) || defined(__EMX__)
-	if ((snum = connect_by_number(host, &port, SERVICE_CLIENT, PROTOCOL_TCP, 0)) < 0)
+#ifdef IPV6
+	/*
+	 * The FTP code here is IPv4 only: it sends PORT and listens on an
+	 * IPv4 socket for the data.  Over an IPv6 control connection it
+	 * could log in and never transfer anything, so connect to an IPv4
+	 * address of the host or not at all.
+	 */
+	{
+		struct addrinfo hints = { 0 }, *res;
+		char ipv4[INET_ADDRSTRLEN];
+
+		hints.ai_family = AF_INET;
+		hints.ai_socktype = SOCK_STREAM;
+		if (getaddrinfo(host, NULL, &hints, &res) || !res)
+		{
+			put_it("%s", convert_output_format("$G %gFTP%n $0 has no IPv4 address, and FTP here needs one", "%s", host));
+			goto failed;
+		}
+		inet_ntop(AF_INET, &((struct sockaddr_in *)res->ai_addr)->sin_addr, ipv4, sizeof ipv4);
+		freeaddrinfo(res);
+		snum = connect_by_number(ipv4, &port, SERVICE_CLIENT, PROTOCOL_TCP, 1);
+	}
+	if (snum < 0)
 #else
 	if ((snum = connect_by_number(host, &port, SERVICE_CLIENT, PROTOCOL_TCP, 1)) < 0)
 #endif
 	{
 		put_it("%s", convert_output_format("$G %gFTP%n command failed connect", NULL, NULL));
-		new_free(&host);
-		return;
+		goto failed;
 	}
 	else
 	{
@@ -4501,6 +4705,12 @@ SocketList *s;
 	strcat(t_host, host);
 	addtabkey(t_host, "msg", 0);
 	return;
+
+	/* Nothing was handed on: free what was made for it. */
+failed:
+	new_free(&host);
+	new_free(&pass);
+	new_free(&dir);
 }
 
 
@@ -4642,102 +4852,6 @@ void dcc_raw_transmit (char *user, char *text, unsigned stxt_flags)
 	return;
 }
 
-#if 0
-/*
- * Usage: $listen(<port>)
- */
-char	*dcc_raw_listen (unsigned short port)
-{
-	DCC_list	*Client;
-	char		*PortName;
-
-	set_display_target(NULL, LOG_DCC);
-
-	if (port && port < 1025)
-	{
-		say("May not bind to a privileged port");
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-	PortName = ltoa(port);
-	Client = dcc_searchlist("raw_listen", PortName, 
-					DCC_RAW_LISTEN, 1, NULL, -1);
-
-	if (Client->flags & DCC_ACTIVE)
-	{
-		say("A previous DCC RAW_LISTEN on %s exists", PortName);
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	if ((Client->read = connect_by_number(NULL, &port, SERVICE_SERVER, PROTOCOL_TCP)) < 0)
-	{
-		say("Couldnt establish listening socket: [%d] %s", Client->read, strerror(errno));
-		Client->flags |= DCC_DELETE; 
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	new_open(Client->read);
-	get_time(&Client->starttime);
-	Client->local_port = port;
-	Client->flags |= DCC_ACTIVE;
-	Client->user = m_strdup(ltoa(Client->local_port));
-	set_display_target(NULL, LOG_CURRENT);
-
-	return m_strdup(Client->user);
-}
-
-
-/*
- * Usage: $connect(<hostname> <portnum>)
- */
-char	*dcc_raw_connect(char *host, u_short port)
-{
-	DCC_list	*Client;
-	char	*PortName;
-	struct	in_addr	address;
-	struct	hostent	*hp;
-
-	set_display_target(NULL, LOG_DCC);
-	if ((address.s_addr = inet_addr(host)) == (unsigned) -1)
-	{
-		if (!(hp = gethostbyname(host)))
-		{
-			say("Unknown host: %s", host);
-			set_display_target(NULL, LOG_CURRENT);
-			return m_strdup(empty_string);
-		}
-		memmove(&address, hp->h_addr, sizeof(address));
-	}
-	Client = dcc_searchlist(host, ltoa(port), DCC_RAW, 1, NULL, -1);
-	if (Client->flags & DCC_ACTIVE)
-	{
-		say("A previous DCC RAW to %s on %s exists", host, ltoa(port));
-		set_display_target(NULL, LOG_CURRENT);
-		return m_strdup(empty_string);
-	}
-
-	/* Sorry. The missing 'htons' call here broke $connect() */
-	Client->remport = htons(port);
-	memmove((char *)&Client->remote, (char *)&address, sizeof(address));
-	Client->flags = DCC_THEIR_OFFER | DCC_RAW;
-	if (!dcc_open(Client))
-	{
-		set_display_target(NULL, LOG_CURRENT);
-		return m_strdup(empty_string);
-	}
-
-	PortName = ltoa(Client->read);
-	Client->user = m_strdup(PortName);
-	if (do_hook(DCC_RAW_LIST, "%s %s E %d", PortName, host, port))
-            if (do_hook(DCC_CONNECT_LIST,"%s RAW %s %d",PortName, host, port))
-		say("DCC RAW connection to %s on %s via %d established", host, PortName, port);
-
-	set_display_target(NULL, LOG_CURRENT);
-	return m_strdup(PortName);
-}
-#endif
 
 char *dcc_raw_connect(char *host, u_short port)
 {
@@ -4746,48 +4860,6 @@ char *dcc_raw_connect(char *host, u_short port)
 
 char *dcc_raw_listen(int port)
 {
-#if 0
-	SocketList	*Client;
-	char		*PortName;
-
-	set_display_target(NULL, LOG_DCC);
-
-	if (port && port < 1025)
-	{
-		say("May not bind to a privileged port");
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	PortName = ltoa(port);
-	Client = find_dcc(PortName, NULL, "raw_listen", DCC_RAW_LISTEN, 1, 0, -1);	
-	Client = dcc_searchlist("raw_listen", PortName, 
-					DCC_RAW_LISTEN, 1, NULL, -1);
-
-	if (Client->flags & DCC_ACTIVE)
-	{
-		say("A previous DCC RAW_LISTEN on %s exists", PortName);
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	if ((Client->read = connect_by_number(NULL, &port, SERVICE_SERVER, PROTOCOL_TCP)) < 0)
-	{
-		say("Couldnt establish listening socket: [%d] %s", Client->read, strerror(errno));
-		Client->flags |= DCC_DELETE; 
-		set_display_target(NULL, LOG_CURRENT);
-		return NULL;
-	}
-
-	new_open(Client->read);
-	get_time(&Client->starttime);
-	Client->local_port = port;
-	Client->flags |= DCC_ACTIVE;
-	Client->user = m_strdup(ltoa(Client->local_port));
-	set_display_target(NULL, LOG_CURRENT);
-
-	return m_strdup(Client->user);
-#endif
 	return m_strdup("-1");
 }
 

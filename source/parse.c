@@ -47,7 +47,6 @@ CVS_REVISION(parse_c)
 #include "cset.h"
 #include "module.h"
 #include "hash2.h"
-#include "gui.h"
 #include "tcl_bx.h"
 #define MAIN_SOURCE
 #include "modval.h"
@@ -85,9 +84,6 @@ static	void	strip_modes (char *, char *, char *);
 BanList *ban_is_on_channel(register char *ban, register ChannelList *chan)
 {
 register BanList *bans = NULL;
-#if 0
-register BanList *eban = NULL;
-#endif	
 	for (bans = chan->bans; bans; bans = bans->next) 
 	{
 		if (wild_match(bans->ban, ban) || wild_match(ban, bans->ban))
@@ -96,16 +92,6 @@ register BanList *eban = NULL;
 			break;
 	}
 	return bans;
-#if 0
-	for (eban = chan->exemptbans; eban; eban = eban->next)
-	{
-		if (wild_match(eban->ban, ban) || wild_match(ban, eban->ban))
-			break;
-		else if (!my_stricmp(eban->ban, ban))
-			break;
-	}
-	return eban ? NULL : bans;
-#endif
 }
 
 BanList *eban_is_on_channel(register char *ban, register ChannelList *chan)
@@ -164,9 +150,6 @@ int check_auto_reply(char *str)
 
 	return 0;
 found_auto:
-#ifdef GUI
-	gui_activity(COLOR_HIGHLIGHT);
-#endif
 	return 1;
 }
 
@@ -240,14 +223,26 @@ int annoy_kicks(int list_type, char *to, char *from, char *ptr, NickList *nick)
 			malloc_sprintf(&buffer, "KICK %s %s :%s", to, from, "autokick for CAPS LOCK");
 		else if (strstr(ptr, "0000027fed"))
 		{
-			char *host = NULL, *p;
+			char *host = NULL, *p, *mask;
+			char line[BAN_LINE_SIZE];
 			malloc_strcpy(&host, FromUserHost);
 			if ((p = strchr(host, '@')))	/* fjutjur (FJU-57) */
 				*p++ = '\0';
-			send_to_server("MODE %s -o+b %s *!*%s", to, from, cluster(FromUserHost));
-			send_to_server("KICK %s %s :%s", to, from, "\002Zmodem rocks\002");
-			if (get_int_var(AUTO_UNBAN_VAR))
-				add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s *!*%s", from_server, to, cluster(FromUserHost)), NULL, current_window->refnum, "auto-unban");
+			/*
+			 * A mask that cannot be made whole is not sent; the
+			 * kick still is, but only to one whole nick.
+			 */
+			if (!ban_nick_ok(from))
+				say("The nick %s cannot be used in a KICK; not kicked or banned", from);
+			else if ((mask = cluster_ban(from, FromUserHost)) &&
+			    ban_line(line, to, from, 1, mask))
+			{
+				send_to_server("%s", line);
+				if (get_int_var(AUTO_UNBAN_VAR))
+					add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, to, mask), NULL, current_window->refnum, "auto-unban");
+			}
+			if (ban_nick_ok(from))
+				send_to_server("KICK %s %s :%s", to, from, "\002Zmodem rocks\002");
 			new_free(&host);
 			kick_em = 1;
 		}
@@ -428,9 +423,6 @@ ChannelList *tmp;
 		reset_display_target();
 	}
 	logmsg(LOG_TOPIC, from, 0, "%s %s", ArgList[0], ArgList[1] ? ArgList[1]:empty_string);
-#ifdef GUI
-	xterm_settitle();
-#endif
 	update_all_status(current_window, NULL, 0);
 }
 
@@ -783,9 +775,6 @@ static	void p_quit(char *from, char **ArgList)
 	update_all_status(current_window, NULL, 0);
 	new_free(&chanlist);
 	reset_display_target();
-#ifdef GUI
-	gui_update_nicklist(NULL);
-#endif
 }
 
 static int sping_reply(char *from, char *sping_dest, int server)
@@ -1164,17 +1153,28 @@ static	void p_channel(char *from, char **ArgList)
 						"\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a";
 					if (strpbrk(FromUserHost, lame_chars) && HAS_USERHOST(FromUserHost))	/* fjutjur (FJU-57) */
 					{
-						char *host = strchr(FromUserHost, '@') + 1;
-						send_to_server("MODE %s +b *!*@%s\r\nKICK %s %s :\002Lame Ident detected\002", chan->channel, cluster(host), chan->channel, from);
+						char *host = strchr(FromUserHost, '@') + 1, *mask;
+						char line[BAN_LINE_SIZE];
+
+						/*
+						 * A mask that cannot be made whole is not
+						 * sent; the kick still is, to one whole nick.
+						 */
+						if (!ban_nick_ok(from))
+							say("The nick %s cannot be used in a KICK; not kicked or banned", from);
+						else
+						{
+							if ((mask = cluster_ban(from, host)) &&
+							    ban_line(line, chan->channel, from, 0, mask))
+								send_to_server("%s", line);
+							send_to_server("KICK %s %s :\002Lame Ident detected\002", chan->channel, from);
+						}
 					}
 				}
 			}
 		}
 	}
 	reset_display_target();
-#ifdef GUI
-	gui_update_nicklist(channel);
-#endif
 	set_input_prompt(current_window, get_string_var(INPUT_PROMPT_VAR), 0);
 	update_all_status(current_window, NULL, 0);
 	notify_mark(from, FromUserHost, 1, 0);
@@ -1410,9 +1410,6 @@ do_nick_rename:
 		notify_mark(from, FromUserHost, 0, 0);
 		notify_mark(line, FromUserHost, 1, 0);
 	}
-#ifdef GUI
-	gui_update_nicklist(NULL);
-#endif
 }
 
 static int check_mode_change(NickList *nick, char type_mode, char *from, char *this_nick, char *channel)
@@ -1617,9 +1614,6 @@ static	void p_mode(char *from, char **ArgList)
 		}
 		update_all_status(current_window, NULL, 0);
 	}
-#ifdef GUI
-	gui_update_nicklist(target);
-#endif
 	reset_display_target();
 }
 
@@ -1796,9 +1790,6 @@ static	void p_kick(char *from, char **ArgList)
 	}
 	update_all_status(current_window, NULL, 0);
 	reset_display_target();
-#ifdef GUI
-	gui_update_nicklist(channel);
-#endif
 }
 
 static	void p_part(char *from, char **ArgList)
@@ -1841,9 +1832,6 @@ static	void p_part(char *from, char **ArgList)
 	update_all_status(current_window, NULL, 0);
 	update_input(UPDATE_ALL);
 	reset_display_target();
-#ifdef GUI
-	gui_update_nicklist(channel);
-#endif
 }
 
 static void rfc1459_odd (char *from, char *comm, char **ArgList)
@@ -2066,20 +2054,6 @@ void parse_server(char *orig_line)
 		return;
 #endif
 
-#if 0
-	if (translation)
-	{
-		unsigned char *q, *p;
-		int i = 0;
-		q = ArgList[0];
-		while (q && *q)
-		{
-			for (p = q; *p; p++)
-				*p = transToClient[(int)*p];
-			q = ArgList[++i];
-		}
-	}
-#endif
 
 	/*
 	 * I reformatted these in may '96 by using the output of /stats m

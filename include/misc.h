@@ -85,14 +85,26 @@ void putlog(int type, const char *chname, const char *format, ...);
 	void	add_mode_buffer ( char *, int);
 	void	flush_mode (ChannelList *);
 	void	flush_mode_all (ChannelList *);
-	void	add_mode (ChannelList *, char *, int, char *, char *, int);
+	int	add_mode (ChannelList *, char *, int, char *, char *, int);
 	int	delay_flush_all (void *, char *);
 	char	*clear_server_flags (char *);
 	char	*ban_it (char *, char *, char *, char *);
+	char	*cluster_ban (char *, char *);
+	int	ban_part_ok (const char *, const char *);
+	int	ban_nick_ok (const char *);
+	int	ban_userhost_ok (const char *);
+/* Bytes a nick, or a user or host, from the server must not hold in a mask */
+#define BAN_NICK_RESERVED	",!@*?"
+#define BAN_NICK_MAX		64	/* more than any server allows */
+#define BAN_USERHOST_RESERVED	",!@*?%\\"
+	int	ban_line (char *, const char *, const char *, int, const char *);
+/* A MODE line as ban_line() makes it: what the server code sends whole */
+#define BAN_LINE_SIZE (MAX_PROTOCOL_SIZE + 1)
 
 	void	log_toggle (int, ChannelList *);
 
 	char	*cluster (char *);
+extern	int	cluster_cut;
 
 	void    do_reconnect (char *);
 
@@ -107,9 +119,6 @@ char *get_signoffreason(const char *nick);
 	int	isme (char *);
 
 	char 		*BX_convert_output_format (const char *, const char *, ...);
-#ifdef GUI
-	char 		*convert_output_format2 (const char *);
-#endif
 void add_last_type(LastMsg *array, int size, const char *from, const char *uh, const char *to, const char *msg);
 	int		check_last_type (LastMsg *, int, char *, char *);
 	int		matchmcommand (char *, int);
@@ -151,9 +160,6 @@ int freadln(FILE *, char *, size_t);
 	int		BX_get_max_fd(void);
 	int		BX_set_socketwrite(int);
 	
-#ifdef GUI
-	void		scan_gui(fd_set *);
-#endif		
 
 #ifdef WANT_NSLOOKUP
 /*

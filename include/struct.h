@@ -10,9 +10,6 @@
 #ifndef STRUCT_H_
 #define STRUCT_H_
 
-#ifdef WINNT
-#include <windows.h>
-#endif
 
 #include "irc.h"
 #include "hash.h"
@@ -45,43 +42,6 @@ struct sockaddr_foobar
 #endif
 
 
-#ifdef GUI
-typedef struct _menuref {
-	int refnum, menuid;
-#if defined(__EMXPM__) || defined(WIN32)
-	HWND menuhandle;
-#elif defined(GTK)
-	GtkWidget *menuhandle;
-	char *menutext;
-	int checked;
-#endif
-	struct _menuref *next;
-} MenuRef;
-
-typedef struct _menu_item
-{
-	struct _menu_item	*next;
-	char			*name;
-	char			*alias;
-	char			*submenu;
-	int			menuid;
-	int			menutype;
-	int			refnum;
-} MenuList;                                
-
-typedef struct	_menu_struct
-{
-	struct _menu_struct	*next;
-	char			*name;
-	MenuList		*menuorigin;
-#if defined(__EMXPM__) || defined(WIN32)
-	HWND			sharedhandle;
-#elif defined(GTK)
-	GtkWidget		*sharedhandle;
-#endif
-	 MenuRef		*root;
-} MenuStruct;
-#endif
 
 
 typedef struct 
@@ -355,52 +315,6 @@ typedef struct _File_List {
 	time_t timequeue;
 } FileList;
 
-#if 0
-typedef	struct	DCC_struct
-{
-	struct DCC_struct *next;
-	char		*user;
-	char		*userhost;
-	unsigned int	flags;
-	int		read;
-	int		write;
-	int		file;
-
-	u_32int_t	filesize;
-
-	int		dccnum;
-	int		eof;
-	char		*description;
-	char		*othername;
-	struct in_addr	remote;
-	u_short		remport;
-	u_short		local_port;
-	u_32int_t	bytes_read;
-	u_32int_t	bytes_sent;
-
-	int				window_sent;
-	int				window_max;
-
-	int		in_dcc_chat;
-	int		echo;
-	int		in_ftp;
-	int		dcc_fast;
-	
-	
-	struct timeval	lasttime;
-	struct timeval	starttime;
-	char		*buffer;
-	char		*cksum;
-	char		*encrypt;
-	char		*dccbuffer;
-	
-	u_32int_t	packets_total;
-	u_32int_t	packets_transfer;
-	struct transfer_struct transfer_orders;
-	void (*dcc_handler) (struct DCC_struct *, char *);
-
-}	DCC_list;
-#endif
 
 /* Hold: your general doubly-linked list type structure */
 
@@ -800,46 +714,6 @@ typedef	struct	ScreenStru
 	int	li;
 	int	old_co;
 	int	old_li;
-#ifdef WINNT
-	HANDLE  hStdin;
-	HANDLE  hStdout;
-#endif
-#ifdef GUI
-	int     nicklist;
-#endif
-#if defined(__EMXPM__) || defined(WIN32)
-#ifndef WIN32
-	HVPS	hvps,
-			hvpsnick;
-#endif
-	HWND	hwndFrame,
-			hwndClient,
-			hwndMenu,
-			hwndLeft,
-			hwndRight,
-			hwndnickscroll,
-			hwndscroll;
-	int		VIO_font_width,
-			VIO_font_height,
-			spos, mpos, codepage;
-	char	aviokbdbuffer[256];
-#elif defined(GTK)
-	GtkWidget	*window,
-			*viewport,
-			*menubar,
-			*scroller,
-			*clist,
-			*scrolledwindow,
-			*box;
-	GdkFont			*font;
-	char            *fontname;
-	GtkAdjustment	*adjust;
-	GtkNotebookPage	*page;
-	gint		gtkio;
-	int 		pipe[2];
-	int 		maxfontwidth,
-				maxfontheight;
-#endif
 
 	char	*menu;		/* windows menu struct */
 

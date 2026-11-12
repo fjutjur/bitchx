@@ -539,11 +539,7 @@ CSetList *create_csets_for_channel(char *channel)
 	
 	tmp->log_level = m_strdup("ALL");	
 	set_msglog_channel_level(cset_array, tmp); 
-#if defined(WINNT) || defined(__EMX__)
-	tmp->channel_log_file = m_sprintf("~/bx-conf/%s.log", channel+1);
-#else
 	tmp->channel_log_file = m_sprintf("~/.BitchX/%s.log", channel+1);
-#endif
 	tmp->set_joinflood = get_int_var(JOINFLOOD_VAR);
 	tmp->set_joinflood_time = get_int_var(JOINFLOOD_TIME_VAR);
 	tmp->set_ctcp_flood_ban = get_int_var(CTCP_FLOOD_BAN_VAR);
@@ -1157,15 +1153,4 @@ ChannelList *chan;
 	}
 }
 
-#ifdef GUI
-CSetArray *return_cset_var(int nummer)
-{
-   return &cset_array[nummer];
-}
-
-WSetArray *return_wset_var(int nummer)
-{
-   return &wset_array[nummer];
-}
-#endif
 

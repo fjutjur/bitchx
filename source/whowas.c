@@ -402,9 +402,6 @@ int count = 0;
 int hook = 0;
 time_t ltime = now;
 	reset_display_target();
-#if 0
-	hook = show_wholeft_hashtable(&whowas_splitin_list, ltime, &count, &hook, "SplitList");
-#endif
 	hook = show_wholeft_hashtable(&whowas_userlist_list, ltime, &count, &hook, "Splitin");
 	hook = show_wholeft_hashtable(&whowas_reg_list, ltime, &count, &hook, "Splitin");
 	if (count && hook && fget_string_var(FORMAT_WHOLEFT_FOOTER_FSET))

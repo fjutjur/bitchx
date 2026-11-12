@@ -1183,7 +1183,7 @@ int idx = 0;
 	strlcpy(s, argv[2], sizeof s - 1);
 	strlcat(s, "\n", sizeof s);
 	idx = atoi(argv[1]);
-	send(idx, s, strlen(s), 0);
+	dcc_write(idx, s, strlen(s));
 	return TCL_OK;
 }
 
@@ -1199,7 +1199,7 @@ SocketList *s = NULL;
 		return TCL_ERROR;
 	}
 	malloc_sprintf(&msg, "zapf %s %s %s\n", get_server_nickname(from_server), argv[1], argv[2]);
-	send(s->is_read, msg, strlen(msg), 0);
+	dcc_write(s->is_read, msg, strlen(msg));
 	new_free(&msg);
 	return TCL_OK;
 }
@@ -1215,9 +1215,9 @@ SocketList *s;
 	{
 		if (!check_dcc_socket(i))
 			continue;
-		s = get_socketinfo(i);
-		if (((s->flags & DCC_TYPES) == DCC_BOTMODE) && (s->is_read != -1))
-			send(s->is_read, msg, strlen(msg), 0);
+		s = get_socket(i);	/* the socket, not its DCC_int */
+		if ((s->flags & DCC_TYPES) == DCC_BOTMODE)
+			dcc_write(i, msg, strlen(msg));
 	}
 	new_free(&msg);
 	return TCL_OK;
@@ -1442,10 +1442,6 @@ cmd_t *cc=NULL;
 
 int flags_needed(unsigned long atr, unsigned long needed)
 {
-#if 0
-	if (atr & ADD_OWNER) return 1;
-	if (atr & ADD_MASTER) return 1;
-#endif
 	if ((atr & needed) == needed) return 1;
 	return 0;
 }
@@ -1489,12 +1485,6 @@ int f=0,atrok,x;
 							atrok = flags_needed(atr, tt->flags_needed);
 						else
 							atrok = ((atr & tt->flags_needed) == tt->flags_needed);
-#if 0
-						if (match_type & BIND_HAS_BUILTINS)
-							atrok= (atr > tt->flags_needed);
-						else 
-							atrok= (atr >= tt->flags_needed);
-#endif
 						if ((!(match_type&BIND_USE_ATTR)) || atrok)
 						{
 							cnt++; 
@@ -1510,10 +1500,6 @@ int f=0,atrok,x;
 						atrok = flags_needed(atr, tt->flags_needed);
 					else
 						atrok = ((atr & tt->flags_needed) == tt->flags_needed);
-#if 0
-					else 
-						atrok=(atr >= tt->flags_needed);
-#endif
 					if ((!(match_type&BIND_USE_ATTR)) || atrok) 
 					{
 						cnt++; 
@@ -1682,14 +1668,6 @@ int check_tcl_dcc(char *cmd, char *nick, char *host, int idx)
 	info = get_socketinfo(idx);
 	if (info->ul)
 		atr = info->ul->flags;
-#if 0		
-	if ((n = lookup_userlevelc("*", host, "*", NULL)))
-	{
-		DCC_int *info;
-		info = get_socketinfo(idx);
-		atr = n->flags;
-	}
-#endif
 	if (!cmd || !*cmd)
 		return 0;
 	c = next_arg(cmd, &cmd);
@@ -2030,26 +2008,6 @@ void check_tcl_chat(char *from,int chan,char *text)
 	check_tcl_bind(&H_chat,text,0," $_n $_a $_aa",MATCH_MASK|BIND_STACKABLE, NULL);
 }
 
-#if 0
-void check_tcl_link(bot,via)
-char *bot,*via;
-{
-
-	
-	Tcl_SetVar(tcl_interp,"_n",bot,TCL_GLOBAL_ONLY);
-	Tcl_SetVar(tcl_interp,"_a",via,TCL_GLOBAL_ONLY);
-	check_tcl_bind(&H_link,bot,0," $_n $_a",MATCH_MASK|BIND_STACKABLE,NULL);
-}
-
-void check_tcl_disc(bot)
-char *bot;
-{
-
-	
-	Tcl_SetVar(tcl_interp,"_n",bot,TCL_GLOBAL_ONLY);
-	check_tcl_bind(&H_disc,bot,0," $_n",MATCH_MASK|BIND_STACKABLE,NULL);
-}
-#endif
 
 void check_tcl_split(char *nick,char *uhost,char *hand,char *chname)
 {
@@ -2087,21 +2045,6 @@ UserList *n;
 		MATCH_MASK|BIND_USE_ATTR|BIND_STACKABLE,NULL);
 }
 
-#if 0
-int check_tcl_filt(idx,text)
-int idx; char *text;
-{
-  char s[10]; int x,atr;
-
-	
-	atr=get_attr_handle(dcc[idx].nick); snprintf(s, sizeof s, "%d", dcc[idx].sock);
-	Tcl_SetVar(tcl_interp,"_n",s,TCL_GLOBAL_ONLY);
-	Tcl_SetVar(tcl_interp,"_a",text,TCL_GLOBAL_ONLY);
-	x=check_tcl_bind(&H_filt,text,atr," $_n $_a",
-		MATCH_MASK|BIND_USE_ATTR|BIND_STACKABLE|BIND_WANTRET,NULL);
-	return (x==BIND_EXEC_LOG);
-}
-#endif
 
 void check_tcl_tand(char *nick, char *opcode, char *param)
 {

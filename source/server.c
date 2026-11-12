@@ -7,11 +7,6 @@
  *
  * See the COPYRIGHT file, or do a HELP IRCII COPYRIGHT 
  */
-#ifdef IRIX
-#define _HAVE_SIN_LEN 1
-#define _HAVE_SA_LEN 1
-#define MAXDNAME 100
-#endif
 
 #include "irc.h"
 static char cvsrevision[] = "$Id$";
@@ -53,9 +48,6 @@ CVS_REVISION(server_c)
 #endif
 
 
-#ifdef IRIX
-#undef sa_len
-#endif
 
 static	char *	set_umode (int du_index);
 
@@ -66,6 +58,21 @@ static const char umodes[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWX
 
 /* number_of_servers: in the server list */
 static	int	number_of_servers = 0;
+
+#ifdef NON_BLOCKING_CONNECTS
+/*
+ * For each server_list slot: the addresses of a pending connect that have
+ * not been tried yet, and when the current one has had its share of
+ * CONNECT_TIMEOUT.  This is kept beside the list, not in Server: loaded
+ * modules index the list with the Server they were compiled with, so its
+ * size must not change.  Resized and shifted together with server_list.
+ */
+typedef struct {
+	struct connect_alt *alt;
+	struct timeval time;
+} ServerAlt;
+static	ServerAlt *server_alt = NULL;
+#endif
 /* A diagnostic hook may close, delete or replace the server at a refnum. */
 static unsigned long server_slot_change = 0;
 
@@ -114,7 +121,7 @@ unsigned long next_server_slot_stamp(void)
 		dgets_errno;
 	int	identd = -1;
 
-#if defined(WINNT) || defined(__EMX__) || defined(__CYGWIN__) || defined(WANT_IDENTD)
+#if defined(__CYGWIN__) || defined(WANT_IDENTD)
 	int	already_identd = 0;
 #endif
 
@@ -240,6 +247,9 @@ void	BX_close_server (int cs_index, char *message)
 	/* fjutjur (FJU-57): free it even when the socket is already closed */
 	tls_drop(cs_index);
 #endif
+#ifdef NON_BLOCKING_CONNECTS
+	connect_alt_free(&server_alt[cs_index].alt);
+#endif
 	if (server_list[cs_index].write > -1)
 		new_close(server_list[cs_index].write);
 	if (server_list[cs_index].read > -1)
@@ -247,7 +257,7 @@ void	BX_close_server (int cs_index, char *message)
 	server_list[cs_index].write = server_list[cs_index].read = -1;
 	if (identd != -1)
 		set_socketflags(identd, 0);
-#if defined(WINNT) || defined(__EMX__) || defined(CYGWIN) || defined(WANT_IDENTD)
+#if defined(WANT_IDENTD)
 	already_identd = 0;
 #endif
 }
@@ -332,6 +342,10 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 			deadline.tv_sec += get_int_var(CONNECT_TIMEOUT_VAR);
 			if (time_cmp(wake_time, &deadline) > 0)
 				*wake_time = deadline;
+			/* Earlier, if another address is waiting for its turn. */
+			if (server_alt[i].alt &&
+			    time_cmp(wake_time, &server_alt[i].time) > 0)
+				*wake_time = server_alt[i].time;
 		}
 #endif
 		if (is_server_connected(i))
@@ -502,6 +516,90 @@ static void reconnect_server(int servernum)
 	try_connect(servernum, server_list[servernum].old_server);
 }
 
+/* Record the local address of a server's socket. */
+static void server_local_address(int server, int des)
+{
+	struct sockaddr_foobar *localaddr = &server_list[server].local_sockname;
+	socklen_t address_len = sizeof(struct sockaddr_foobar);
+
+	memset(localaddr, 0, sizeof(*localaddr));
+	getsockname(des, (struct sockaddr *) localaddr, &address_len);
+	if ((server_list[server].local_addr.sf_family = localaddr->sf_family) == AF_INET)
+		memcpy(&server_list[server].local_addr.sf_addr, &localaddr->sf_addr, sizeof(struct in_addr));
+#ifdef IPV6
+	else
+		memcpy(&server_list[server].local_addr.sf_addr6, &localaddr->sf_addr6, sizeof(struct in6_addr));
+#endif
+}
+
+#ifdef NON_BLOCKING_CONNECTS
+/*
+ * While other addresses of a pending connect are waiting, the current one
+ * gets an equal share of what is left of CONNECT_TIMEOUT, so that an
+ * address that never answers cannot use all of it.  The share is not
+ * rounded to whole seconds: with more addresses than seconds, each must
+ * still get its turn.
+ */
+static void server_address_deadline(int i)
+{
+	int timeout = get_int_var(CONNECT_TIMEOUT_VAR);
+	double share;
+	long usec;
+
+	get_time(&server_alt[i].time);
+	if (timeout <= 0 || !server_alt[i].alt)
+		return;
+	share = (timeout - time_since(&server_list[i].connect_time)) /
+		(connect_alt_left(server_alt[i].alt) + 1);
+	if (share <= 0)
+		return;
+	/* A day at most, which a 32-bit time_t can add to the clock. */
+	if (share > 86400)
+		share = 86400;
+	usec = server_alt[i].time.tv_usec + (long)((share - (long)share) * 1000000);
+	server_alt[i].time.tv_sec += (long)share + usec / 1000000;
+	server_alt[i].time.tv_usec = usec % 1000000;
+}
+
+/*
+ * The pending TCP connect of server i failed, or used up its share of the
+ * time.  Go on to the next address its name resolved to, if there is one.
+ * The entry, its name and its descriptor number stay the same, so a TLS
+ * certificate is still checked against the name the user asked for.
+ * Returns 0 when nothing new was started.
+ */
+static int server_next_address(int i)
+{
+	int des = server_list[i].write;
+
+	if (!server_alt[i].alt)
+		return 0;
+	/* Only a TCP connect that is still pending can be replaced. */
+	if (!server_list[i].connect_wait || des < 0 || server_list[i].read != des
+#ifdef HAVE_LIBSSL
+	    || server_list[i].ssl_fd
+#endif
+	   )
+	{
+		connect_alt_free(&server_alt[i].alt);
+		return 0;
+	}
+	if (connect_next_address(des, &server_alt[i].alt) < 0)
+		return 0;
+	server_local_address(i, des);
+	server_address_deadline(i);
+	return 1;
+}
+
+/* Has the address server i is connecting to used up its share of the time? */
+static int server_address_expired(int i)
+{
+	return server_alt[i].alt && server_list[i].connect_wait &&
+		get_int_var(CONNECT_TIMEOUT_VAR) > 0 &&
+		time_since(&server_alt[i].time) >= 0;
+}
+#endif
+
 /* Check for a nonblocking connection that has been around
  * for more than CONNECT_TIMEOUT_VAR seconds without connecting
  */
@@ -523,6 +621,7 @@ static void scan_nonblocking(void)
 #ifdef HAVE_LIBSSL
 			tls_drop(i);	/* fjutjur (FJU-57): don't reuse a stale handshake */
 #endif
+			connect_alt_free(&server_alt[i].alt);
 			if (server_list[i].read > -1)
 				new_close(server_list[i].read);
 			if (server_list[i].write > -1)
@@ -534,7 +633,7 @@ static void scan_nonblocking(void)
 }
 #endif
 
-void	do_idle_server (void)
+static void	idle_servers (void)
 {
 	int i;
 
@@ -579,6 +678,26 @@ void	do_idle_server (void)
 			}
 		}
 	}
+}
+
+/*
+ * The main loop calls this when select() timed out.  No socket has anything
+ * to report then, so an address that has had its share of CONNECT_TIMEOUT
+ * can give way to the next at once.  do_server() does the same, but only
+ * after it has dealt with what select() reported for the socket.
+ */
+void	do_idle_server (void)
+{
+	idle_servers();
+#ifdef NON_BLOCKING_CONNECTS
+	{
+		int i;
+
+		for (i = 0; i < number_of_servers; i++)
+			if (server_address_expired(i))
+				server_next_address(i);
+	}
+#endif
 }
 
 #ifdef HAVE_LIBSSL
@@ -660,6 +779,9 @@ static int finish_tls_connect(int refnum)
  */
 static int finalize_server_connect(int refnum, int c_server)
 {
+#ifdef NON_BLOCKING_CONNECTS
+	connect_alt_free(&server_alt[refnum].alt);
+#endif
 	if (serv_open_func)
 		(*serv_open_func)(refnum, server_list[refnum].local_addr, server_list[refnum].port);
 	if ((c_server > -1) && (c_server != refnum))
@@ -872,7 +994,7 @@ void	do_server (fd_set *rd, fd_set *wr)
 		i;
 
 	/* Process server timeouts */
-	do_idle_server();
+	idle_servers();
 
 	for (i = 0; i < number_of_servers; i++)
 	{
@@ -888,6 +1010,14 @@ void	do_server (fd_set *rd, fd_set *wr)
 			 * leaves it in the fd set forever; SO_ERROR completes the check. */
 			if (getsockopt(des, SOL_SOCKET, SO_ERROR, &socket_error, &error_len) < 0)
 				socket_error = errno;
+			/* Not a failure yet if the name has another address.  What
+			 * rd and wr say was about the socket that is now replaced. */
+			if (socket_error && server_next_address(i))
+			{
+				FD_CLR(des, rd);
+				FD_CLR(des, wr);
+				continue;
+			}
 			if (socket_error)
 			{
 				int try_once = server_list[i].try_once;
@@ -915,7 +1045,17 @@ void	do_server (fd_set *rd, fd_set *wr)
 			/* SO_ERROR can be zero while connect is still in progress.
 			 * Only a peer address proves that the TCP socket is connected. */
 			if (getpeername(des, (struct sockaddr *)&peer_addr, &peer_len) < 0)
+			{
+				/* new_select() returns without select() when input is
+				 * buffered, with wr as it was given: a socket still
+				 * connecting gets here then, and its time is up all the same. */
+				if (server_address_expired(i) && server_next_address(i))
+				{
+					FD_CLR(des, rd);
+					FD_CLR(des, wr);
+				}
 				continue;
+			}
 #ifdef HAVE_LIBSSL
 			if (!server_list[i].ssl_fd || server_list[i].ssl_error == SSL_ERROR_WANT_WRITE)
 			{
@@ -927,6 +1067,22 @@ void	do_server (fd_set *rd, fd_set *wr)
 #ifdef HAVE_LIBSSL
 			}
 #endif
+		}
+		/*
+		 * Only now, with what select() reported for its socket dealt with,
+		 * does an address that has had its share of CONNECT_TIMEOUT give
+		 * way: one that has just connected is kept.  rd and wr describe
+		 * the socket that is replaced, not the new one.
+		 */
+		if (i < number_of_servers && server_address_expired(i))
+		{
+			des = server_list[i].write;
+			if (server_next_address(i))
+			{
+				FD_CLR(des, rd);
+				FD_CLR(des, wr);
+				continue;
+			}
 		}
 #endif
 		/* A connection diagnostic hook may have deleted this entry. */
@@ -1100,24 +1256,6 @@ extern	int	BX_find_in_server_list (char *server, int port)
 			continue;
 		}
 
-#if 0
-#define MATCH_WITH_COMPLETION(n1, n2) 			\
-{							\
-	size_t l1 = strlen(n1);				\
-	size_t l2 = strlen(n2);				\
-	size_t l3 = l1 > l2 ? l2 : l1;			\
-							\
-	if (!my_strnicmp(n1, n2, l3))			\
-		return i;				\
-}
-
-
-		MATCH_WITH_COMPLETION(server, server_list[i].name);
-		
-		if (!server_list[i].itsname)
-			continue;
-		MATCH_WITH_COMPLETION(server, server_list[i].itsname);
-#endif
 		/*
 		 * Try to avoid unnecessary string compares. Only compare
 		 * the first part of the string if there's not already a
@@ -1261,6 +1399,10 @@ extern int default_swatch;
 		from_server = number_of_servers++;
 		RESIZE(server_list, Server, number_of_servers+1);
 		memset(&server_list[from_server], 0, sizeof(Server));		
+#ifdef NON_BLOCKING_CONNECTS
+		RESIZE(server_alt, ServerAlt, number_of_servers+1);
+		memset(&server_alt[from_server], 0, sizeof(ServerAlt));
+#endif
 		server_list[from_server].tls_slot_change = ++server_slot_change;
 		server_list[from_server].name = m_strdup(server);
 		if (snetwork)
@@ -1314,14 +1456,24 @@ extern int default_swatch;
 	}
 }
 
+/* A refnum kept somewhere, after entry "deleted" has gone: the entries
+ * after it have moved down one, and one that was it is no more. */
+static void server_refnum_deleted(int *refnum, int deleted)
+{
+	if (*refnum == deleted)
+		*refnum = -1;
+	else if (*refnum > deleted)
+		(*refnum)--;
+}
+
 void 	remove_from_server_list (int i)
 {
 	Window	*tmp = NULL;
+	QueueSend **queued;
+	int	j;
 
 	if (i < 0 || i >= number_of_servers)
 		return;
-
-	say("Deleting server [%d]", i);
 
 	clean_server_queues(i);
 
@@ -1357,8 +1509,15 @@ void 	remove_from_server_list (int i)
 	}
 
 	memmove(&server_list[i], &server_list[i + 1], (number_of_servers - i - 1) * sizeof(Server));
+#ifdef NON_BLOCKING_CONNECTS
+	connect_alt_free(&server_alt[i].alt);
+	memmove(&server_alt[i], &server_alt[i + 1], (number_of_servers - i - 1) * sizeof(ServerAlt));
+#endif
 	number_of_servers--;
 	RESIZE(server_list, Server, number_of_servers);
+#ifdef NON_BLOCKING_CONNECTS
+	RESIZE(server_alt, ServerAlt, number_of_servers);
+#endif
 	if (parsing_server_index == i)
 		parsing_server_index = -1;
 	else if (parsing_server_index > i)
@@ -1367,6 +1526,36 @@ void 	remove_from_server_list (int i)
 		last_server = -1;
 	else if (last_server > i)
 		--last_server;
+
+	/*
+	 * Entries refer to each other by refnum: a pending change keeps the
+	 * server it replaces (c_server, from_server), a reconnect the one
+	 * it came from (old_server) and the one asked for (req_server).
+	 */
+	for (j = 0; j < number_of_servers; j++)
+	{
+		server_refnum_deleted(&server_list[j].old_server, i);
+		server_refnum_deleted(&server_list[j].req_server, i);
+#ifdef NON_BLOCKING_CONNECTS
+		server_refnum_deleted(&server_list[j].c_server, i);
+		server_refnum_deleted(&server_list[j].from_server, i);
+#endif
+	}
+	/* Lines queued for the deleted server go; the others follow theirs. */
+	for (queued = &serverqueue; *queued; )
+	{
+		if ((*queued)->server == i)
+		{
+			QueueSend *gone = *queued;
+
+			*queued = gone->next;
+			new_free(&gone->buffer);
+			new_free(&gone);
+			continue;
+		}
+		server_refnum_deleted(&(*queued)->server, i);
+		queued = &(*queued)->next;
+	}
 
 	/* update all he structs with server in them */
 	channel_server_delete(i);
@@ -1382,6 +1571,8 @@ void 	remove_from_server_list (int i)
 	while ((traverse_all_windows(&tmp)))
 		if (tmp->server > i)
 			tmp->server--;
+	/* Last: a hook on the message may delete servers in turn. */
+	say("Deleting server [%d]", i);
 }
 
 
@@ -1689,11 +1880,7 @@ void write_server_file (char *servers_file)
 		return;
 	}
 
-#if defined(WINNT) || defined(__EMX__)
-	malloc_strcpy(&file_path, "~/irc-serv");
-#else
 	malloc_strcpy(&file_path, "~/.ircservers");
-#endif
 	expanded = expand_twiddle(file_path);
 	write_server_list(expanded);
 	new_free(&file_path);
@@ -1711,12 +1898,14 @@ void write_server_file (char *servers_file)
  *
  * This version of connect_to_server() connects directly to a server 
  */
-static	int	connect_to_server_direct (char *server_name, int port)
+static	int	connect_to_server_direct (char *server_name, int port, unsigned long stamp)
 {
-	int		new_des;
+	int		new_des, refnum;
 	struct sockaddr_foobar	*localaddr;
-	socklen_t	address_len;
 	unsigned short	this_sucks;
+#ifdef NON_BLOCKING_CONNECTS
+	struct connect_alt *alt = NULL;
+#endif
 
 
 #ifdef WDIDENT
@@ -1732,8 +1921,6 @@ static	int	connect_to_server_direct (char *server_name, int port)
 
 	oper_command = 0;
 	errno = 0;
-	localaddr = &server_list[from_server].local_sockname;
-	memset(localaddr, 0, sizeof(*localaddr));
 	this_sucks = (unsigned short)port;
 
 
@@ -1771,12 +1958,21 @@ noidentwd:
 #endif
 
 #ifdef NON_BLOCKING_CONNECTS
-	new_des = connect_by_number(server_name, &this_sucks, SERVICE_CLIENT, PROTOCOL_TCP, 1);
+	new_des = connect_by_number_alt(server_name, &this_sucks, SERVICE_CLIENT, PROTOCOL_TCP, 1, &alt);
 #else
 	new_des = connect_by_number(server_name, &this_sucks, SERVICE_CLIENT, PROTOCOL_TCP, 0);
 #endif
 
 	port = this_sucks;
+
+	/* select() and new_open() take only descriptors below FD_SETSIZE. */
+	if (new_des >= FD_SETSIZE)
+	{
+#ifdef NON_BLOCKING_CONNECTS
+		connect_alt_free(&alt);
+#endif
+		close(new_des), errno = EMFILE, new_des = -1;
+	}
 
 	if (new_des < 0)
 	{
@@ -1793,17 +1989,26 @@ noidentwd:
 		return (-1);
 	}
 
-	if (*server_name != '/')
+	/* A SOCKS proxy's messages can run a hook that deletes, closes or
+	 * replaces the entry, or moves it to another refnum. */
+	if ((refnum = find_server_slot(stamp)) < 0)
 	{
-		address_len = sizeof(struct sockaddr_foobar);
-		getsockname(new_des, (struct sockaddr *) localaddr, &address_len);
-		if ((server_list[from_server].local_addr.sf_family = localaddr->sf_family) == AF_INET)
-			memcpy(&server_list[from_server].local_addr.sf_addr, &localaddr->sf_addr, sizeof(struct in_addr));
-#ifdef IPV6
-		else
-			memcpy(&server_list[from_server].local_addr.sf_addr6, &localaddr->sf_addr6, sizeof(struct in6_addr));
+		close(new_des);
+#ifdef NON_BLOCKING_CONNECTS
+		connect_alt_free(&alt);
 #endif
-       	}
+#ifdef WDIDENT
+		if(candofilestuff)
+			remove(lockfile);
+#endif
+		return (-1);
+	}
+	from_server = refnum;
+	localaddr = &server_list[from_server].local_sockname;
+	memset(localaddr, 0, sizeof(*localaddr));
+
+	if (*server_name != '/')
+		server_local_address(from_server, new_des);
 #ifdef WDIDENT
 	if(candofilestuff && (fp = fopen(lockfile, "w")) )
 	{
@@ -1813,7 +2018,6 @@ noidentwd:
 	}
 #endif
 
-	update_all_status(current_window, NULL, 0);
 	/*
 	 * fjutjur (FJU-57): server_name is the entry's own name: find that
 	 * entry, not one whose name merely starts with it or whose server
@@ -1822,6 +2026,10 @@ noidentwd:
 	server_match_exact = 1;
 	add_to_server_list(server_name, port, NULL, NULL, NULL, 0, 1);
 	server_match_exact = 0;
+#ifdef NON_BLOCKING_CONNECTS
+	connect_alt_free(&server_alt[from_server].alt);
+	server_alt[from_server].alt = alt;
+#endif
 
 	server_list[from_server].closing = 0;
 	if (port)
@@ -1845,6 +2053,7 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	char *sname;
 	int sport;
 	int conn;
+	unsigned long stamp, c_stamp = 0;
 	if (refnum < 0 || refnum >= number_of_servers)
 	{
 		say("Connecting to refnum %d.  That makes no sense.", refnum);
@@ -1853,10 +2062,10 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 #ifndef HAVE_LIBSSL
 	if (get_server_ssl(refnum))
 	{
-		say("TLS: refusing %s: this BitchX was built without TLS", server_list[refnum].name);
 		server_list[refnum].tls_refused = 1;
 		server_list[refnum].tls_refusal_seq = ++tls_refusal_count;
 		tls_last_attempt_refused = 1;
+		say("TLS: refusing %s: this BitchX was built without TLS", server_list[refnum].name);
 		return -1;
 	}
 #endif
@@ -1880,8 +2089,16 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	if (server_list[refnum].read == -1)
 		tls_last_attempt_refused = 0;	/* a new attempt; see get_server_tls_refused() */
 
-	sname = server_list[refnum].name;
+	/*
+	 * A message below can run a hook that deletes, closes or replaces
+	 * this entry or c_server, or moves them to other refnums.  Keep a
+	 * copy of the name and find both again by their stamps after each.
+	 */
+	sname = LOCAL_COPY(server_list[refnum].name);
 	sport = server_list[refnum].port;
+	stamp = server_list[refnum].tls_slot_change;
+	if (c_server > -1 && c_server < number_of_servers)
+		c_stamp = server_list[c_server].tls_slot_change;
 
 	if (server_list[refnum].read == -1)
 	{
@@ -1891,13 +2108,20 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 		tls_forget_refusal(sname, sport); /* a new attempt supersedes the old certificate */
 		from_server = refnum;
 		say("Connecting to port %d of server %s [refnum %d]", sport, sname, refnum);
-		conn = connect_to_server_direct(sname, sport);
+		if ((refnum = find_server_slot(stamp)) < 0)
+			return -2;
+		from_server = refnum;
+		conn = connect_to_server_direct(sname, sport, stamp);
 
+		if ((refnum = find_server_slot(stamp)) < 0)
+			return -2;
 		if (conn)
 			return -1;
+		c_server = find_server_slot(c_stamp);
 
 		get_time(&server_list[refnum].connect_time);
 #ifdef NON_BLOCKING_CONNECTS
+		server_address_deadline(refnum);
 		server_list[refnum].connect_wait = 1;
 		server_list[refnum].c_server = c_server;
 		server_list[refnum].from_server = from_server;
@@ -1912,6 +2136,8 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	else
 	{
 		say("Connected to port %d of server %s", sport, sname);
+		if ((refnum = find_server_slot(stamp)) < 0)
+			return -2;
 		from_server = refnum;
 	}
 	reset_display_target();
@@ -2045,7 +2271,8 @@ void	try_connect (int server, int old_server)
 			set_display_target_by_winref(server_list[server].server_change_refnum);
 
 		set_server_old_server(server, old_server);
-		if (connect_to_server_by_refnum(server, old_server))
+		/* -2: a hook removed the entry; the refnum is someone else's now. */
+		if (connect_to_server_by_refnum(server, old_server) == -1)
 			set_server_reconnect(server, 1);
 	}
 	else
@@ -3541,7 +3768,7 @@ BUILT_IN_COMMAND(evalserver)
 	}
 }
 
-#if defined(WINNT) || defined(__EMX__) || defined(__CYGWIN__) || defined(WANT_IDENTD)
+#if defined(__CYGWIN__) || defined(WANT_IDENTD)
 
 /* RFC 1413 request: two decimal port numbers separated by a comma. */
 static int identd_ports(const char *input, unsigned int *local, unsigned int *remote)
@@ -3620,7 +3847,7 @@ int sock = -1;
 
 void start_identd(void)
 {
-#if defined(WINNT) || defined(__EMX__) || defined(__CYGWIN__) || defined(WANT_IDENTD)
+#if defined(__CYGWIN__) || defined(WANT_IDENTD)
 int sock = -1;
 unsigned short port = 113;
 	if ((sock = connect_by_number(NULL, &port, SERVICE_SERVER, PROTOCOL_TCP, 1)) > -1)
@@ -4401,17 +4628,6 @@ int 	save_servers (FILE *fp)
 	return i;
 }
 
-#if 0
-void set_server_sasl_nick(int server, const char *nick)
-{
-	if (server <= -1 || server >= number_of_servers)
-		return;
-	if (nick)
-		malloc_strcpy(&server_list[server].sasl_nick, nick);
-	else
-		new_free(&server_list[server].sasl_nick);
-}
-#endif
 
 char *get_server_sasl_nick(int server)
 {
@@ -4420,17 +4636,6 @@ char *get_server_sasl_nick(int server)
 	return server_list[server].sasl_nick;
 }
 
-#if 0
-void set_server_sasl_pass(int server, const char *pass)
-{
-	if (server <= -1 || server >= number_of_servers)
-		return;
-	if (pass)
-		malloc_strcpy(&server_list[server].sasl_pass, pass);
-	else
-		new_free(&server_list[server].sasl_pass);
-}
-#endif
 
 char *get_server_sasl_pass(int server)
 {

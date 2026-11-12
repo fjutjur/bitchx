@@ -108,10 +108,6 @@ static LookupStruct channel_struct[] = {
 	{ "TOG_LIMIT",		offsetof(ChannelList, tog_limit), BOOL_TYPE_VAR, VAR_READ_WRITE  },
 	{ "CHECK_IDLE",		offsetof(ChannelList, check_idle), BOOL_TYPE_VAR, VAR_READ_WRITE  },
 	{ "DO_SCAN",		offsetof(ChannelList, do_scan), INT_TYPE_VAR, VAR_READ_ONLY  },
-#if 0
-	struct timeval	channel_create;		/* time for channel creation */
-	struct timeval	join_time;		/* time of last join */
-#endif
 
 	{ "STATS_OPS",		offsetof(ChannelList, stats_ops), INT_TYPE_VAR, VAR_READ_WRITE  },
 	{ "STATS_DOPS",		offsetof(ChannelList, stats_dops), INT_TYPE_VAR, VAR_READ_WRITE  },
@@ -598,16 +594,6 @@ int code = -1;
 			char *lparen;
 			if (rest && !*rest)
 				rest = NULL;
-#if 0
-			if ((lparen = strchr(rest+1, '[')))
-			{
-				if ((rparen = MatchingBracket(lparen+1, '[', ']')))
-					*rparen++ = 0;
-				*lparen++ = 0;
-				if (!*lparen)
-					lparen = NULL;
-			} else if (*rest)
-#endif
 				lparen = rest;
 			ret = lookup_structure_item(i, tmp, user, lparen);
 			break;

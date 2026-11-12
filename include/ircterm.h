@@ -27,9 +27,6 @@
 #include <termcap.h>
 #endif
 
-#ifdef __EMX__
-#include <termcap.h>
-#endif
 
 #include "irc_std.h"
 #include "screen.h"
@@ -46,25 +43,14 @@ extern	int	meta_mode;
 #if !defined(WTERM_C) && !defined(WSERV_C)
 #define current_ftarget (output_screen ? output_screen->fpout : stdout)
 
-#ifdef __EMXPM__
-void avio_set_var(int aviovar, int value);
-int avio_get_var(int aviovar);
-void avio_refresh_screen(void);
-#define         AVIOREDRAW      1
-#define         AVIORESIZED     2
-#define         AVIOINSELECT    3
-#define         AVIOINWMCHAR    4
-#endif
 
-#ifdef GUI
-#include "gui.h"
-#endif
 
 #ifdef TRANSLATE
 #include "translat.h"
 static inline int xlate_char(int c)
 {
-	return translation ? transToClient[c] : c;
+	/* Callers pass plain chars, negative from 0x80 up */
+	return translation ? transToClient[(unsigned char)c] : c;
 }
 #else
 static inline int xlate_char(int c)
@@ -75,11 +61,7 @@ static inline int xlate_char(int c)
 
 static inline int putchar_x (int c)
 {
-#ifdef GUI
-	return gui_putc(xlate_char(c));
-#else
 	return fputc(xlate_char(c), current_ftarget);
-#endif
 }
 
 static inline void term_flush (void)
@@ -122,13 +104,6 @@ static inline void term_flush (void)
 #define TERM_CAN_COLOR		1 << 15
 #define TERM_CAN_GCHAR		1 << 16
 
-#if 0
-extern	char	*TI_cr, *TI_nl;
-extern	int	TI_lines, TI_cols;
-extern	char	*TI_sgrstrs[];
-extern	char	*TI_forecolors[];
-extern	char	*TI_backcolors[];
-#endif
 
 extern	int	termfeatures;
 
@@ -655,18 +630,6 @@ extern	struct	term_struct	*current_term;
 #else
 int	tputs_x(char *);
 #endif
-#if 0
-#define term_underline_on()	outcap(UNDL_ON)
-#define term_underline_off()	outcap(UNDL_OFF)
-#define term_standout_on()	outcap(REV_ON)
-#define term_standout_off()	outcap(REV_OFF)
-#define term_blink_on()		outcap(BLINK_ON)
-#define term_blink_off()	outcap(BLINK_OFF)
-#define term_bold_on()		outcap(BOLD_ON)
-#define	term_bold_off()		outcap(BOLD_OFF)
-#define term_altcharset_on()	outcap(ALTCHAR_ON)
-#define term_altcharset_off()	outcap(ALTCHAR_OFF)
-#endif
 #define term_underline_on()	if (get_int_var(UNDERLINE_VIDEO_VAR)) \
 					outcap(UNDL_ON)
 #define term_underline_off()	if (get_int_var(UNDERLINE_VIDEO_VAR)) \
@@ -699,10 +662,6 @@ int	tputs_x(char *);
 #define term_cursor_right()	term_right(1)
 #define term_clear_to_eol()	term_clreol()
 
-#ifdef __EMX__
-extern int vio_screen;
-extern char default_pair[2];
-#endif
 #endif
 
 SIGNAL_HANDLER(term_cont);
@@ -731,10 +690,5 @@ SIGNAL_HANDLER(term_cont);
 	char *		term_getsgr		(int, int, int);
 	char *		get_term_capability	(char *, int, int);
 
-#if 0
-#ifndef TPUTS_DECLARED
-int	tputs (const unsigned char *, int, int (*)(int));	
-#endif
-#endif
 
 #endif /* IRCTERM_H_ */

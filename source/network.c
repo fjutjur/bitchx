@@ -19,6 +19,7 @@ CVS_REVISION(network_c)
 
 #define MAIN_SOURCE
 #include "modval.h"
+#include <poll.h>
 
 #ifdef HAVE_SYS_UN_H
 #include <sys/un.h>
@@ -27,6 +28,7 @@ CVS_REVISION(network_c)
 #ifdef HAVE_SYS_FILIO_H
 #include <sys/filio.h>
 #endif
+#include <time.h>
 #ifdef PARANOID
 /* NaiL^d0d: no hijack please, we need random bytes, in stdlib.h */
 #include <stdlib.h>
@@ -141,216 +143,417 @@ char *socks5_error(char cd)
 	}
 }
 
+#endif
+#if !defined(WTERM_C) || defined(IPV6)
+
+/* A single deadline covers the whole proxy exchange, including short I/O.
+ * The socket is nonblocking while poll waits, so a slow peer cannot trap
+ * a later read or write past the deadline.  Blocking connects use it too. */
+typedef struct {
+	int fd, flags;
+	struct timespec end;
+} SocksIO;
+
+/* The time left before the deadline in *wait; 0 once it has passed. */
+static int socks_time_left(const struct timespec *end, struct timeval *wait)
+{
+	struct timespec now;
+	if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
+		return 0;
+	wait->tv_sec = end->tv_sec - now.tv_sec;
+	wait->tv_usec = (end->tv_nsec - now.tv_nsec) / 1000;
+	if (wait->tv_usec < 0)
+	{
+		wait->tv_usec += 1000000;
+		wait->tv_sec--;
+	}
+	return wait->tv_sec > 0 || (!wait->tv_sec && wait->tv_usec > 0);
+}
+
+static int socks_begin(SocksIO *sx, int fd, const struct timespec *end)
+{
+	if (fd < 0)
+		return -1;
+	sx->fd = fd;
+	sx->end = *end;
+#if defined(O_NONBLOCK) || defined(O_NDELAY)
+	sx->flags = fcntl(fd, F_GETFL);
+	if (sx->flags < 0 || fcntl(fd, F_SETFL, sx->flags |
+#ifdef O_NONBLOCK
+		O_NONBLOCK
+#else
+		O_NDELAY
+#endif
+		) < 0)
+		return -1;
+#else
+	sx->flags = 0;
+	{
+		int enabled = 1;
+		if (ioctl(fd, FIONBIO, &enabled) < 0)
+			return -1;
+	}
+#endif
+	return 0;
+}
+
+static int socks_end(SocksIO *sx, int ok)
+{
+	int saved_errno = errno, rc;
+#if defined(O_NONBLOCK) || defined(O_NDELAY)
+	rc = fcntl(sx->fd, F_SETFL, sx->flags);
+#else
+	int enabled = 0;
+	rc = ioctl(sx->fd, FIONBIO, &enabled);
+#endif
+	if (rc < 0)
+		return 0;
+	errno = saved_errno;
+	return ok;
+}
+
+/* Wait until the socket is ready, or the deadline passes.  The time left
+ * is taken again after every interruption. */
+static int socks_wait(SocksIO *sx, int writing)
+{
+	for (;;)
+	{
+		struct timeval wait;
+		struct pollfd ready;
+		int n;
+		if (!socks_time_left(&sx->end, &wait))
+			return errno = ETIMEDOUT, -1;
+		/* poll(), not select(): the descriptor may be above FD_SETSIZE. */
+		ready.fd = sx->fd;
+		ready.events = writing ? POLLOUT : POLLIN;
+		n = poll(&ready, 1, wait.tv_sec * 1000 + (wait.tv_usec + 999) / 1000);
+		if (n > 0)
+			return 0;
+		if (!n)
+			return errno = ETIMEDOUT, -1;
+		if (errno != EINTR)
+			return -1;
+	}
+}
+
+/*
+ * Connect without blocking past the deadline.  An alarm cannot bound a
+ * blocking connect: it has whole seconds only, alarm(0) cancels it, and a
+ * signal that arrives before connect() leaves it unbounded.
+ */
+static int socks_connect_proxy(int fd, struct sockaddr *to, socklen_t to_len, const struct timespec *end)
+{
+	SocksIO sx;
+	struct timeval left;
+	int ok = 0, error = 0;
+	socklen_t len = sizeof error;
+	if (!socks_time_left(end, &left))
+		return errno = ETIMEDOUT, 0;
+	if (socks_begin(&sx, fd, end) < 0)
+		return 0;
+	if (!connect(fd, to, to_len))
+		ok = 1;
+	else if ((errno == EINPROGRESS || errno == EINTR) && !socks_wait(&sx, 1))
+	{
+		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0)
+			;
+		else if (error)
+			errno = error;
+		else
+			ok = 1;
+	}
+	return socks_end(&sx, ok);
+}
+
+#endif
+#ifndef WTERM_C
+
+/* CONNECT_TIMEOUT goes up to INT_MAX, more than a 32-bit time_t can add
+ * to the clock.  No proxy exchange needs more than a day. */
+#define SOCKS_MAX_SECONDS 86400
+
+/* The deadline for everything done through the proxy for one connection:
+ * the connects to it and the SOCKS5 and SOCKS4 exchanges together. */
+static int socks_deadline(struct timespec *end)
+{
+	int seconds = get_int_var(CONNECT_TIMEOUT_VAR);
+	/* The largest time_t; it is a signed type wherever this builds. */
+	const time_t time_max = (time_t)((((time_t)1 << (sizeof(time_t) * CHAR_BIT - 2)) - 1) * 2 + 1);
+	if (seconds <= 0)
+		seconds = 30;
+	else if (seconds > SOCKS_MAX_SECONDS)
+		seconds = SOCKS_MAX_SECONDS;
+	if (clock_gettime(CLOCK_MONOTONIC, end) < 0)
+		return -1;
+	if (end->tv_sec > time_max - seconds)
+		return errno = ERANGE, -1;
+	end->tv_sec += seconds;
+	return 0;
+}
+
+static int socks_transfer(SocksIO *sx, void *data, size_t len, int writing)
+{
+	size_t used = 0;
+	while (used < len)
+	{
+		ssize_t n;
+		if (socks_wait(sx, writing) < 0)
+			return -1;
+		if (writing)
+			n = send(sx->fd, (char *)data + used, len - used,
+#ifdef MSG_NOSIGNAL
+				MSG_NOSIGNAL
+#else
+				0
+#endif
+			);
+		else
+			n = recv(sx->fd, (char *)data + used, len - used, 0);
+		if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+			continue;
+		if (n <= 0)
+		{
+			if (!n) errno = ECONNRESET;
+			return -1;
+		}
+		used += n;
+	}
+	return 0;
+}
+
 /*
  * try to negotiate a SOCKS4 connection.
  *
  */
+static int socks4_exchange(int s, struct sockaddr_in *server, const struct timespec *end)
+{
+	SocksIO sx;
+	unsigned char req[8 + NAME_LEN + 1] = {SOCKS4_VERSION, SOCKS_CONNECT};
+	unsigned char reply[8];
+	const char *user = socks_user ? socks_user : getenv("USER");
+	size_t user_len;
+	int ok = 0;
+	if (!user) user = username;
+	user_len = strlen(user);
+	if (user_len > NAME_LEN) user_len = NAME_LEN;
+	memcpy(req + 2, &server->sin_port, 2);
+	memcpy(req + 4, &server->sin_addr, 4);
+	memcpy(req + 8, user, user_len);
+	if (socks_begin(&sx, s, end) < 0)
+		return 0;
+	if (socks_transfer(&sx, req, 9 + user_len, 1) < 0 ||
+	    socks_transfer(&sx, reply, sizeof reply, 0) < 0)
+		bitchsay("Cannot exchange SOCKS4 proxy frames: %s", strerror(errno));
+	else if (reply[0] != 0)
+		bitchsay("Invalid SOCKS4 proxy response");
+	else if (reply[1] != 90)
+		bitchsay("Cannot connect to SOCKS4 proxy: %s", socks4_error(reply[1]));
+	else
+		ok = 1;
+	return socks_end(&sx, ok);
+}
+
 int socks4_connect(int s, int portnum, struct sockaddr_in *server)
 {
-struct _sock_connect {
-	char version;
-	char type;
-	unsigned short port;
-	unsigned long address;
-	char username[NAME_LEN+1];
-} sock4_connect;
-char socksreq[10];
-char *p;
-int red;
-
-	memset(&sock4_connect, 0, sizeof(sock4_connect));
-	sock4_connect.version = SOCKS4_VERSION;
-	sock4_connect.type = SOCKS_CONNECT;
-	sock4_connect.port = server->sin_port;
-
-	strncpy(sock4_connect.username, socks_user? socks_user: getenv("USER") ? getenv("USER") : username, NAME_LEN);
-	p = inet_ntoa(server->sin_addr);
-	sock4_connect.address = inet_addr(p);
-	if ((red = write(s, &sock4_connect, 8 + strlen(sock4_connect.username) + 1)) == -1)
-	{
-		bitchsay("Cannot write to socks proxy: %s", strerror(errno));
+	struct timespec end;
+	(void)portnum;
+	if (socks_deadline(&end) < 0)
 		return 0;
-	}
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	if ((red = read(s, socksreq, 8)) == -1)
-	{
-		alarm(0);
-		bitchsay("Cannot read from socks proxy: %s", strerror(errno));
-		return 0;
-	}
-	alarm(0);
-	if (socksreq[1] != 90)
-	{
-		bitchsay("Cannot connect to SOCKS4 proxy: %s", socks4_error(socksreq[1]));
-		return 0;
-	}
-	return 1;
+	return socks4_exchange(s, server, &end);
 }
 
 /*
  * try to negotiate a SOCKS5 connection. (with the socket/username, to the server)
  */
-int socks5_connect(int s, int portnum, struct sockaddr_in *server)
+static int socks5_exchange(int s, struct sockaddr_foobar *server, const struct timespec *end)
 {
-struct _sock_connect {
-	char version;
-	char type;
-	char authtype;
-	char addrtype;
-	unsigned long address;
+	SocksIO sx;
+	unsigned char method[3] = {SOCKS5_VERSION, 1, AUTH_NONE};
+	unsigned char choice[2], req[22] = {SOCKS5_VERSION, SOCKS_CONNECT, 0, SOCKS5_IPV4ADDR};
+	unsigned char reply[4], addr[16], namelen;
+	char domain[255];
 	unsigned short port;
-	char username[NAME_LEN+1];
-} sock5_connect;
-char tmpbuf[25], *p;
-struct in_addr tmpAddr;
-unsigned short tmpI;
-int red;
-
-	/* propose any authentication */
-	memset(&sock5_connect, 0, sizeof(sock5_connect));
-	sock5_connect.version = SOCKS5_VERSION;
-	sock5_connect.type = SOCKS_CONNECT;
-	sock5_connect.authtype = AUTH_NONE; /* AUTH_PASSWD, AUTH_GSSAPI, AUTH_CHAP */
-
-	if ((red = write(s, &sock5_connect, 4)) == -1)
+	size_t req_len;
+	int ok = 0;
+	if (server->sf_family == AF_INET)
 	{
-		bitchsay("Cannot write to proxy: %s", strerror(errno));
+		memcpy(req + 4, &server->sf_addr, 4);
+		memcpy(req + 8, &server->sf_port, 2);
+		req_len = 10;
+	}
+#ifdef IPV6
+	else if (server->sf_family == AF_INET6)
+	{
+		req[3] = SOCKS5_IPV6ADDR;
+		memcpy(req + 4, &server->sf_addr6, 16);
+		memcpy(req + 20, &server->sf_port, 2);
+		req_len = 22;
+	}
+#endif
+	else
+	{
+		bitchsay("Cannot use SOCKS5 proxy for this address family");
 		return 0;
 	}
-
-	memset(tmpbuf, 0, sizeof(tmpbuf));
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	if ((red = read(s, tmpbuf, sizeof(tmpbuf)-1)) == -1)
-	{
-		alarm(0);
-		bitchsay("Cannot use SOCKS5 proxy, read failed during auth: %s", strerror(errno));
+	if (socks_begin(&sx, s, end) < 0)
 		return 0;
-	}
-	alarm(0);
-	/* report server desired authentication (if not none) */
-	if (tmpbuf[1] != AUTH_NONE)
+	if (socks_transfer(&sx, method, sizeof method, 1) < 0 ||
+	    socks_transfer(&sx, choice, sizeof choice, 0) < 0)
 	{
-		bitchsay("Cannot use SOCKS5 proxy, server wants type %x authentication.", tmpbuf[1]);
-		return 0;
+		bitchsay("Cannot exchange SOCKS5 proxy method: %s", strerror(errno));
+		goto done;
 	}
-
-	/* try to bounce to target */
-	memset(&sock5_connect, 0, sizeof(sock5_connect));
-	sock5_connect.version = SOCKS5_VERSION;
-	sock5_connect.type = SOCKS_CONNECT;
-	sock5_connect.addrtype = SOCKS5_IPV4ADDR;
-	p = inet_ntoa(server->sin_addr);
-	sock5_connect.address = inet_addr(p);
-	sock5_connect.port = server->sin_port;
-
-	if ((red = write(s, &sock5_connect, 10)) == -1)
+	if (choice[0] != SOCKS5_VERSION)
 	{
-		bitchsay("Cannot write to the proxy: %s", strerror(errno));
-		return 0;
+		bitchsay("Invalid SOCKS5 proxy version");
+		goto done;
 	}
-	memset(tmpbuf, 0, sizeof(tmpbuf)-1);
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	if ((red = read(s, tmpbuf, sizeof(tmpbuf)-1)) == -1)
+	if (choice[1] != AUTH_NONE)
 	{
-		alarm(0);
-		bitchsay("Cannot use SOCKS5 proxy, read failed during bounce: %s. Attempting SOCKS4", strerror(errno));
-		return 0;
+		bitchsay("Cannot use SOCKS5 proxy, server wants type %x authentication", choice[1]);
+		goto done;
 	}
-	alarm(0);
-	if (tmpbuf[0] != SOCKS5_VERSION)
+	if (socks_transfer(&sx, req, req_len, 1) < 0 ||
+	    socks_transfer(&sx, reply, sizeof reply, 0) < 0)
 	{
-		bitchsay("This is not a SOCKS5 proxy.");
-		return 0;
+		bitchsay("Cannot exchange SOCKS5 proxy frames: %s", strerror(errno));
+		goto done;
 	}
-	if (tmpbuf[1] != SOCKS5_NOERR)
+	if (reply[0] != SOCKS5_VERSION || reply[2] != 0)
 	{
-		bitchsay("Cannot use SOCKS5 proxy, server failed: %s", socks5_error(tmpbuf[1]));
-		return 0;
+		bitchsay("Invalid SOCKS5 proxy response");
+		goto done;
 	}
-	/*
-	 * read the rest of the response (depending on what type of address they use)
-	 */
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	switch (tmpbuf[3])
+	if (reply[1] != SOCKS5_NOERR)
 	{
-		case 1:
-			read(s, tmpbuf, 4);
-			memcpy(&tmpAddr.s_addr, tmpbuf, 4);
-			read(s, tmpbuf, 2);
-			tmpbuf[3] = '\0';
-			tmpI = atoi(tmpbuf);
-			bitchsay("SOCKS5 bounce successful, your address will be: %s:%d", inet_ntoa(tmpAddr), ntohs(tmpI));
+		bitchsay("Cannot use SOCKS5 proxy, server failed: %s", socks5_error(reply[1]));
+		goto done;
+	}
+	switch (reply[3])
+	{
+		case SOCKS5_IPV4ADDR:
+			if (socks_transfer(&sx, addr, 4, 0) < 0) goto bad_body;
 			break;
-		case 3:
-		{
-			char buffer[256];
-			read(s, tmpbuf, 1);
-			tmpbuf[1] = '\0';
-			tmpI = atoi(tmpbuf);
-			read(s, tmpbuf, tmpI);
-			tmpbuf[tmpI] = '\0';
-			strncpy(buffer, tmpbuf, sizeof(buffer));
-			read(s, tmpbuf, 2);
-			tmpbuf[3] = '\0';
-			tmpI = atoi(tmpbuf);
-			bitchsay("SOCKS5 bounce successful, your address will be: %s:%d", buffer, ntohs(tmpI));
+		case SOCKS5_HOSTNAME:
+			if (socks_transfer(&sx, &namelen, 1, 0) < 0) goto bad_body;
+			if (!namelen) { errno = EINVAL; goto bad_body; }
+			if (socks_transfer(&sx, domain, namelen, 0) < 0) goto bad_body;
 			break;
-		}
-		case 4:
-			read(s, tmpbuf, 18);
-			/* don't report address of ipv6 addresses. */
-			bitchsay("SOCKS5 bounce successful. [ipv6]");
+		case SOCKS5_IPV6ADDR:
+			if (socks_transfer(&sx, addr, 16, 0) < 0) goto bad_body;
 			break;
 		default:
-			bitchsay("error tmpbuf[3]: %x", tmpbuf[3]);
-			alarm(0);
-			return 0;
+			bitchsay("Invalid SOCKS5 proxy address type %u", reply[3]);
+			goto done;
 	}
-	alarm(0);
-	return 1;
+	if (socks_transfer(&sx, &port, 2, 0) < 0) goto bad_body;
+	port = ntohs(port);
+	if (reply[3] == SOCKS5_IPV4ADDR)
+	{
+		struct in_addr ip;
+		memcpy(&ip, addr, 4);
+		bitchsay("SOCKS5 bounce successful, your address will be: %s:%u", inet_ntoa(ip), port);
+	}
+	else if (reply[3] == SOCKS5_HOSTNAME)
+		/* The name is whatever bytes the proxy chose to send, terminal
+		 * controls included: it is read off the wire and not shown. */
+		bitchsay("SOCKS5 bounce successful, proxy gave a host name, port %u", port);
+	else
+		bitchsay("SOCKS5 bounce successful. [ipv6]");
+	ok = 1;
+	goto done;
+bad_body:
+	bitchsay("Incomplete SOCKS5 proxy address: %s", strerror(errno));
+done:
+	return socks_end(&sx, ok);
 }
 
-int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
+int socks5_connect(int s, int portnum, struct sockaddr_foobar *server)
+{
+	struct timespec end;
+	(void)portnum;
+	if (socks_deadline(&end) < 0)
+		return 0;
+	return socks5_exchange(s, server, &end);
+}
+
+int handle_socks(int fd, struct sockaddr_foobar addr, char *host, int portnum)
 {
 	struct sockaddr_in proxy;
 	struct hostent *hp;
+	struct timespec end;
+	struct timeval left;
                 
 	memset(&proxy, 0, sizeof(proxy));
 	if (!(hp = gethostbyname(host)))
 	{
 		bitchsay("Unable to resolve SOCKS proxy host address: %s", host);
+		/* The caller's socket is ours to close on every failure. */
+		close(fd);
 		return -1;
 	}
 	memcpy(&proxy.sin_addr, hp->h_addr, hp->h_length);
 	proxy.sin_family = AF_INET;
 	proxy.sin_port = htons(portnum);
-	alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-	if (connect(fd, (struct sockaddr *)&proxy, sizeof(proxy)) < 0)
+	if (socks_deadline(&end) < 0)
 	{
-		alarm(0);
 		bitchsay("Unable to connect to SOCKS5 proxy: %s", strerror(errno));
 		close(fd);
 		return -1;
 	}
-	alarm(0);
-	if (!socks5_connect(fd, portnum, &addr))
+	if (!socks_connect_proxy(fd, (struct sockaddr *)&proxy, sizeof proxy, &end))
 	{
+		bitchsay("Unable to connect to SOCKS5 proxy: %s", strerror(errno));
 		close(fd);
+		return -1;
+	}
+	if (!socks5_exchange(fd, &addr, &end))
+	{
+		/* The caller bound the first socket to the local address the
+		 * user chose; the SOCKS4 attempt must leave from it as well. */
+		struct sockaddr_in local;
+		socklen_t local_len = sizeof local;
+		int named = !getsockname(fd, (struct sockaddr *)&local, &local_len) &&
+			local.sin_family == AF_INET;
+		close(fd);
+		/* SOCKS4 has no IPv6 address form.  Give up; the caller must
+		 * not connect directly when a proxy was asked for. */
+		if (addr.sf_family != AF_INET)
+		{
+			bitchsay("Not trying SOCKS4: it cannot carry an IPv6 address");
+			return -1;
+		}
+		/* The SOCKS4 attempt gets what is left of the same deadline, not
+		 * a new one: a proxy that stalls must not hold the client twice. */
+		if (!socks_time_left(&end, &left))
+		{
+			bitchsay("SOCKS proxy did not answer in time");
+			return -1;
+		}
 		if ((fd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
 		{
 			bitchsay("Unable to get socket: %s", strerror(errno));
 			return -1;
 		}
-		alarm(get_int_var(CONNECT_TIMEOUT_VAR));
-		if (connect(fd, (struct sockaddr *)&proxy, sizeof(proxy)) < 0)
+		if (LocalHostName)
 		{
-			alarm(0);
+			local.sin_port = 0;
+			if (!named)
+				errno = EADDRNOTAVAIL;
+			if (!named || bind(fd, (struct sockaddr *)&local, sizeof local) < 0)
+			{
+				bitchsay("Unable to use the local address for SOCKS4: %s", strerror(errno));
+				close(fd);
+				return -1;
+			}
+		}
+		if (!socks_connect_proxy(fd, (struct sockaddr *)&proxy, sizeof proxy, &end))
+		{
 			bitchsay("Unable to connect to SOCKS4 proxy: %s", strerror(errno));
 			close(fd);
 			return -1;
 		}
-		alarm(0);
-		if (!socks4_connect(fd, portnum, &addr))
+		if (!socks4_exchange(fd, &addr.sins.sin, &end))
 		{
 			close(fd);
 			return -1;
@@ -360,6 +563,138 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
 }
 #endif
 
+
+#ifdef IPV6
+/*
+ * A name can resolve to several addresses, and the first is not always the
+ * one that answers (an IPv6 address without a working route, a service that
+ * listens on IPv4 only).  These are the addresses of a pending nonblocking
+ * connect that have not been tried yet.
+ */
+struct connect_alt {
+	struct addrinfo *list;		/* from getaddrinfo() */
+	struct addrinfo *next;		/* first address not tried yet */
+	unsigned short port;
+};
+
+/*
+ * Open a socket for one resolved address and connect it, or start to.
+ * A blocking connect with "end" waits until then at the latest.  Returns
+ * the descriptor or an error of connect_by_number(), with errno from the
+ * call that failed.
+ */
+static int connect_address(struct addrinfo *res, unsigned short port, int nonblocking, const struct timespec *end)
+{
+	struct sockaddr_foobar server;
+	struct addrinfo hints = { 0 };
+	struct addrinfo *local;
+	int fd, saved_errno;
+
+	if (res->ai_addrlen > sizeof server)
+		return errno = EAFNOSUPPORT, -1;
+	if ((fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol)) < 0)
+		return -1;
+	set_socket_options(fd);
+
+	memset(&server, 0, sizeof server);
+	memcpy(&server, res->ai_addr, res->ai_addrlen);
+	server.sf_port = htons(port);
+
+	hints.ai_family = res->ai_family;
+	if (LocalHostName)
+	{
+		int retval = -1;
+
+		/*
+		 * The user chose the address to connect from.  A destination
+		 * in a family that address does not have, or one it cannot be
+		 * bound for, is not connected to from the default address
+		 * instead: this address fails and the caller goes on to the
+		 * next, if there is one.
+		 */
+		saved_errno = EADDRNOTAVAIL;
+		if (!getaddrinfo(LocalHostName, NULL, &hints, &local) && local)
+		{
+			retval = bind(fd, (struct sockaddr *) local->ai_addr, local->ai_addrlen);
+			saved_errno = errno;
+			freeaddrinfo(local);
+		}
+		if (retval)
+			return close(fd), errno = saved_errno, -2;
+	}
+#ifdef NON_BLOCKING_CONNECTS
+	if (nonblocking && set_non_blocking(fd) < 0)
+		return close(fd), -4;
+#endif
+	if (!nonblocking && end ? !socks_connect_proxy(fd, (struct sockaddr *)&server, res->ai_addrlen, end) :
+	    connect(fd, (struct sockaddr *)&server, res->ai_addrlen) < 0 && errno != EINPROGRESS)
+	{
+		saved_errno = errno;
+		return close(fd), errno = saved_errno, -4;
+	}
+	return fd;
+}
+#endif
+
+void connect_alt_free(struct connect_alt **alt)
+{
+#ifdef IPV6
+	if (*alt)
+	{
+		freeaddrinfo((*alt)->list);
+		free(*alt);
+	}
+#endif
+	*alt = NULL;
+}
+
+/*
+ * The pending connect on fd, a descriptor from connect_by_number_alt(),
+ * failed or took its share of the time: start a nonblocking connect to the
+ * next address that will take one.  The new socket replaces the old one
+ * under the same descriptor number, so whatever the caller keeps by that
+ * number stays valid.  Returns 0, or -1 when no address is left; fd is
+ * then still the old socket.
+ */
+int connect_next_address(int fd, struct connect_alt **alt)
+{
+#ifdef IPV6
+	int new_fd;
+
+	while (*alt && (*alt)->next)
+	{
+		struct addrinfo *res = (*alt)->next;
+
+		(*alt)->next = res->ai_next;
+		if ((new_fd = connect_address(res, (*alt)->port, 1, NULL)) < 0)
+			continue;
+		if (!(*alt)->next)
+			connect_alt_free(alt);
+		if (dup2(new_fd, fd) < 0)
+		{
+			close(new_fd);
+			break;
+		}
+		close(new_fd);
+		return 0;
+	}
+#endif
+	connect_alt_free(alt);
+	return -1;
+}
+
+/* How many addresses connect_next_address() could still try. */
+int connect_alt_left(struct connect_alt *alt)
+{
+	int left = 0;
+#ifdef IPV6
+	struct addrinfo *res;
+
+	for (res = alt ? alt->next : NULL; res; res = res->ai_next)
+		left++;
+#endif
+	return left;
+}
 
 /*
  * connect_by_number:  Wheeeee. Yet another monster function i get to fix
@@ -393,22 +728,32 @@ int handle_socks(int fd, struct sockaddr_in addr, char *host, int portnum)
  */
 int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int protocol, int nonblocking)
 {
+	return connect_by_number_alt(hostn, portnum, service, protocol, nonblocking, NULL);
+}
+
+/*
+ * The same, for a caller that can go on to the other addresses of the host
+ * when a nonblocking connect fails later.  If "alt" is not NULL it receives
+ * the addresses not tried yet (or NULL) for connect_next_address(); free
+ * it with connect_alt_free().  A blocking connect tries every address here.
+ */
+int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int protocol, int nonblocking, struct connect_alt **alt)
+{
 	int fd = -1;
 	int is_unix = (hostn && *hostn == '/');
 	int sock_type, proto_type;
 
-#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+#if !defined(HAVE_SYS_UN_H)
 	if (is_unix)
 		return -7;
 #endif
 
-#ifndef __OPENNT
 	sock_type = (is_unix) ? AF_UNIX : AF_INET;
-#else
-	sock_type = AF_INET;
-#endif
 
 	proto_type = (protocol == PROTOCOL_TCP) ? SOCK_STREAM : SOCK_DGRAM;
+
+	if (alt)
+		*alt = NULL;
 
 	if ((fd = socket(sock_type, proto_type, 0)) < 0)
 		return -1;
@@ -515,17 +860,22 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 	{
 		struct sockaddr_foobar server;
 		socklen_t server_len;
-#ifdef WINNT
-		char buf[BIG_BUFFER_SIZE+1];
-#endif		
 #ifdef IPV6
 		struct addrinfo hints = { 0 };
 		struct addrinfo *res_list, *res;
+		int timeout = get_int_var(CONNECT_TIMEOUT_VAR);
+		int left = 0, saved_errno = 0;
+		struct timespec end;
 #else
 		struct hostent *hp;
 		struct sockaddr_in localaddr;
 		if (LocalHostName)
 		{
+			/* A local address that did not resolve is no address: binding
+			 * to it would mean "any", the interface the user asked not
+			 * to connect from. */
+			if (LocalHostAddr.sf_addr.s_addr == htonl(INADDR_ANY))
+				return close(fd), errno = EADDRNOTAVAIL, -2;
 			memset(&localaddr, 0, sizeof(struct sockaddr_in));
 			localaddr.sin_family = AF_INET;
 			localaddr.sin_addr = LocalHostAddr.sf_addr;
@@ -536,7 +886,6 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 #endif
 
 		memset(&server, 0, sizeof server);
-#ifndef WINNT
 
 #ifdef IPV6
 		hints.ai_family = AF_UNSPEC;
@@ -548,6 +897,80 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 
 		close(fd);
 		fd = -1;
+		/*
+		 * A connect through a SOCKS proxy is made below, to the first
+		 * address.  Otherwise try the addresses in the order the resolver
+		 * gave them.  A blocking connect shares CONNECT_TIMEOUT between
+		 * the addresses left, so that one address that never answers
+		 * cannot use all of it.  A nonblocking connect returns as soon
+		 * as one has started; the caller goes on from there.
+		 */
+		if (!use_socks)
+		{
+#ifndef NON_BLOCKING_CONNECTS
+			nonblocking = 0;
+#endif
+			for (res = res_list; res; res = res->ai_next)
+				left++;
+			/* No connect needs more than a day; a 32-bit time_t could
+			 * not hold the clock plus CONNECT_TIMEOUT's largest values. */
+			if (timeout > 86400)
+				timeout = 86400;
+			if (timeout > 0 && !nonblocking)
+			{
+				if (clock_gettime(CLOCK_MONOTONIC, &end) < 0)
+					timeout = 0;
+				else
+					end.tv_sec += timeout;
+			}
+
+			for (res = res_list; res; res = res->ai_next, left--)
+			{
+				struct timespec share, *until = NULL;
+
+				if (timeout > 0 && !nonblocking)
+				{
+					struct timespec now;
+					double rest;
+
+					if (clock_gettime(CLOCK_MONOTONIC, &now) < 0 ||
+					    (rest = (end.tv_sec - now.tv_sec) +
+						    (end.tv_nsec - now.tv_nsec) / 1e9) <= 0)
+					{
+						fd = -4;
+						saved_errno = ETIMEDOUT;
+						break;
+					}
+					/* An equal share of what is left, to the nanosecond. */
+					rest /= left;
+					share = now;
+					share.tv_sec += (time_t)rest;
+					share.tv_nsec += (long)((rest - (time_t)rest) * 1e9);
+					if (share.tv_nsec >= 1000000000)
+					{
+						share.tv_nsec -= 1000000000;
+						share.tv_sec++;
+					}
+					until = &share;
+				}
+				fd = connect_address(res, *portnum, nonblocking, until);
+				saved_errno = errno;
+				if (fd >= 0)
+					break;
+			}
+
+			if (fd >= 0 && nonblocking && alt && res->ai_next &&
+			    (*alt = malloc(sizeof **alt)))
+			{
+				(*alt)->list = res_list;
+				(*alt)->next = res->ai_next;
+				(*alt)->port = *portnum;
+			}
+			else
+				freeaddrinfo(res_list);
+			errno = saved_errno;
+			return fd;
+		}
 
 		for (res = res_list; res; res = res->ai_next)
 		{
@@ -570,11 +993,39 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 		memset(&hints, 0, sizeof hints);
 		hints.ai_family = res->ai_family;
 		freeaddrinfo(res_list);
- 
-		if (LocalHostName && !getaddrinfo(LocalHostName, NULL, &hints, &res) && res)
+#if !defined(WTERM_C)
+		/*
+		 * Through a proxy, the socket connects to the proxy, over IPv4.
+		 * Make it in that family before the local address is bound, so
+		 * that the address bound is the one the proxy will see.
+		 */
+		if (use_socks && get_string_var(SOCKS_HOST_VAR) && hints.ai_family != AF_INET)
 		{
-			int retval = bind(fd, (struct sockaddr *) res->ai_addr, res->ai_addrlen);
-			freeaddrinfo(res);
+			close(fd);
+			if ((fd = socket(AF_INET, SOCK_STREAM, 0)) < 0)
+				return -1;
+			set_socket_options(fd);
+			hints.ai_family = AF_INET;
+		}
+#endif
+ 
+		if (LocalHostName)
+		{
+			int retval = -1;
+
+			/*
+			 * The user chose the address to connect from.  If it has no
+			 * address in the family of the destination, or cannot be
+			 * bound, fail: connecting unbound would show the server (and
+			 * DCC peers) the default address instead.
+			 */
+			if (!getaddrinfo(LocalHostName, NULL, &hints, &res) && res)
+			{
+				retval = bind(fd, (struct sockaddr *) res->ai_addr, res->ai_addrlen);
+				freeaddrinfo(res);
+			}
+			else
+				errno = EADDRNOTAVAIL;
 
 			if (retval)	
 				return close(fd), -2;
@@ -597,42 +1048,18 @@ int BX_connect_by_number(char *hostn, unsigned short *portnum, int service, int 
 		server_len = sizeof server.sins.sin;
 #endif /* IPV6 */
 		
-#else
-		/* for some odd reason resolv() fails on NT... */
-/*		server = (*(struct sockaddr_in *) hostn);*/
-		if (!hostn)
-		{
-			gethostname(buf, sizeof(buf));
-			hostn = buf;
-		}
-		if ((server.sf_addr.s_addr = inet_addr(hostn)) == -1)
-		{
-			if ((hp = gethostbyname(hostn)) != NULL)
-			{
-				memset(&server, 0, sizeof(server));
-				memcpy(&server.sf_addr, hp->h_addr, hp->h_length);
-				server.sf_family = hp->h_addrtype;
-			}
-			else
-				return (-2);
-		}
-		else
-		server.sf_family = AF_INET;
-		server.sf_port = (unsigned short) htons(*portnum);
-		server_len = sizeof server.sins.sin;
-#endif /* WINNT */
 
 #ifdef NON_BLOCKING_CONNECTS
 		if (!use_socks && nonblocking && set_non_blocking(fd) < 0)
 			return close(fd), -4;
 #endif
 
-#if !defined(WTERM_C) && !defined(IPV6)
+#if !defined(WTERM_C)
 
 		if (use_socks && get_string_var(SOCKS_HOST_VAR))
 		{
 
-			fd = handle_socks(fd, *((struct sockaddr_in*) &server), get_string_var(SOCKS_HOST_VAR), get_int_var(SOCKS_PORT_VAR));
+			fd = handle_socks(fd, server, get_string_var(SOCKS_HOST_VAR), get_int_var(SOCKS_PORT_VAR));
 			if (fd == -1)
 				return -4;
 			else
@@ -659,9 +1086,13 @@ int	lame_resolv (const char *hostname, struct sockaddr_foobar *buffer)
 {
 #ifdef IPV6
 	struct addrinfo *res;
-	if (getaddrinfo(hostname, NULL, NULL, &res) || !res || 
-		res->ai_addrlen > sizeof *buffer)
+	if (getaddrinfo(hostname, NULL, NULL, &res) || !res)
 		return -1;
+	if (res->ai_addrlen > sizeof *buffer)
+	{
+		freeaddrinfo(res);
+		return -1;
+	}
 
 	memmove(buffer, res->ai_addr, res->ai_addrlen);
 	freeaddrinfo(res);
@@ -687,7 +1118,14 @@ extern struct sockaddr_foobar *BX_lookup_host (const char *host)
 	
 	if (!getaddrinfo(host, NULL, NULL, &res) && res)
 	{
-		memcpy(&sf, res->ai_addr, sizeof(struct sockaddr_foobar));
+		/* An IPv4 result is shorter than sf: copy what is there. */
+		if (res->ai_addrlen > sizeof sf)
+		{
+			freeaddrinfo(res);
+			return NULL;
+		}
+		memset(&sf, 0, sizeof sf);
+		memcpy(&sf, res->ai_addr, res->ai_addrlen);
 		freeaddrinfo(res);
 
 		return &sf;
@@ -738,7 +1176,9 @@ extern char *BX_ip_to_host (const char *ip)
 
 extern char *BX_one_to_another (const char *what)
 {
-	if (isdigit(what[strlen(what)-1]) || strchr(what, ':'))
+	if (!*what)
+		return empty_string;
+	if (isdigit((unsigned char)what[strlen(what)-1]) || strchr(what, ':'))
 		return ip_to_host (what);
 	else
 		return host_to_ip (what);
@@ -792,6 +1232,8 @@ extern char *BX_ip_to_host (const char *ip)
 extern char *BX_one_to_another (const char *what)
 {
 
+	if (!*what)
+		return empty_string;
 	if (!isdigit((unsigned char)what[strlen(what)-1]))
 		return host_to_ip (what);
 	else

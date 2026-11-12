@@ -148,6 +148,11 @@ int BX_wild_match(const char *, const char *);
 
 /* Used from network.c */
 int			BX_connect_by_number (char *, unsigned short *, int, int, int);
+struct connect_alt;
+int			connect_by_number_alt (char *, unsigned short *, int, int, int, struct connect_alt **);
+int			connect_next_address (int, struct connect_alt **);
+int			connect_alt_left (struct connect_alt *);
+void			connect_alt_free (struct connect_alt **);
 struct sockaddr_foobar *	BX_lookup_host(const char *);
 char *			BX_host_to_ip (const char *);
 char *			BX_ip_to_host (const char *);
@@ -174,12 +179,6 @@ int			lame_resolv (const char *, struct sockaddr_foobar *);
 #define _1TER	(_1KB * _1KB * _1KB * _1KB)
 #define _1ETA	(_1KB * _1KB * _1KB * _1KB * _1KB)
 
-#if 0
-#define	_1MEG	(1024.0*1024.0)
-#define	_1GIG	(1024.0*1024.0*1024.0)
-#define	_1TER	(1024.0*1024.0*1024.0*1024.0)
-#define	_1ETA	(1024.0*1024.0*1024.0*1024.0*1024.0)
-#endif
 
 #define	_GMKs(x)	( ((double)x > _1ETA) ? "eb" : \
 			(((double)x > _1TER) ? "tb" : (((double)x > _1GIG) ? "gb" : \

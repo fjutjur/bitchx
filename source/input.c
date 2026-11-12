@@ -419,9 +419,6 @@ extern void	BX_update_input (int update)
 			 * Figure out how much we can output from here,
 			 * and then output it.
 			 */
-#ifdef __EMXPM__
-			int echo = term_echo(1);
-#endif
 			term_move_cursor(INPUT_CURSOR, INPUT_LINE);
 			max = last_input_screen->co - (THIS_POS - INPUT_ONSCREEN);
 			if (INPUT_ONSCREEN == 0 && INPUT_PROMPT && *INPUT_PROMPT)
@@ -656,12 +653,8 @@ BUILT_IN_KEYBINDING(input_backspace)
 		else
 		{
 			term_putchar(' ');
-#ifndef __EMX__
 			term_cursor_left();
 			update_input(NO_UPDATE);
-#else
-			update_input(UPDATE_FROM_CURSOR);
-#endif
 		}
 	}
 	if (THIS_POS == MIN_POS)
@@ -830,9 +823,6 @@ BUILT_IN_KEYBINDING(input_add_character)
 	if (!THIS_POS)
 		HOLDLAST = current_window->display_ip;
 	THIS_POS++;
-#ifdef GUI
-        gui_flush();
-#endif
 	update_input(display_flag);
 	if (in_completion == STATE_COMPLETE && key == ' ' && input_lastmsg)
 	{
@@ -1038,24 +1028,6 @@ BUILT_IN_KEYBINDING(input_msgreply)
 
 BUILT_IN_KEYBINDING(input_msgreplyback)
 {
-#if 0
-char *tmp = NULL;
-char *cmdchar;
-	tmp = gettabkey(-1, 0, NULL);
-	if (tmp && *tmp)
-	{
-		char *tmp1 = NULL;
-		input_clear_line('\0', NULL);
-		if (!(cmdchar = get_string_var(CMDCHARS_VAR))) 
-			cmdchar = DEFAULT_CMDCHARS;
-		if (fget_string_var(FORMAT_NICK_MSG_FSET))
-			malloc_strcpy(&tmp1, stripansicodes(convert_output_format(fget_string_var(FORMAT_NICK_MSG_FSET), "%cmsg %s", *cmdchar, tmp)));
-		else
-			malloc_sprintf(&tmp1, "%cmsg %s ", *cmdchar, tmp);
-		set_input(tmp1);
-		new_free(&tmp1);
-	}
-#endif
 }
 
 /*
@@ -1137,24 +1109,6 @@ char *line = NULL;
 
 BUILT_IN_KEYBINDING(input_autoreplyback)
 {
-#if 0
-char *tmp = NULL;
-	tmp = gettabkey(-1, 1, NULL);
-	if (tmp && *tmp)
-	{
-		char *tmp1 = NULL;
-		input_clear_line('\0', NULL);
-		if ((do_hook(AR_REPLY_LIST, "%s", tmp)))
-		{
-			if (fget_int_var(FORMAT_NICK_AUTO_FSET))
-				malloc_strcpy(&tmp1, stripansicodes(convert_output_format(fget_string_var(FORMAT_NICK_AUTO_FSET), "%s", tmp)));
-			else
-				malloc_sprintf(&tmp1, "%s\002:\002", tmp);
-			set_input(tmp1);
-			new_free(&tmp1);
-		}
-	}
-#endif
 }
 
 NickList *BX_lookup_nickcompletion(ChannelList *chan, char *possible)
@@ -1403,18 +1357,6 @@ void edit_char(char key)
 	if (xxx_return)
 		return;
 
-#if __bsdi__
-	if (key & 0x80)
-	{
-		if (meta_mode)
-		{
-			edit_char('\033');
-			key &= ~0x80;
-		}
-		else if (!term_eight_bit())
-			key &= ~0x80;
-	}
-#endif
                                                                                                                                                                 
 #ifdef TRANSLATE
 	if (translation)
@@ -1424,10 +1366,6 @@ void edit_char(char key)
 	extended_key = key;
 
 
-#ifdef __EMX__
-	if (key == 0)
-		key = 27;
-#endif
 
 	/* did we just hit the quote character? */
 	if (last_input_screen->quote_hit)
@@ -1449,13 +1387,6 @@ void edit_char(char key)
 	}
 }
 
-#ifdef GUI
-BUILT_IN_KEYBINDING(paste_to_input)
-{
-        /* Try calling this directly ... */
-	parse_line(NULL, "//pmpaste -input", NULL, 0, 0, 1);
-}
-#endif
 
 BUILT_IN_KEYBINDING(my_scrollback)
 {
@@ -2228,10 +2159,6 @@ char *path2, *freeme;
 glob_t globbers;
 int globtype = GLOB_MARK, i;
 
-#if defined(__EMX__) || defined(WINNT)
-	if (possible && *possible)
-		convert_unix(possible);
-#endif
 
 	switch(type)
 	{
@@ -2363,13 +2290,7 @@ int globtype = GLOB_MARK, i;
 		case EXEC_COMPLETION:
 		{
 			if (!possible)
-#if !defined(__EMX__) && !defined(WINNT)
 				path = m_sprintf("/usr/bin/*");
-#elif defined(__EMX__)
-				path = m_sprintf("C:/OS2/*.EXE");
-#elif defined(WINNT) /* Might need something for WinNT itself C:/WINNT/SYSTEM32/ *.EXE */
-				path = m_sprintf("C:/WINDOWS/COMMAND/*.EXE");
-#endif
 			else
 			{			
 				if (*possible == '~' && (*(possible+1) != '/'))
@@ -2377,17 +2298,10 @@ int globtype = GLOB_MARK, i;
 					if ((booya = get_home_dir(possible, count)))
 						return booya;
 				}
-#if defined(__EMX__) || defined(WINNT) 
-				if (*possible == '/' || *possible == '~' || *possible == '.' || (strlen(possible) > 3 && *(possible+1) == ':' && *(possible+2) == '/'))
-					path = m_sprintf("%s*.EXE", possible);
-				else
-					path = m_sprintf("~/%s*.EXE", possible);
-#else
 				if (*possible == '/' || *possible == '~' || *possible == '.')
 					path = m_sprintf("%s*", possible);
 				else
 					path = m_sprintf("~/%s*", possible);
-#endif
 			}
 			break;
 		}
@@ -2404,11 +2318,7 @@ int globtype = GLOB_MARK, i;
 					if ((booya = get_home_dir(possible, count)))
 						return booya;
 				}
-#if defined(__EMX__) || defined(WINNT)
-				if (*possible == '/' || *possible == '~' || *possible == '.' || (strlen(possible) > 3 && *(possible+1) == ':' && *(possible+2) == '/'))
-#else
 				if (*possible == '/' || *possible == '~' || *possible == '.')
-#endif
 					path = m_sprintf("%s*", possible);
 				else
 					path = m_sprintf("~/%s*", possible); 
@@ -2430,9 +2340,6 @@ int globtype = GLOB_MARK, i;
 				path = m_sprintf("%s*", possible);
 			else
 				path = m_sprintf("~/%s*", possible); 
-#if 0
-				path = m_sprintf("%s%s%s", possible, strrchr(possible, '/') ? empty_string: "/", strchr(possible, '*')?empty_string:"*");
-#endif
 			break;
 		}
 		default:
@@ -2485,11 +2392,9 @@ char	buffer[BIG_BUFFER_SIZE+1];
 	match = strlen(old);
 	if (count == 2)
 	{
-#if !defined(__EMX__) && !defined(WINNT)
 		if (type == CHAN_COMPLETION || type == NICK_COMPLETION || type == TABKEY_COMPLETION)
 			i = strieq(completes[0], completes[1]);
 		else
-#endif
 			i = streq(completes[0], completes[1]);
 		completes[0][i] = 0;
 	}
@@ -2505,10 +2410,6 @@ char	buffer[BIG_BUFFER_SIZE+1];
 			{
 				if (!completes[0][i] || !completes[j][i])
 					break;
-#if defined(__EMX__) || defined(WINNT)
-				if (toupper(completes[0][i]) == toupper(completes[j][i]))
-					c++;
-#else
 				if (type == CHAN_COMPLETION || type == NICK_COMPLETION || type == TABKEY_COMPLETION)
 				{
 					if (toupper(completes[0][i]) == toupper(completes[j][i]))
@@ -2529,7 +2430,6 @@ char	buffer[BIG_BUFFER_SIZE+1];
 						break;
 					}
 				}
-#endif
 			}
 			if ((c != count) || getout)
 				break;

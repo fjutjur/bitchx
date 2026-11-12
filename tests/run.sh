@@ -114,17 +114,35 @@ run() {
 for test in private_file download_file display-boundaries identd-request test_sasl checkpass help_show; do
     run sh "tests/$test.sh"
 done
+run sh tests/socks_io.sh
 run python3 tests/network_regression.py "$client"
 run python3 tests/server_hook_identity.py "$client"
+run python3 tests/server_high_fd.py "$client"
+run sh tests/resolver_bounds.sh
+# The reader of /proc/net/if_inet6 exists in IPv6 builds only.
+if grep -q '^#define IPV6 1' "$defs"; then
+    run sh tests/proc_net_addresses.sh
+fi
 run python3 tests/exec_write_hook.py "$client"
 run python3 tests/botlink_args.py "$client"
+run python3 tests/format_args.py "$client"
+run python3 tests/xlink_auth.py "$client"
 run python3 tests/userhost_ignore.py "$client"
 run python3 tests/cluster_masks.py "$client"
+run python3 tests/ban_masks.py "$client"
 run python3 tests/help_pager.py "$client"
+run python3 tests/dumb_eof.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
 macros=$(${CC:-cc} -I"$build/include" -Iinclude -dM -E -include defs.h -x c /dev/null)
+# The built-in SOCKS client must be honoured whichever address family the
+# build can connect to.
+if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
+    run python3 tests/socks_proxy.py "$client" --ipv6
+else
+    run python3 tests/socks_proxy.py "$client"
+fi
 if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
     run sh tests/nonblocking.sh
     if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
@@ -133,14 +151,41 @@ if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
         run python3 tests/nonblocking_runtime.py "$client" --without-ssl
     fi
 fi
+# Only IPv6 builds resolve a server name to more than one address.
+if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
+    run sh tests/connect_fallback.sh
+    fallback_mode=
+    if ! printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
+        fallback_mode=--blocking
+    fi
+    if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
+        run python3 tests/connect_fallback.py "$client" $fallback_mode
+    else
+        run python3 tests/connect_fallback.py "$client" --without-ssl $fallback_mode
+    fi
+fi
 run python3 tests/checkpass_ctcp.py "$client"
 run python3 tests/pass_change.py "$client"
+run python3 tests/reload_passwords.py "$client"
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"
+if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
+    run python3 tests/dcc_offer_address.py "$client" --ipv6
+else
+    run python3 tests/dcc_offer_address.py "$client"
+fi
+run python3 tests/ftp_control_family.py "$client"
 run python3 tests/native_display.py "$client"
+run python3 tests/dumb_output.py "$client"
 run python3 tests/xterm_title.py "$client"
+run python3 tests/display_c1.py "$client"
 run python3 tests/detach_removed.py "$client"
+if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
+    run python3 tests/bind_address.py "$client" --ipv6
+else
+    run python3 tests/bind_address.py "$client"
+fi
 # Test the transport policy in both configurations, including refusal when
 # SSL support is absent. Do not contact configured or compiled-in networks.
 if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
@@ -149,6 +194,7 @@ if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
     done
     run python3 tests/test_tls_connections.py "$client"
     run python3 tests/test_tls_pending.py "$client"
+    run python3 tests/dcc_tls.py "$client"
 else
     run python3 tests/test_tls_connections.py "$client" --without-ssl
 fi

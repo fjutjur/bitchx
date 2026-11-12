@@ -261,6 +261,47 @@ class Pending:
         self.listener.close()
 
 
+class LatePeer(Pending):
+    """A server whose accept queue is full until release(): a connect to
+    it stays pending, then completes on a SYN retransmission."""
+    def __init__(self):
+        super().__init__()
+        self.ports = {sock.getsockname()[1] for sock in self.fillers}
+        self.released = threading.Event()
+        self.registered = threading.Event()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def release(self):
+        self.released.set()
+
+    def _serve(self):
+        if not self.released.wait(20):
+            return
+        self.listener.settimeout(10)
+        try:
+            while True:
+                conn, peer = self.listener.accept()
+                if peer[1] not in self.ports:
+                    break
+                conn.close()
+            conn.settimeout(10)
+            data = b""
+            while chunk := conn.recv(4096):
+                data += chunk
+                if b"USER " in data and not self.registered.is_set():
+                    conn.sendall(b":late 001 review :Welcome\r\n"
+                                 b":late 376 review :End of MOTD\r\n")
+                    self.registered.set()
+        except OSError:
+            pass
+
+    def close(self):
+        self.released.set()
+        super().close()
+        self.thread.join(12)
+
+
 def unused_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -376,6 +417,82 @@ def case_two_servers(root):
         c.close()
         connected.close()
         pending.close()
+
+
+def case_status_hook_deletes_tls_target(root):
+    """A STATUS_UPDATE hook tries to delete a TLS server while it connects.
+    Its socket must not end up in a plaintext entry made in its place."""
+    target = socket.socket()
+    target.bind(("127.0.0.1", 0))
+    target.listen(1)
+    port = target.getsockname()[1]
+    c = TtyClient(root / "status-hook")
+    try:
+        c.send(f"/server -add 127.0.0.1:+{port}")
+        c.send(f'/^on +WINDOW "*Connecting to port {port} of server*" {{@armed = 1}}')
+        c.send("/^on ^STATUS_UPDATE * {if (armed) {@armed = 0;server -delete 1}}")
+        c.echo("status-hook-ready")
+        c.send("/server 1")
+        target.settimeout(3)
+        conn, _ = target.accept()
+        conn.settimeout(2)
+        data = b""
+        try:
+            while chunk := conn.recv(4096):
+                data += chunk
+        except socket.timeout:
+            pass
+        conn.close()
+        # The entry is still TLS: a handshake, never a plaintext NICK or USER.
+        assert data.startswith(b"\x16") and b"USER " not in data, data[:200]
+        c.echo("status-hook-done")
+        print("PASS a status hook cannot turn a connecting TLS server into plaintext")
+    finally:
+        c.close()
+        target.close()
+
+
+def case_status_hook_pauses(root):
+    """A STATUS_UPDATE hook that waits runs the event loop with the connect
+    pending: by then it must be set up, or it expires or closes server 0."""
+    peer = Peer()
+    c = TtyClient(root / "status-pause")
+    try:
+        c.send("/set CONNECT_TIMEOUT 10")
+        c.send(f'/^on +WINDOW "*Connecting to port {peer.port} of server*" {{@armed = 1}}')
+        c.send("/^on ^STATUS_UPDATE * {if (armed) {@armed = 0;pause 0.1}}")
+        c.echo("status-pause-ready")
+        c.send(f"/server +127.0.0.1:{peer.port}")
+        assert peer.registered.wait(6), c.output[-3000:].decode(errors="replace")
+        c.echo("status-pause-done")
+        print("PASS a status hook that waits does not expire a pending connect")
+    finally:
+        c.close()
+        peer.close()
+
+
+def case_delete_shifts_pending_change(root):
+    """A pending server change keeps the old server's refnum.  Deleting an
+    entry before both moves them down a slot; the reference must move too,
+    or the old server is never closed when the new one connects."""
+    old, late = Peer(), LatePeer()
+    c = Client(root / "delete-shift")
+    try:
+        c.send(f"/server 127.0.0.1:{old.port}")
+        assert old.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        c.send(f"/server 127.0.0.1:{late.port}")
+        c.wait(f"Connecting to port {late.port}")
+        c.send("/server -delete 0")
+        c.wait("Deleting server [0]")
+        late.release()
+        assert late.registered.wait(10), c.output[-6000:].decode(errors="replace")
+        assert old.done.wait(5), "the old server was not closed when the new one connected"
+        c.echo("delete-shift-done")
+        print("PASS deleting an earlier entry keeps a pending change's old server")
+    finally:
+        c.close()
+        old.close()
+        late.close()
 
 
 def case_pending_exit(root):
@@ -696,6 +813,10 @@ def main():
         case_pending_timeout(root)
         case_pending_commands(root)
         case_two_servers(root)
+        if not args.without_ssl:
+            case_status_hook_deletes_tls_target(root)
+        case_status_hook_pauses(root)
+        case_delete_shifts_pending_change(root)
         case_pending_exit(root)
         case_pending_detach_rejected(root)
         case_reconnect(root)

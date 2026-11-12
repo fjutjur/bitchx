@@ -51,10 +51,6 @@ void add_tcl_vars(void);
 #define MAIN_SOURCE
 #include "modval.h"
 
-#if defined(WINNT)
-#include <windows.h>
-extern DWORD gdwPlatform;
-#endif
 
 char	*var_settings[] =
 {
@@ -201,9 +197,6 @@ static	IrcVariable irc_variable[] =
 	{ "DCC_ULDIR",0,		STR_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX },
 	{ "DCC_USE_GATEWAY_ADDR",0,	BOOL_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX },
 	{ "DEBUG",0,			STR_TYPE_VAR,	0, NULL, debug_window, 0, 0 },
-#if defined(__EMXPM__) || defined(WIN32)
-	{ "DEFAULT_CODEPAGE",0,		INT_TYPE_VAR,	DEFAULT_CODEPAGE, NULL, NULL, 0, VF_BITCHX },
-#endif
 	{ "DEFAULT_FONT",0,		STR_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX },
 	{ "DEFAULT_MENU",0,		STR_TYPE_VAR,	0, NULL, NULL, 0, 0 },
 	{ "DEFAULT_NICK",0,		STR_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX },
@@ -290,11 +283,7 @@ static	IrcVariable irc_variable[] =
 	{ "MAX_IDLEKICKS",0,		INT_TYPE_VAR,	DEFAULT_MAX_IDLEKICKS, NULL, NULL, 0, VF_BITCHX  },
 	{ "MAX_SERVER_RECONNECT",0,	INT_TYPE_VAR,	DEFAULT_MAX_SERVER_RECONNECT, NULL, NULL, 0, VF_BITCHX },
 	{ "MAX_URLS",0,			INT_TYPE_VAR,	DEFAULT_MAX_URLS, NULL, NULL, 0, VF_BITCHX },
-#ifdef GUI
-	{ "MDI",0,				BOOL_TYPE_VAR,	DEFAULT_MDI, NULL, gui_mdi, 0, VF_BITCHX },
-#else
 	{ "MDI",0,				BOOL_TYPE_VAR,	DEFAULT_MDI, NULL, NULL, 0, VF_BITCHX },
-#endif
 	{ "META_STATES_VAR",0,		INT_TYPE_VAR,	DEFAULT_META_STATES, NULL, NULL, 0, 0 },
 	{ "MIRCS",0,			BOOL_TYPE_VAR,  1, NULL, NULL, 0, VF_BITCHX  },
 	{ "MODE_STRIPPER",0,		BOOL_TYPE_VAR,	0, NULL, NULL, 0, 0 },
@@ -546,9 +535,6 @@ static void set_native_string_var(enum VAR_TYPES var, char *value)
  */
 void init_variables()
 {
-#if defined(WINNT) || defined(__EMX__)
-	char *shell;
-#endif
 	int old_display = window_display;
 	char *s;
 #if 1
@@ -593,44 +579,8 @@ void init_variables()
         set_string_var(JOIN_NEW_WINDOW_TYPE_VAR, DEFAULT_JOIN_NEW_WINDOW_TYPE);
         set_string_var(QUERY_NEW_WINDOW_TYPE_VAR, DEFAULT_QUERY_NEW_WINDOW_TYPE);
 
-#if defined(__EMX__)
-	if (getenv("SHELL"))
-	{
-		shell = getenv("SHELL");
-		set_string_var(SHELL_VAR, path_search(shell, getenv("PATH")));
-        	if (getenv("SHELL_FLAGS"))
-        		set_string_var(SHELL_FLAGS_VAR, getenv("SHELL_FLAGS"));
-	}
-	else
-	{
-	        shell = "cmd.exe";
-        	set_string_var(SHELL_FLAGS_VAR, "/c");
-		set_string_var(SHELL_VAR, convert_dos(path_search(shell, getenv("PATH"))));
-	}
-#elif WINNT
-	if (getenv("SHELL"))
-	{
-		shell = getenv("SHELL");
-		set_string_var(SHELL_VAR, path_search(shell, getenv("PATH")));
-        	if (getenv("SHELL_FLAGS"))
-        		set_string_var(SHELL_FLAGS_VAR, getenv("SHELL_FLAGS"));
-	}
- 	else if (gdwPlatform == VER_PLATFORM_WIN32_WINDOWS)
-	{
-		shell = "command.com";
-        	set_string_var(SHELL_FLAGS_VAR, "/c");
-		set_string_var(SHELL_VAR, convert_dos(path_search(shell, getenv("PATH"))));
-	}
-	else
-	{
-	        shell = "cmd.exe";
-        	set_string_var(SHELL_FLAGS_VAR, "/c");
-		set_string_var(SHELL_VAR, convert_dos(path_search(shell, getenv("PATH"))));
-	}
-#else
 	set_string_var(SHELL_VAR, DEFAULT_SHELL);
 	set_string_var(SHELL_FLAGS_VAR, DEFAULT_SHELL_FLAGS);
-#endif
 	set_string_var(CONTINUED_LINE_VAR, DEFAULT_CONTINUED_LINE);
 	set_native_string_var(INPUT_PROMPT_VAR, DEFAULT_INPUT_PROMPT);
 	set_string_var(HIGHLIGHT_CHAR_VAR, DEFAULT_HIGHLIGHT_CHAR);
@@ -1707,8 +1657,16 @@ static	void	set_nat_address (Window *w, char *value, int unused)
 		else
 			h = host_to_ip(nv);
 		set_string_var(NAT_ADDRESS_VAR, h);
-        	nat_address.s_addr = inet_addr(h);
 		use_nat_address = 2;
+		/* h, as stored: a hook on the message below may free what it was. */
+		h = get_string_var(NAT_ADDRESS_VAR);
+		/* 0.0.0.0 is "not known": DCC then offers nothing, where
+		 * inet_addr() would have made 255.255.255.255 of an IPv6 address */
+		if (inet_pton(AF_INET, h, &nat_address) != 1)
+		{
+			nat_address.s_addr = htonl(INADDR_ANY);
+			say("NAT_ADDRESS %s is not an IPv4 address; DCC has no address to offer", h);
+		}
 	}
 	else
 	{
@@ -1717,9 +1675,3 @@ static	void	set_nat_address (Window *w, char *value, int unused)
 	}
 }
 
-#ifdef GUI
-IrcVariable *return_irc_var(int nummer)
-{
-   return &irc_variable[nummer];
-}
-#endif

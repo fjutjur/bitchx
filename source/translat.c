@@ -220,10 +220,6 @@ void set_translation(Window *win, char *tablename, int unused)
 			transToClient[c] = temp_table[c];
 			transFromClient[c] = temp_table[c | 256];
 		}
-#if 0
-		for (c = 0; c <= 255; c++)
-			transToClient[c] = c;
-#endif
 
 		translation = 1;
 	}
@@ -372,12 +368,12 @@ BUILT_IN_COMMAND(digraph)
 			strcat(buffer2, buffer1);
 			if ((++i % 10) == 0)
 			{
-				put_it(buffer2);
+				put_it("%s", buffer2);
 				buffer2[0] = (char) 0;
 			}
 		}
 		if (buffer2[0])
-			put_it(buffer2);
+			put_it("%s", buffer2);
 		sprintf(buffer2, "%d digraphs listed.", i);
 		say(buffer2);
 	}

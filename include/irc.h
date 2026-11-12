@@ -40,26 +40,6 @@ extern char	thing_star[4];
 #include <signal.h>
 #include <sys/param.h>
 
-#ifdef __EMX__
-# ifdef __EMXPM__
-#   define AVIO_BUFFER 2048
-#   define INCL_GPI
-#   define INCL_AVIO
-#   define INCL_DOS
-# endif
-#define INCL_WIN       /* Window Manager Functions */
-#define INCL_BASE
-#define INCL_VIO
-#include <os2.h>
-#elif defined(WINNT)
-#  include <windows.h>
-#  ifdef SOUND
-#    include <mmsystem.h>
-#  endif
-#elif defined(GTK)
-#  include <gtk/gtk.h>
-#  include <gtk/gtkmenu.h>
-#endif
 
 #ifdef HAVE_SYS_SOCKET_H
 #include <sys/socket.h>
@@ -94,9 +74,6 @@ extern char	thing_star[4];
 
 #include <stdarg.h>
 #include <unistd.h>
-#ifdef __EMX__
-#include <sys/select.h>
-#endif
 
 #ifdef HAVE_SYS_FILE_H
 #include <sys/file.h>
@@ -337,6 +314,8 @@ void	start_memdebug (void);
 void	dump_load_stack		(int);	/* XXX command.c */
 const char *  current_filename	(void);	/* XXX command.c */
 int	current_line		(void);	/* XXX command.c */
+int	loading_savefile	(void);	/* XXX command.c */
+int	is_savefile		(const char *);	/* userlist.c */
 	
 char	*getenv (const char *);
 void	get_line_return (char, char *);

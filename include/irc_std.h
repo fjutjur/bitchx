@@ -226,10 +226,6 @@ int setitimer (int, struct itimerval *, struct itimerval *);
 int ioctl (int, int, ...);
 #endif
 
-#ifdef __EMX__
-#define strcasecmp stricmp
-#define strncasecmp strnicmp
-#endif
 
 /* We provide our own ltoa() rather than rely on the various non-standard ones
  * that some platforms provide. */
@@ -254,25 +250,9 @@ int ioctl (int, int, ...);
 #endif
 
 /* Used in compat.c */
-#ifndef HAVE_TPARM
-	char 	*tparm (const char *, ...);
-#endif
 
-#ifndef HAVE_STRTOUL
-	unsigned long 	strtoul (const char *, char **, int);
-#endif
 
-#ifndef HAVE_SETENV
-	char *	bsd_getenv (const char *);
-	int	bsd_putenv (const char *);
-	int	bsd_setenv (const char *, const char *, int);
-	void	bsd_unsetenv (const char *);
-#define setenv bsd_setenv
-#endif
 
-#ifndef HAVE_INET_ATON
-	int	inet_aton (const char *, struct in_addr *);
-#endif
 
 #ifndef HAVE_STRLCPY
 	size_t	strlcpy (char *, const char *, size_t);
@@ -282,16 +262,7 @@ int ioctl (int, int, ...);
 	size_t	strlcat (char *, const char *, size_t);
 #endif
 
-#ifndef HAVE_VSNPRINTF
-	int	vsnprintf (char *, size_t, const char *, va_list);
-#endif
 
-#ifndef HAVE_SNPRINTF
-	int	snprintf (char *, size_t, const char *, ...);
-#endif
 
-#ifndef HAVE_SETSID
-	int	setsid (void);
-#endif
 
 #endif /* IRC_STD_H_ */

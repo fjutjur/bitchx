@@ -106,7 +106,8 @@ What is covered
    the write to an /EXEC process.
  - Parsing of hostile input: network_regression (malformed and overlong
    server lines, ANSI expansion), display-boundaries (screen and UTF-8
-   width code), identd-request, test_sasl, botlink_args (bot link
+   width code), identd-request, test_sasl, ban_masks (ban masks
+   made from hostile nicks, users and hosts), botlink_args (bot link
    handlers), help_pager.py and help_show (/EHELP and show_help()).
  - Masks and passwords: userhost_ignore (the ignore commands against
    over-long and unusable USERHOST replies), cluster_masks (cluster()
@@ -121,7 +122,9 @@ What is covered
    test_tls_connections (verification, pins, saved entries, refusal to
    send credentials) and test_tls_pending.  A --without-ssl build runs
    the part of test_tls_connections that checks TLS requests are refused.
- - native_display (CP437 art and UTF-8 terminal output) and
+ - native_display (CP437 art and UTF-8 terminal output), dumb_output
+   (control characters from the network in -d output), display_c1 (C1
+   controls from the network on a full-screen terminal) and
    detach_removed (the 2.0.0 removal of native detach).
 
 

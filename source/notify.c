@@ -693,18 +693,6 @@ void make_watch_list (int servnum)
 
 void show_watch_list(int all)
 {
-#if 0
-int i;
-char *list = NULL;
-	if ((server != -1) && server < server_list_size() && WATCH_MAX(server))
-	{
-		put_it("Watch List");
-		for (i = 0; i < WATCH_MAX(server); i++)
-			m_s3cat(&list, space, WATCH_ITEM(server, i)->nick);
-		put_it("%s", list);
-	}
-	new_free(&list);
-#endif
 int i, count = 0;
 char period[80], timeson[80], lastseen[80];
 NotifyItem *tmp;

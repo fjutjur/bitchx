@@ -92,10 +92,6 @@ char *str;
 
 int cd_init(char *dev)
 {
-#if 0
-unsigned char msf_ent[3];
-unsigned char msf1_ent[3];
-#endif
 int i, pos;
 
 	if (((drive = open(dev, 0)) < 0))
@@ -387,28 +383,3 @@ BUILT_IN_COMMAND(cd_help)
 	put_it("%s: CDPAUSE           - Pause/resume the CDROM",cparse(cdrom_prompt));
 }
 
-#if 0
-char	*status_cdrom(window)
-	Window	*window;
-{
-	static	char	text[BIG_BUFFER_SIZE];
-
-	if ((drive) && (get_string_var(CD_DEVICE_VAR)))
-	{
-		rc=ioctl(drive,CDROMSUBCHNL,&subchnl);
-		strcpy(text,"[CD:");
-		if (subchnl.cdsc_audiostatus==CDROM_AUDIO_PLAY)
-		{
-			strcat(text,"P");
-			strcat(text,":");
-			strcat(text,ltoa((long)subchnl.cdsc_trk));
-		} else {
-			strcat(text,"S");
-		}
-		strcat(text,"]");
-		return(text);
-	}
-	else
-		return (empty_string);
-}
-#endif

@@ -69,7 +69,6 @@ void charset_cst(void)
 /* Now that you can send ansi sequences, this is much less inportant.. */
 void unflash (void)
 {
-#if !defined(WINNT) && !defined(__EMX__)
 
 #if defined(HARD_UNFLASH) && !defined(CHARSET_CUSTOM)
 	fputs("\033c", current_ftarget);		/* hard reset */
@@ -85,7 +84,6 @@ void unflash (void)
 	charset_ibmpc();
 #endif
 
-#endif
 }
 
 /*
@@ -96,13 +94,8 @@ void refresh_screen (unsigned char dumb, char *dumber)
 {
 	extern int need_redraw;
 
-#if !defined(WINNT) && !defined(__EMX__)
 	term_clear_screen();
 	unflash();
-#else
-	xterm_settitle();
-	term_clear_screen();
-#endif
 
 	if (term_resize())
 		recalculate_windows(current_window->screen);
@@ -121,15 +114,6 @@ void refresh_screen (unsigned char dumb, char *dumber)
  * screen that was passed as a parameter. 
  */
 
-#ifdef GUI
-void refresh_window_screen(Window *window)
-{
-   xterm_settitle();
-   recalculate_windows(current_window->screen);
-   update_all_windows();
-   update_input(UPDATE_ALL);
-}
-#endif
 
 int init_output(void)
 {

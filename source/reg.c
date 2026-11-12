@@ -30,54 +30,6 @@ CVS_REVISION(reg_c)
  */
 #define	mkupper(c)	(((c) >= 'a' && (c) <= 'z') ? ((c) - 'a' + 'A') : c)
 
-#if 0
-int old_match(const char *pattern, const char *string)
-{
-	char	type = 0;
-
-	while (*string && *pattern && *pattern != '*' && *pattern != '%')
-	{
-		if (*pattern == '\\' && pattern[1])
-		{
-			if (!*++pattern || !(mkupper(*pattern) == mkupper(*string)))
-				return 0;
-			else
-				pattern++, string++, total_explicit++;
-			continue;	/* Erf! try $match(\\* *) */
-		}
-
-		if (*pattern == '?')
-			pattern++, string++;
-		else if (mkupper(*pattern) == mkupper(*string))
-			pattern++, string++, total_explicit++;
-		else
-			break;
-	}
-	if (*pattern == '*' || *pattern == '%')
-	{
-		type = (*pattern++);
-		while (*string)
-		{
-			if (old_match(pattern, string))
-				return 1;
-			else if (type == '*' || *string != ' ')
-				string++;
-			else
-				break;
-		}
-	}
-
-	/* Slurp up any trailing *'s or %'s... */
-	if (!*string && (type == '*' || type == '%'))
-		while (*pattern && (*pattern == '*' || *pattern == '%'))
-			pattern++;
-
-	if (!*string && !*pattern)
-		return 1;
-
-	return 0;
-}
-#endif
 
 int new_match (const char *pattern, const char *string)
 {

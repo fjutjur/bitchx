@@ -86,11 +86,6 @@ extern char *(*check_ext_mail)(void);
 
 int BX_check_module_version(unsigned long);
 
-#ifdef GUI
-extern char *lastclicklinedata;
-extern int contextx, contexty;
-extern int guiipc[2];
-#endif
 
 void null_function(void)
 {
@@ -668,17 +663,8 @@ static int already_done = 0;
 	global_table[VAR_TCL_INTERP]		= (Function_ptr) tcl_interp;
 #endif
 
-#ifdef GUI
-	global_table[LASTCLICKLINEDATA]         = (Function_ptr) &lastclicklinedata;
-	global_table[CONTEXTX]                  = (Function_ptr) &contextx;
-	global_table[CONTEXTY]                  = (Function_ptr) &contexty;
-	global_table[GUIIPC]                    = (Function_ptr) &(guiipc[1]);
-	global_table[GUI_MUTEX_LOCK]		= (Function_ptr) BX_gui_mutex_lock;
-	global_table[GUI_MUTEX_UNLOCK]		= (Function_ptr) BX_gui_mutex_unlock;
-#else
 	global_table[GUI_MUTEX_LOCK]		= (Function_ptr) null_function;
 	global_table[GUI_MUTEX_UNLOCK]		= (Function_ptr) null_function;
-#endif
 /* commands.c */
 	global_table[FIND_COMMAND_FUNC]		= (Function_ptr) BX_find_command;
 	
@@ -806,11 +792,6 @@ BUILT_IN_COMMAND(dll_load)
 {
 #if defined(HPUX)  /* 	HP machines */
 	shl_t handle = NULL;
-#elif defined(__EMX__)
-	ULONG ulerror;
-	HMODULE handle;
-#elif defined(WINNT)
-	HINSTANCE handle;
 #else		     /*		linux SunOS AIX etc */
 	void *handle = NULL;
 #endif
@@ -894,32 +875,12 @@ BUILT_IN_COMMAND(dll_load)
 
 #if defined(HPUX)
 	handle = shl_load(f, BIND_IMMEDIATE, 0L);
-#elif defined(__osf1__)
-	handle = dlopen(f, RTLD_NOW);
-#elif defined(__EMX__)
-        malloc_strcat(&f, ".dll");
-        convert_dos(f);
-	ulerror = DosLoadModule(NULL, 0, f, &handle);
-#elif defined(WINNT)
-        malloc_strcat(&f, ".dll");
-	convert_dos(f);
-	handle = LoadLibrary(f);
 #else
 	handle = dlopen(f, RTLD_NOW | RTLD_GLOBAL);
 #endif
-#if defined(__EMX__)
-	if (ulerror)
-#else
 	if (handle == NULL)
-#endif
 	{
-#if defined(__EMX__)
-		bitchsay("couldn't load file: DosLoadModule() failed %d", ulerror);
-#elif defined(WINNT)
-		bitchsay("could't load file %s", f);
-#else
 		bitchsay("couldn't load file: %s", dlerror());
-#endif
 		new_free(&procname);
 		new_free(&f);
 		return;
@@ -927,10 +888,6 @@ BUILT_IN_COMMAND(dll_load)
 
 #if defined(HPUX) 
 	if (!shl_findsym(&handle, procname, (short) TYPE_PROCEDURE, (void *) proc1Ptr))
-#elif defined(__EMX__)
-	if(DosQueryProcAddr(handle, 0, procname, (PFN *) &proc1Ptr)) 
-#elif defined(WINNT)
-	if (!(proc1Ptr = (Irc_PackageInitProc *) GetProcAddress(handle, procname)))
 #else
 	if (!(proc1Ptr = (Irc_PackageInitProc *) dlsym(handle, (char *) procname)))
 #endif
@@ -950,11 +907,7 @@ BUILT_IN_COMMAND(dll_load)
 		if ((p = strrchr(new->name, '_')))
 			*p = 0;
 		p = m_sprintf("%s_Version", new->name);
-#if defined(__EMX__)
-		if (!DosQueryProcAddr(handle, 0, p, (PFN *) &proc2Ptr))
-#elif defined(WINNT)
-		if ((proc2Ptr = (Irc_PackageVersionProc *) GetProcAddress(handle, p)))
-#elif defined(HPUX)
+#if defined(HPUX)
                if (shl_findsym(&handle, p, (short) TYPE_PROCEDURE, (void *)proc2Ptr))
 #else
 		if ((proc2Ptr = (Irc_PackageVersionProc *) dlsym(handle, p)))
@@ -965,11 +918,7 @@ BUILT_IN_COMMAND(dll_load)
 		if ((p = strrchr(new->name, '_')))
 			*p = 0;
 		p = m_sprintf("%s_Cleanup", new->name);
-#if defined(__EMX__)
-		if(!DosQueryProcAddr(handle, 0, p, (PFN *) &proc1Ptr))
-#elif defined(WINNT)
-		if ((proc1Ptr = (Irc_PackageInitProc *) GetProcAddress(handle, p)))
-#elif defined(HPUX)
+#if defined(HPUX)
 		if (shl_findsym(&handle, p, (short) TYPE_PROCEDURE, (void *)proc1Ptr))
 #else
 		if ((proc1Ptr = (Irc_PackageInitProc *) dlsym(handle, p)))
@@ -980,11 +929,7 @@ BUILT_IN_COMMAND(dll_load)
 		if ((p = strrchr(new->name, '_')))
 			*p = 0;
 		p = m_sprintf("%s_Lock", new->name);
-#if defined(__EMX__)
-		if(!DosQueryProcAddr(handle, 0, p, (PFN *) &proc1Ptr))
-#elif defined(WINNT)
-		if ((proc1Ptr = (Irc_PackageInitProc *) GetProcAddress(handle, p)))
-#elif defined(HPUX)
+#if defined(HPUX)
 		if (shl_findsym(&handle, p, (short) TYPE_PROCEDURE, (void *)proc1Ptr))
 #else
 		if ((proc1Ptr = (Irc_PackageInitProc *) dlsym(handle, p)))
@@ -1000,11 +945,7 @@ BUILT_IN_COMMAND(dll_load)
 		else
 			bitchsay("Error initializing module [%s:%d]", procname, code);
 		if (handle)
-#if defined(__EMX__)
-			DosFreeModule(handle);
-#elif defined(WINNT)
-			FreeLibrary(handle);
-#elif defined(HPUX)
+#if defined(HPUX)
 			shl_unload(handle);
 #else
 			dlclose(handle);
@@ -1345,11 +1286,7 @@ int remove_package(char *name)
 Packages *new = NULL;
 	if ((new = (Packages *) remove_from_list((List **)&install_pack, name)))
 	{
-#if defined(__EMX__)
-		DosFreeModule(new->handle);
-#elif defined(WINNT)
-		FreeLibrary(new->handle);
-#elif defined(HPUX)
+#if defined(HPUX)
 		shl_unload(new->handle);
 #else
 		dlclose(new->handle);

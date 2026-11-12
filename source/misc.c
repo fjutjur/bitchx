@@ -21,14 +21,9 @@ CVS_REVISION(misc_c)
 
 #include <sys/time.h>
 #include <sys/types.h>
-#ifndef __OPENNT
 #include <sys/resource.h>
-#endif
 #include <unistd.h>
 
-#if defined(sparc) && defined(sun4c)
-#include <sys/rusage.h>
-#endif
 
 #include "struct.h"
 
@@ -58,8 +53,6 @@ CVS_REVISION(misc_c)
 #include "timer.h"
 #include "userlist.h"
 #include "misc.h"
-#include "gui.h"
-#include "cdns.h"
 #include "flood.h"
 #include "parse.h"
 #include "whowas.h"
@@ -69,10 +62,6 @@ CVS_REVISION(misc_c)
 #define MAIN_SOURCE
 #include "modval.h"
 
-#ifdef GUI
-extern int guiipc[2];
-extern int newscrollerpos, lastscrollerpos, lastscrollerwindow;
-#endif
 
 
 extern int user_count;
@@ -711,13 +700,20 @@ int t = 0;
 				get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET) && HAS_USERHOST(nick->host) && !nick->sent_kick++)
 			{
 				char *t1, *host, *banstr;
+				char line[BAN_LINE_SIZE];
 				t1 = LOCAL_COPY(nick->host);
 				host = strchr(t1, '@');
 				*host++ = 0;
-				banstr = ban_it(nick->nick, t1, host, nick->ip);
-				send_to_server("MODE %s -o+b %s %s", chan->channel, nick->nick, banstr); 
-				send_to_server("KICK %s %s :\002Join flood\002 (%d joins in %dsecs of %dsecs)", chan->channel, nick->nick, get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET), t, get_cset_int_var(chan->csets, JOINFLOOD_TIME_CSET));
-				if (get_int_var(AUTO_UNBAN_VAR))
+				/* A mask that cannot be sent whole is not; the kick still is, to a whole nick */
+				if ((banstr = ban_it(nick->nick, t1, host, nick->ip)) &&
+				    ban_line(line, chan->channel, nick->nick, 1, banstr))
+					send_to_server("%s", line);
+				else
+					banstr = NULL;
+				/* ban_it() has said so when the nick is not one whole nick */
+				if (ban_nick_ok(nick->nick))
+					send_to_server("KICK %s %s :\002Join flood\002 (%d joins in %dsecs of %dsecs)", chan->channel, nick->nick, get_cset_int_var(chan->csets, KICK_ON_JOINFLOOD_CSET), t, get_cset_int_var(chan->csets, JOINFLOOD_TIME_CSET));
+				if (banstr && get_int_var(AUTO_UNBAN_VAR))
 					add_timer(0, empty_string, get_int_var(AUTO_UNBAN_VAR) * 1000, 1, timer_unban, m_sprintf("%d %s %s", from_server, chan->channel, banstr), NULL, current_window->refnum, "join-flood");
 			}
 			break;
@@ -839,80 +835,6 @@ static char newline1[BIG_BUFFER_SIZE+1];
  */
  
 
-#if 0
-char *mircansi(unsigned char *line)
-{
-/* mconv v1.00 (c) copyright 1996 Ananda, all rights reserved.	*/
-/* -----------------------------------------------------------	*/
-/* mIRC->ansi color code convertor:	12.26.96		*/
-/* map of mIRC color values to ansi color codes			*/
-/* format: ansi fg color	ansi bg color			*/
-/* modified Colten Edwards 					*/
-struct {
-	char *fg, *bg;
-} codes[16] = {
-
-	{ "[1;37m",   "[47m"        },      /* white                */
-	{ "[0;30m",   "[40m"        },      /* black (grey for us)  */
-	{ "[0;34m",   "[44m"        },      /* blue                 */
-	{ "[0;32m",   "[42m"        },      /* green                */
-	{ "[0;31m",   "[41m"        },      /* red                  */
-	{ "[0;33m",   "[43m"        },      /* brown                */
-
-	{ "[0;35m",   "[45m"        },      /* magenta              */
-	{ "[1;31m",   "[41m"        },      /* bright red           */
-	{ "[1;33m",   "[43m"        },      /* yellow               */
-
-	{ "[1;32m",   "[42m"            },      /* bright green         */
-	{ "[0;36m",   "[46m"            },      /* cyan                 */
-	{ "[1;36m",   "[46m"            },      /* bright cyan          */
-	{ "[1;34m",   "[44m"            },      /* bright blue          */
-	{ "[1;35m",   "[45m"            },      /* bright magenta       */
-	{ "[1;30m",   "[40m"            },      /* dark grey            */
-	{ "[0;37m",   "[47m"            }       /* grey                 */
-};
-	register unsigned char *sptr = line, *dptr = newline1;
-	short code;
-	
-	if (!*line)
-		return empty_string;
-	*newline1 = 0;
-	while (*sptr) {
-		if (*sptr == '' && isdigit(sptr[1])) 
-		{
-			sptr++;
-			code = atoi(sptr);
-			if (code > 15 || code <= 0) 
-				continue;
-			while (isdigit(*sptr)) 
-				sptr++;
-			strcpy(dptr, codes[code].fg);
-			while (*dptr) dptr++;
-			if (*sptr == ',') 
-			{
-				sptr++;
-				code = atoi(sptr);
-				if (code >= 0 && code <= 15)
-				{
-					strcpy(dptr, codes[code].bg);
-					while (*dptr) dptr++;
-				}
-				while (isdigit(*sptr)) 
-					sptr++;
-			}
-		} 
-		else if (*sptr == '')
-		{
-			strcpy(dptr, "[0m");
-			while(*dptr) dptr++;
-			sptr++;
-		}
-		else *dptr++ = *sptr++;
-	}
-	*dptr = 0;
-	return (char *)newline1;
-}
-#else
 char *mircansi(const char *line)
 {
 /* mconv v1.00 (c) copyright 1996 Ananda, all rights reserved.	*/
@@ -1004,7 +926,6 @@ char *mircansi(const char *line)
 
 	return newline1;
 }
-#endif
 
 /* Borrowed with permission from FLiER */
 char *stripansicodes(const char *line)
@@ -1851,44 +1772,6 @@ void print_ns_fail(struct reslist *rptr)
 			bitchsay("nslookup of host %s failed.", rptr->host);
 	}
 }
-#ifdef THREAD
-
-/* Threaded generic callback to convert from Sheik's
- * return format to the one that is already used in
- * BitchX to maintain threaded and non-threaded
- * compatibility.
- */
-void cdns_generic_callback(DNS_QUEUE *dns)
-{
-	struct reslist *info = dns->callinfo;
-
-	if(!info)
-		return;
-
-    if(dns->hostentr)
-		memcpy(&info->re_he, dns->hostentr, sizeof(struct hent));
-
-	if(info->func)
-		info->func(info);
-	else if(dns->out)
-		print_ns_succeed(info);
-	else
-		print_ns_fail(info);
-
-	new_free(&info->nick);
-	new_free(&info->user);
-	new_free(&info->host);
-	new_free(&info->channel);
-	new_free(&info->command);
-	new_free(&info);
-}
-
-/* Not entirely sure how to handle this at the moment */
-void ar_rename_nick(char *old_nick, char *new_nick, int server)
-{
-}
-
-#else
 
 
 /*
@@ -2898,28 +2781,20 @@ getres_err:
 static int ar_seq = 0;
 static int ar_lookup = 0;
 
-#endif /* THREAD */
 #endif /* WANT_NSLOOKUP */
 
 void set_nslookupfd(fd_set *rd)
 {
 #ifdef WANT_NSLOOKUP
-#ifdef THREAD
-	set_dns_output_fd(rd);
-#else
 int s;
 	if ((s = ar_init(0)) != -1)
 		FD_SET(s, rd);
-#endif /* THREAD */
 #endif /* WANT_NSLOOKUP */
 }
 
 long print_nslookup(fd_set *rd)
 {
 #ifdef WANT_NSLOOKUP
-#ifdef THREAD
-	dns_check(rd);
-#else
 struct hostent *hp = NULL;
 int ar_del = 0;
 int s;
@@ -2957,7 +2832,6 @@ int s;
 			new_free(&hp->h_addr_list);
 		}
 	}
-#endif /* THREAD */
 #endif /* WANT_NSLOOKUP */
 	return -1;
 }
@@ -2965,20 +2839,6 @@ int s;
 char *do_nslookup(char *host, char *nick, char *user, char *chan, int server, void (*func)(), char *command)
 {
 #ifdef WANT_NSLOOKUP
-#ifdef THREAD
-	struct reslist *info = new_malloc(sizeof(struct reslist));
-
-    info->host = m_strdup(host);
-	info->nick = m_strdup(nick);
-	info->user = m_strdup(user);
-	info->channel = m_strdup(chan);
-    if(command)
-		info->command = m_strdup(command);
-    info->server = server;
-    info->func = func;
-
-	add_to_dns_queue(host, cdns_generic_callback, NULL, info, DNS_URGENT);
-#else
 struct in_addr temp1;
 
 	if (!host)
@@ -2999,7 +2859,6 @@ struct in_addr temp1;
 		ar_seq++;
 		ar_gethostbyname(host, (char *)&ar_seq, sizeof(ar_seq), nick, user, host, chan, server, func, command);
 	}
-#endif /* THREAD */
 #endif /* WANT_NSLOOKUP */
 	return NULL;
 }
@@ -3118,7 +2977,7 @@ static void cluster_ipv6 (char *host)
  * Set by cluster() when the host did not fit its result.  A caller that
  * must not use a cut mask looks at this right after the call.
  */
-static int cluster_cut;
+int cluster_cut;
 
 char *cluster (char *hostname)
 {
@@ -3233,160 +3092,6 @@ struct _sock_manager
 #define SOCKET_TIMEOUT 120
 
 
-#ifdef GUI
-char *checkmenu(MenuList *check, int menuid)
-{
-MenuList *tmpml;
-MenuStruct *tmpms;
-char *tmpalias;
-
-	tmpml=check;
-	while(tmpml!=NULL)
-	{
-		if (tmpml->menutype==GUISUBMENU || tmpml->menutype==GUISHARED || tmpml->menutype==GUIBRKSUBMENU)
-		{
-			tmpms = (MenuStruct *)findmenu(tmpml->submenu);
-			if ((tmpalias=checkmenu(tmpms->menuorigin, menuid))!=NULL)
-				return tmpalias;
-		}
-		if (tmpml->menuid==menuid)
-			return tmpml->alias;
-		tmpml=tmpml->next;
-	}
-	return NULL;
-}
-
-void scan_gui(fd_set *rd) 
-{
-	unsigned int guicmd[2];
-	extern MenuStruct *morigin;
-	extern unsigned long menucmd;
-	extern char *codeptr, *paramptr;
-	MenuStruct *tmpms;
-	int newpos, cursb;
-	char *alias;
-	Window *scrollwin, *newfocuswindow;
-	float bleah;
-	Screen *newfocusscreen;
-
-#ifdef __EMXPM__
-	extern int just_resized;
-	extern Screen *just_resized_screen;
-
-	if(just_resized == 1)
-		WinSendMsg(just_resized_screen->hwndFrame, 0x041e, 0, 0);
-#endif
-
-	/* Read the data from the pipe and decide what to do */
-	if(FD_ISSET(guiipc[0], rd))
-	{
-		read(guiipc[0], (void *)guicmd, sizeof(unsigned int) * 2);
-		switch(guicmd[0])
-		{
-		case EVMENU:
-			tmpms = morigin;
-			while(tmpms!=NULL)
-			{
-				if((alias=checkmenu(tmpms->menuorigin, menucmd))!=NULL)
-				{
-					int save_server = from_server;
-					Window *this_window = get_window_by_refnum((int)guicmd[1]);
-
-					if(this_window)
-						from_server = this_window->server;
-					make_window_current(this_window);
-					parse_line(NULL, alias, empty_string, 0, 0, 1);
-
-					from_server = save_server;
-					break;
-				}
-				tmpms=tmpms->next;
-			}
-			break;
-		case EVFOCUS:
-			gui_flush();
-			newfocuswindow=get_window_by_refnum((int)guicmd[1]);
-			if(newfocuswindow)
-				newfocusscreen=newfocuswindow->screen;
-			else
-				newfocusscreen=NULL;
-			if (newfocusscreen && newfocusscreen->current_window)
-			{
-				make_window_current(newfocusscreen->current_window);
-				output_screen=last_input_screen=newfocusscreen;
-				reset_display_target();
-				set_input_prompt(current_window, get_string_var(INPUT_PROMPT_VAR), 1);
-			}
-			update_input(UPDATE_ALL);
-			break;
-		case EVTITLE:
-			xterm_settitle();
-			break;
-		case EVREFRESH:
-			refresh_window_screen(get_window_by_refnum((int)guicmd[1]));
-			break;
-		case EVSTRACK:
-			if(newscrollerpos != lastscrollerpos || lastscrollerwindow != (int)guicmd[1])
-			{
-				lastscrollerpos=newscrollerpos;
-				lastscrollerwindow=(int)guicmd[1];
-				scrollwin=get_window_by_refnum((int)guicmd[1]);
-				bleah = get_int_var(SCROLLBACK_VAR);
-				newpos = (int)(((bleah-newscrollerpos) / bleah) * (scrollwin->display_buffer_size - scrollwin->display_size)) + scrollwin->display_size;
-				cursb = scrollwin->distance_from_display;
-				if (newpos > cursb)
-					scrollback_backwards_lines(newpos-cursb);
-				if (newpos < cursb)
-					scrollback_forwards_lines(cursb-newpos);
-			}
-			break;
-		case EVSUP:
-			scrollback_backwards_lines(1);
-			break;
-		case EVSDOWN:
-			scrollback_forwards_lines(1);
-			break;
-		case EVSUPPG:
-			scrollback_backwards((char)NULL, NULL);
-			break;
-		case EVSDOWNPG:
-			scrollback_forwards((char)NULL, NULL);
-			break;
-		case EVKEY:
-			{
-				int old_server = from_server;
-
-				if(current_window)
-					from_server = current_window->server;
-
-				wm_process((int)guicmd[1]);
-
-				from_server = old_server;
-			}
-			break;
-		case EVFILE:
-			if(codeptr && *codeptr && paramptr)
-			{
-				make_window_current(get_window_by_refnum((int)guicmd[1]));
-				parse_line(NULL, codeptr, paramptr, 0, 0, 1);
-				new_free(&codeptr);
-				new_free(&paramptr);
-			}
-			break;
-#ifdef GTK
-		case EVPASTE:
-			gtk_main_paste((int)guicmd[1]);
-			break;
-		case EVDELETE:
-			scrollwin=get_window_by_refnum((int)guicmd[1]);
-			if(scrollwin && scrollwin->screen)
-				kill_screen(scrollwin->screen);
-			break;
-#endif
-		}
-	}
-}
-#endif
 
 void read_clonelist(int s)
 {
@@ -3529,6 +3234,16 @@ void BX_close_socketread(int s)
 		if (sock_manager.sockets[s].is_write)
 			new_close_write(s);
 		new_close(s);
+#ifdef HAVE_LIBSSL
+		/*
+		 * A DCC over TLS owns one reference to its SSL and its SSL_CTX.
+		 * dgets() holds a second one to the SSL, which new_close() has
+		 * just dropped.  The descriptor is closed already; SSL_set_fd()
+		 * does not close it again.
+		 */
+		SSL_free(sock_manager.sockets[s].ssl_fd);
+		SSL_CTX_free(sock_manager.sockets[s].ctx);
+#endif
 		memset(&sock_manager.sockets[s], 0, sizeof(SocketList));
 		sock_manager.count--;
 		if (s == sock_manager.max_fd)
@@ -3567,6 +3282,20 @@ int check_dcc_socket(int s)
 	return 0;
 }
 
+/*
+ * Scripts ($writesocket()) and modules name the descriptor.  A DCC over
+ * TLS must get SSL_write(), and nothing while its handshake runs, so it
+ * goes through dcc_write().  Other sockets are written as before.
+ */
+static int write_one_socket(int s, char *buf, int len)
+{
+#ifdef HAVE_LIBSSL
+	if (s < FD_SETSIZE && sock_manager.sockets[s].is_read && sock_manager.sockets[s].ssl_fd)
+		return dcc_write(s, buf, len);
+#endif
+	return write(s, buf, len);
+}
+
 int BX_write_sockets(int s, char *str, int len, int nl)
 {
 	if (s < 1)
@@ -3578,9 +3307,9 @@ int BX_write_sockets(int s, char *str, int len, int nl)
 		strcpy(buf, str);
 		strcat(buf, "\r\n");
 		len += 2;
-		return write(s, buf, len);
+		return write_one_socket(s, buf, len);
 	}
-	return write(s, str, len);
+	return write_one_socket(s, str, len);
 }
 
 int BX_read_sockets(int s, char *str, int len)
@@ -4178,8 +3907,10 @@ int	count = 0,
 	sortl = sorted_nicklist(chan, sorted);
 	for (nicks = sortl; nicks; nicks = nicks->next)
 	{
-		sprintf(modebuf, "%s!%s", nicks->nick,
-		      nicks->host ? nicks->host : "<UNKNOWN@UNKNOWN>");
+		/* Too long for any real nick!user@host, and room for an ip */
+		if (snprintf(modebuf, sizeof modebuf - 64, "%s!%s", nicks->nick,
+		      nicks->host ? nicks->host : "<UNKNOWN@UNKNOWN>") >= (int)sizeof modebuf - 64)
+			continue;
 		if (msg == 7 && nicks->ip)
 		{
 			strcat(modebuf, space); 
@@ -4207,7 +3938,8 @@ int	count = 0,
 				}
 				case 5:	 /* mass kick */
 				{
-					if (!isme(nicks->nick))
+					/* One whole nick, and short: msgbuf is checked after */
+					if (!isme(nicks->nick) && ban_nick_ok(nicks->nick))
 					{
 						if (*msgbuf)
 							strcat(msgbuf, ",");
@@ -4215,7 +3947,9 @@ int	count = 0,
 						num_kicks++;
 					} else 
 						count--;
-					if ((get_int_var(NUM_KICKS_VAR) && (num_kicks == get_int_var(NUM_KICKS_VAR))) || strlen(msgbuf) >= 450)
+					if ((get_int_var(NUM_KICKS_VAR) && (num_kicks == get_int_var(NUM_KICKS_VAR))) ||
+					    strlen(msgbuf) + strlen(chan->channel) + strlen((args && *args) ? args : "-=punt=-") +
+					    BAN_NICK_MAX + 9 > MAX_PROTOCOL_SIZE)
 					{
 						my_send_to_server(server, "KICK %s %s :%s", chan->channel,
 							       msgbuf, (args && *args) ? args :
@@ -4244,10 +3978,13 @@ int	count = 0,
 				case 1:
 				case 2:
 				{
+					if (!ban_nick_ok(nicks->nick))
+						break;
 					if (*msgbuf)
 						strcat(msgbuf, ",");
 					strcat(msgbuf, nicks->nick);
-					if (strlen(msgbuf)+strlen(args) >= 490)
+					/* Sent while the longest nick still fits the line */
+					if (strlen(msgbuf) + strlen(args) + BAN_NICK_MAX + 11 > MAX_PROTOCOL_SIZE)
 					{
 						put_it("%s", convert_output_format(fget_string_var((msg == 1)?FORMAT_SEND_MSG_FSET:FORMAT_SEND_NOTICE_FSET), "%s %s %s %s", update_clock(GET_TIME),msgbuf, get_server_nickname(from_server), args));
 						my_send_to_server(server, "%s %s :%s", (msg == 1) ? "PRIVMSG" : "NOTICE", msgbuf, args);
@@ -4667,52 +4404,6 @@ char *BX_convert_output_format(const char *format, const char *str, ...)
 	return s;
 }
 
-#ifdef GUI
-/* This cut-down version of convert_output_format is used by the GUI menu functions. */
-#define RAW_BUFFER_SIZE (MAX_RECURSE * BIG_BUFFER_SIZE * 2)
-char *convert_output_format2(const char *str)
-{
-	char buffer[RAW_BUFFER_SIZE+1];
-	char buffer2[RAW_BUFFER_SIZE+1];
-	char *s;
-	char *copy = NULL;
-	char *tmpc = NULL;
-	int arg_flags;
-
-	if (!str)
-		return m_strdup(empty_string);
-
-	memset(buffer, 0, BIG_BUFFER_SIZE);
-	strlcpy(buffer2, str, RAW_BUFFER_SIZE);
-	copy = tmpc = buffer2;
-	s = buffer;
-	while (*tmpc)
-	{
-		if (*tmpc == '$')
-		{
-			char *new_str = NULL;
-			tmpc++;
-			in_cparse++;
-			tmpc = alias_special_char(&new_str, tmpc, copy, NULL, &arg_flags);
-			in_cparse--;
-			if (new_str)
-#ifdef RECURSE_CPARSE
-				strlcat(s, convert_output_format(new_str, NULL, NULL), RAW_BUFFER_SIZE);
-#else
-				strlcat(s, new_str, RAW_BUFFER_SIZE);
-#endif
-			s += strlen(new_str);
-			new_free(&new_str);
-			if (!tmpc) break;
-			continue;
-		} else
-			*s = *tmpc;
-		tmpc++; s++;
-	}
-	*s = 0;
-	return m_strdup(buffer);
-}
-#endif /* GUI */
 
 void add_last_type(LastMsg *array, int size, const char *from, const char *uh, const char *to, const char *msg)
 {

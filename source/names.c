@@ -39,7 +39,6 @@ CVS_REVISION(names_c)
 #include "userlist.h"
 #include "hash2.h"
 #include "cset.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 
@@ -150,18 +149,10 @@ extern void set_waiting_channel (int i)
 	while ((traverse_all_windows(&tmp)))
 		if (tmp->server == i && tmp->current_channel)
 		{
-#if 0
-			if (tmp->bind_channel)
-				tmp->waiting_channel = tmp->current_channel;
-			else
-				new_free(&tmp->current_channel);
-			tmp->current_channel = NULL;
-#else
 			if (tmp->waiting_channel)
 				continue;
 			tmp->waiting_channel = tmp->current_channel;
 			tmp->current_channel = NULL;
-#endif
 		}
 }
 
@@ -1850,9 +1841,6 @@ void channel_sync(struct joinlist *tmp, char *channel)
 	update_all_status(current_window, NULL, 0);
 	reset_display_target();
 	xterm_settitle();
-#ifdef GUI
-	gui_update_nicklist(channel);
-#endif
 }
 
 /* got_info: increments the gotinfo field when receiving names and mode

@@ -174,8 +174,5 @@ extern	NickTab *autoreply_array;
 #define UPDATE_FROM_CURSOR 2
 #define UPDATE_JUST_CURSOR 3
 
-#ifdef GUI
-	void	wm_process(int param);
-#endif
 
 #endif /* INPUT_H_ */

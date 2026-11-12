@@ -36,7 +36,6 @@ CVS_REVISION(screen_c)
 #include "misc.h"
 #include "cset.h"
 #include "tcl_bx.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 
@@ -94,6 +93,34 @@ static	char	display_altcharset	(int flag);
 
 static	void	put_color		(int, int);
 
+#ifdef TRANSLATE
+/*
+ * putchar_x() puts every byte through the TRANSLATION table as it goes
+ * out, after strip_ansi() has dealt with the controls in the text, and
+ * the table can make a control of a printable byte: most bundled tables
+ * turn 0x80-0x9f into C0 controls, so the 0x9b that ends a UTF-8
+ * character becomes ESC, and NEXT turns 0xc9 into 0x82.  Returns 1 when
+ * the character at ptr, n bytes, would reach the terminal as a control,
+ * or as anything but one whole UTF-8 character from U+00A0 up.
+ */
+static int translated_control(const char *ptr, int n)
+{
+	unsigned char t[5];
+	int i, w;
+
+	if (!translation || n < 1 || n > 4)	/* utf8_char() returns 1-4 */
+		return 0;
+	for (i = 0; i < n; i++)
+		t[i] = transToClient[(unsigned char)ptr[i]];
+	t[n] = 0;
+	if (n == 1)
+		return t[0] < 0x20 || t[0] == 0x7f || (t[0] >= 0x80 && t[0] < 0xa0);
+	return utf8_char((char *)t, &w) != n || (t[0] == 0xc2 && t[1] < 0xa0);
+}
+#else
+#define translated_control(ptr, n) 0
+#endif
+
 static void delchar(char **text, int cnum)
 {
 	int i;
@@ -135,6 +162,101 @@ char *BX_skip_incoming_mirc(char *text)
 }
 
 /*
+ * In dumb mode a line goes to stdout as it is, without the display code
+ * that keeps text from the network from controlling the terminal.  A
+ * nick, channel, topic or message holding ESC, CSI or another control
+ * character could move the cursor, set the title or make the terminal
+ * answer a query as if it were typed.  Copy printable text, tabs, the
+ * IRC attribute characters (which terminals ignore), bells as BEEP and
+ * BEEP_MAX allow, and colour changes (ESC [ digits and semicolons m) as
+ * DISPLAY_ANSI allows.  Show every other control character the way
+ * "cat -v" does.  A byte from 0x80 to 0x9f is a C1 control on an 8-bit
+ * terminal; it is kept only inside a well-formed UTF-8 character at or
+ * above U+00A0, in a UTF-8 locale.  Free the result.
+ */
+static char *dumb_safe(const char *str)
+{
+	static const char dumb_keep[] = "\t\n" BOLD_TOG_STR COLOR_CHAR_STR
+		BLINK_TOG_STR ALL_OFF_STR ROM_CHAR_STR ND_SPACE_STR
+		REV_TOG_STR UND_TOG_STR;
+	const unsigned char *in = (const unsigned char *)str;
+	char *ret, *out;
+	int ansi = get_int_var(DISPLAY_ANSI_VAR);
+	int beeps = get_int_var(BEEP_VAR) ? get_int_var(BEEP_MAX_VAR) : 0;
+	int len, width;
+	unsigned c;
+
+	out = ret = new_malloc(strlen(str) * 4 + 1);
+	while (*in)
+	{
+		if ((len = utf8_char((const char *)in, &width)))
+		{
+			if (in[0] != 0xc2 || in[1] >= 0xa0)
+			{
+				while (len--)
+					*out++ = *in++;
+				continue;
+			}
+			in++;		/* Shown below as the C1 control it is */
+		}
+		c = *in;
+		if (c == 0x1b && in[1] == '[')
+		{
+			for (len = 2; isdigit(in[len]) || in[len] == ';'; len++)
+				;
+			if (in[len] == 'm')
+			{
+				if (ansi)
+				{
+					memcpy(out, in, len + 1);
+					out += len + 1;
+				}
+				in += len + 1;
+				continue;
+			}
+		}
+		if (c == BELL_CHAR && beeps)
+		{
+			if (beeps > 0)
+				beeps--;
+			*out++ = c;
+		}
+		else if (c >= 0x20 ? c != 0x7f && (c < 0x80 || c >= 0xa0) :
+			 strchr(dumb_keep, c) != NULL)
+			*out++ = c;
+		else
+		{
+			if (c >= 0x80)
+			{
+				*out++ = 'M';
+				*out++ = '-';
+				c -= 0x80;
+			}
+			*out++ = '^';
+			*out++ = c == 0x7f ? '?' : c + 0x40;
+		}
+		in++;
+	}
+	*out = 0;
+	return ret;
+}
+
+/*
+ * Every line or raw text dumb mode writes to stdout goes through here,
+ * so that none of them skips dumb_safe().
+ */
+void dumb_write(const char *str, int newline)
+{
+	char *safe = dumb_safe(str);
+
+	fputs(safe, stdout);
+	if (newline)
+		fputc('\n', stdout);
+	fflush(stdout);
+	new_free(&safe);
+}
+
+/*
  * add_to_screen: This adds the given null terminated buffer to the screen.
  * That is, it determines which window the information should go to, which
  * lastlog the information should be added to, which log the information
@@ -158,11 +280,10 @@ void BX_add_to_screen(char *buffer)
 
 	if (!current_window)
 	{
-#ifdef GUI
-		gui_puts(out);
-#else
-		puts(out);
-#endif
+		if (dumb_mode)
+			dumb_write(out, 1);
+		else
+			puts(out);
 		return;
 	}
 #ifdef WANT_TCL
@@ -176,20 +297,14 @@ void BX_add_to_screen(char *buffer)
 	{
 		add_to_lastlog(current_window, out);
 		if (do_hook(WINDOW_LIST, "%u %s", current_window->refnum, out))
-			puts(out);
+			dumb_write(out, 1);
 		fflush(stdout);
-#ifdef GUI
-		gui_flush();
-#endif
 		return;
 	}
 
 	if (target_window)
 	{
 		target_window->output_func(target_window, out);
-#ifdef GUI
-		gui_activity(COLOR_ACTIVE);
-#endif
 	}
 	else
 		current_window->output_func(current_window, out);
@@ -221,6 +336,16 @@ void BX_add_to_window(Window *window, const char *str)
 		                                                
 		add_to_log(window->log_fp, 0, str, window->mangler);
 		add_to_lastlog(window, str);
+		/*
+		 * /WINDOW ECHO comes here without add_to_screen().  Dumb
+		 * mode has no display to draw on (the code below crashed
+		 * there): write the line as add_to_screen() does.
+		 */
+		if (dumb_mode)
+		{
+			dumb_write(str, 1);
+			return;
+		}
 		display_standout(OFF);
 		display_bold(OFF);
 
@@ -952,9 +1077,6 @@ static  int     undl = OFF;
 static  int     blink = OFF;
 static	int	altc = OFF;
 
-#ifdef GUI
-	gui_flush();
-#endif
 	output_screen = window->screen;
 	scroll_window(window);
 
@@ -1282,6 +1404,15 @@ int BX_output_with_count(const char *str, int clreol, int output)
 			 */
 			if (!(n = utf8_char(ptr, &w)))
 				n = w = 1;
+			if (translated_control(ptr, n))
+			{
+				/* Untranslated, so that it stays what it is */
+				if (output)
+					fputc('?', current_ftarget);
+				ptr += n - 1;
+				n = 0;
+				w = 1;
+			}
 			while (n--)
 			{
 				if (output)
@@ -1560,10 +1691,6 @@ Screen	* BX_create_new_screen(void)
 	}
 	new->last_window_refnum = 1;
 
-#ifdef WINNT
-	new->hStdin = GetStdHandle(STD_INPUT_HANDLE);
-	new->hStdout = GetStdHandle(STD_OUTPUT_HANDLE);
-#endif
 
 /*	new->fdout = 1;*/
 	
@@ -1594,36 +1721,23 @@ Screen	* BX_create_new_screen(void)
 
 	new->redirect_server = -1;
 
-#ifdef GUI
-        /* I don't know why I need these but until I figure it out... */
-        new->current_window=NULL;
-        new->visible_windows=0;
-#endif
 	last_input_screen = new;
 
 	if (!main_screen)
-#ifdef GUI
-		gui_screen(new);
-
-	malloc_strcpy(&new->tty_name, "<GUI>");
-	gui_resize(new);
-#else
 	{
 		extern char attach_ttyname[];
 		main_screen = new;
 		malloc_strcpy(&new->tty_name, attach_ttyname);
 	}
-#endif
 	init_input();
 	return new;
 }
 
-#if defined(WINDOW_CREATE) && !defined(WINNT)
+#if defined(WINDOW_CREATE)
 
-#ifndef GUI
 extern	Window	*BX_create_additional_screen (void)
 {
-#if !defined(HAVE_SYS_UN_H) || defined(__OPENNT)
+#if !defined(HAVE_SYS_UN_H)
 	say("WINDOW CREATE requires Unix domain sockets");
 	return NULL;
 #else
@@ -1869,23 +1983,6 @@ extern	Window	*BX_create_additional_screen (void)
 	return NULL;
 #endif /* Unix domain sockets */
 }
-#else
-extern  Window  *BX_create_additional_screen (void)
-{
-	Window  *win;
-	Screen  *new;
-
-	new = create_new_screen();
-	win = new_window(new);
-	gui_new_window(new, win);
-
-	output_screen = new;
-	set_input_prompt(win, get_string_var(INPUT_PROMPT_VAR), 0);
-
-	recalculate_windows(new);
-	return win;
-}
-#endif
 
 
 void BX_kill_screen(Screen *screen)
@@ -1908,7 +2005,6 @@ void BX_kill_screen(Screen *screen)
 			irc_exit(1, "BitchX: No windows left!", NULL);
 	   }
 	}
-#ifndef GUI
 	if (screen->fdin)
 	{
 		if (use_input)
@@ -1916,7 +2012,6 @@ void BX_kill_screen(Screen *screen)
 		close(screen->fdout);
 		close(screen->fdin);
 	}
-#endif
 	while ((window = screen->window_list))
 	{
 		screen->window_list = window->next;
@@ -1934,14 +2029,9 @@ void BX_kill_screen(Screen *screen)
 	}
 	if (last_input_screen == screen)
 		last_input_screen = main_screen;
-#ifndef GUI
 	say("The screen is now dead.");
-#endif
 	screen->alive = 0;
 	make_window_current(NULL);
-#ifdef GUI
-        gui_kill_window(screen);
-#endif
 }
 
 #endif /* WINDOW_CREATE */
@@ -1969,11 +2059,7 @@ void do_screens (fd_set *rd)
 	{
 		if (!screen->alive)
 			continue;
-#ifdef GUI
-		if (gui_isset(screen, rd, 0))
-#else
 		if (FD_ISSET(screen->fdin, rd))
-#endif
 		{
 			/*
 			 * This section of code handles all in put from the terminal(s).
@@ -1990,15 +2076,19 @@ void do_screens (fd_set *rd)
 			if (dumb_mode)
 			{
 				char buffer[IO_BUFFER_SIZE + 1];
-				if (dgets(buffer, screen->fdin, 0, IO_BUFFER_SIZE, NULL))
+				int len;
+
+				/* Whole lines only: -1 is EOF or error, 0 is no line yet. */
+				len = dgets(buffer, screen->fdin, 1, IO_BUFFER_SIZE, NULL);
+				if (len > 0)
 				{
-					*(buffer + strlen(buffer) - 1) = '\0';
+					chop(buffer, 1);
 					if (get_int_var(INPUT_ALIASES_VAR))
 						parse_line(NULL, buffer, empty_string, 1, 0, 1);
 					else
 						parse_line(NULL, buffer, NULL, 1, 0, 1);
 				}
-				else
+				else if (len < 0)
 				{
 					bitchsay("BitchX exiting on EOF from stdin");
 					irc_exit(1, "BitchX - EOF from stdin", NULL);
@@ -2016,31 +2106,21 @@ void do_screens (fd_set *rd)
 				make_window_current(screen->current_window);
 				from_server = current_window->server;
 				
-#ifdef GUI
-				if ((n = gui_read(screen, loc_buffer, BIG_BUFFER_SIZE)) > 0)
-#else
 				if ((n = read(screen->fdin, loc_buffer, BIG_BUFFER_SIZE)) > 0)
-#endif
 				{
 					extended_handled = 0;
 					for (i = 0; i < n; i++)
 					{
-#ifdef __EMXPM__
-						if (loc_buffer[i] == '\0')
-							loc_buffer[i] = '\x1b';	/* ESC */
-#endif
 						if (!extended_handled)
 							edit_char(loc_buffer[i]);
 					}
 				}
-#ifndef GUI
 #ifdef WINDOW_CREATE
 				else if (screen != main_screen)
 					kill_screen(screen);
 #endif /* WINDOW_CREATE */
 				else
 					irc_exit(1, "My damn controlling terminal disappeared!", NULL);
-#endif
 				from_server = server;
 			} 
 		}
@@ -2048,7 +2128,6 @@ void do_screens (fd_set *rd)
 } 
 
 
-#if !defined(GUI) && !defined(WINNT)
 /*
  * The title is written to the terminal inside an OSC sequence.  The nick,
  * channel and server names in it come from the network: a BEL or ESC there
@@ -2111,7 +2190,6 @@ static void clean_xterm_title(char *str)
 	}
 	*out = 0;
 }
-#endif
 
 /*
  * Change xterm's title to reflect current connection status.
@@ -2124,45 +2202,6 @@ void BX_xterm_settitle(void)
 	if (!(c = get_current_channel_by_refnum(0)))
 		c = "(none)";
 
-#if defined(GUI) || defined(WINNT)
-	{
-		Screen *tmp;
-		ChannelList *tmpchanlist;
-		int wincount = 0;
-		char *s, *o = NULL, *tmptopic = NULL, *tmpwindowchan = NULL;
-
-		s = fget_string_var(FORMAT_XTERM_TITLE_FSET);
-		for (tmp = screen_list; tmp; tmp = tmp->next)
-		{
-			wincount++;
-			if(tmp->alive)
-			{
-				if (s) {
-					tmpwindowchan = tmptopic = NULL;
-					if (tmp->current_window->current_channel && (tmpchanlist = lookup_channel(tmp->current_window->current_channel, tmp->current_window->server, 0)))
-						tmptopic = tmpchanlist->topic;
-					if(!tmp->current_window->current_channel && tmp->current_window->query_nick)
-						tmpwindowchan=tmp->current_window->query_nick;
-					else
-						tmpwindowchan=tmp->current_window->current_channel;
-					if ((o = convert_output_format(s, "%d %s %s %s %s %s", wincount, is_server_connected(tmp->current_window->server) ?get_server_nickname(tmp->current_window->server):nickname,
-												   tmpwindowchan ? tmpwindowchan : "<none>", irc_version, is_server_connected(from_server) ?get_server_itsname(from_server):"<unconnected>", tmptopic ? tmptopic : empty_string)))
-						chop(o, 4);
-					snprintf(titlestring, sizeof titlestring, "%s", o);
-				}
-				else
-					snprintf(titlestring, sizeof titlestring, "[%d] %s: %s - %s on %s", wincount, irc_version, tmp->current_window->current_channel ? tmp->current_window->current_channel : "<none>", is_server_connected(tmp->current_window->server) ?get_server_nickname(tmp->current_window->server):nickname,
-							 is_server_connected(tmp->current_window->server) ?get_server_itsname(tmp->current_window->server):"<unconnected>");
-#ifdef GUI
-				gui_settitle(stripansicodes(titlestring), tmp);
-#else
-				if(current_window && current_window->screen == tmp)
-					SetConsoleTitle(titlestring);
-#endif
-			}
-		}
-	}
-#else
 	/* Without a terminal (-d) no title was ever written; keep it so */
 	if (!dumb_mode && get_int_var(XTERM_TITLE_VAR) && (getenv("STY") || getenv("DISPLAY")))
 	{
@@ -2195,7 +2234,6 @@ void BX_xterm_settitle(void)
 		fputc('\007', current_ftarget);
 		term_flush();
 	}
-#endif
 }
 
 /* 
@@ -2408,6 +2446,25 @@ char *BX_skip_ctl_c_seq(const char *start, int *lhs, int *rhs, int proper)
 #define next_char() (eightbit ? *str++ : (*str++) & 0x7f)
 #define put_back() (str--)
 
+/*
+ * A byte from 0x80 to 0x9f is a C1 control on an 8-bit terminal: 0x9d
+ * starts an OSC (a title, a clipboard write) and 0x90 a DCS, as 0x9b
+ * starts a CSI.  Where a mode would pass the byte to the terminal as it
+ * is, show it as 0x9b always was: in reverse, as the character 0x40
+ * above its low seven bits (0x9d is "]").  The modes that translate it
+ * through gcxlate[] show a plain character and keep doing so.
+ */
+#define put_raw(c) do { \
+	if ((unsigned char)(c) >= 0x80 && (unsigned char)(c) < 0xa0) \
+	{ \
+		output[pos++] = REV_TOG; \
+		output[pos++] = ((c) & 0x7f) | 0x40; \
+		output[pos++] = REV_TOG; \
+	} \
+	else \
+		output[pos++] = (c); \
+} while (0)
+
 char *BX_strip_ansi(const char *str)
 {
 	/*
@@ -2544,6 +2601,18 @@ char *BX_strip_ansi(const char *str)
 		{
 			int width;
 			int bytes = utf8_char(str - 1, &width);
+			/*
+			 * U+0080 to U+009F are the C1 controls, written in
+			 * UTF-8: a UTF-8 terminal acts on them as on the raw
+			 * bytes.  Show them as below.
+			 */
+			if (bytes == 2 && (unsigned char)chr1 == 0xc2 &&
+			    (unsigned char)*str < 0xa0)
+			{
+				put_raw(*str);
+				str++;
+				continue;
+			}
 			if (bytes > 1)
 			{
 				memcpy(output + pos, str - 1, bytes);
@@ -2602,7 +2671,7 @@ char *BX_strip_ansi(const char *str)
 				 */
 				case 4:
 				{
-					output[pos++] = chr;
+					put_raw(chr);
 					break;
 				}
 
@@ -2612,7 +2681,7 @@ char *BX_strip_ansi(const char *str)
 				case 3:
 				{
 					if (termfeatures & TERM_CAN_GCHAR)
-						output[pos++] = chr;
+						put_raw(chr);
 					else
 						output[pos++] = gcxlate[(unsigned char)chr];
 					break;
@@ -2624,7 +2693,7 @@ char *BX_strip_ansi(const char *str)
 				case 2:
 				{
 					if (termfeatures & TERM_CAN_GCHAR)
-						output[pos++] = chr;
+						put_raw(chr);
 					else
 					{
 						output[pos++] = REV_TOG;
@@ -2644,7 +2713,7 @@ char *BX_strip_ansi(const char *str)
 				case 1:
 				{
 					if ((termfeatures & TERM_CAN_GCHAR) || (chr & 0x80))
-						output[pos++] = chr;
+						put_raw(chr);
 					else
 					{
 						output[pos++] = REV_TOG;
@@ -2677,11 +2746,6 @@ char *BX_strip_ansi(const char *str)
 		     */
 		    if (!ansi && this_char() == 0)
 		    {
-#if 0
-			output[pos++] = REV_TOG;
-			output[pos++] = '[';
-			output[pos++] = REV_TOG;
-#endif
 			continue;
 		    }
 

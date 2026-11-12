@@ -26,7 +26,6 @@ CVS_REVISION(exec_c)
 #include "output.h"
 #include "parse.h"
 #include "newio.h"
-#include "gui.h"
 #define MAIN_SOURCE
 #include "modval.h"
 
@@ -35,9 +34,6 @@ CVS_REVISION(exec_c)
 #include <sys/ioctl.h>
 #ifdef HAVE_SYS_FILIO_H
 #include <sys/filio.h>
-#endif
-#ifdef __EMX__
-#include <process.h>
 #endif
 
 pid_t getpid(void);
@@ -90,13 +86,7 @@ extern char  *next_expr (char **, char);
  * routines and in the exec.c package.
  */
 #if !HAVE_DECL_SYS_SIGLIST && !HAVE_DECL__SYS_SIGLIST && !defined(__QNX__)
-#if defined(WINNT) || defined(__EMX__)
-char *sys_siglist[] = { "ZERO", "SIGINT", "SIGKILL", "SIGPIPE", "SIGFPE", 
-			"SIGHUP", "SIGTERM", "SIGSEGV", "SIGTSTP", 
-			"SIGQUIT", "SIGTRAP", "SIGILL", "SIGEMT", "SIGALRM",
-			"SIGBUS", "SIGLOST", "SIGSTOP", "SIGABRT", "SIGUSR1",
-			"SIGUSR2", "SIGCHLD", "SIGTTOU", "SIGTTIN", "SIGCONT" };
-#elif HAVE_DECL_STRSIGNAL
+#if HAVE_DECL_STRSIGNAL
 #define USING_STRSIGNAL
 /* use strsignal() from <string.h> */
 #include <string.h>
@@ -349,11 +339,9 @@ BUILT_IN_COMMAND(execcmd)
 		 */
 		else if (my_strnicmp(flag, "START", len) == 0)
 		{
-#ifndef __EMX__
 			if(fork() == 0)
 			{
 				int i;
-#endif
 				char *name = args;
 				char	**args, *arg;
 				int	max, cnt;
@@ -374,16 +362,12 @@ BUILT_IN_COMMAND(execcmd)
 					args[cnt++] = arg;
 				}
 				args[cnt] = NULL;
-#ifndef __EMX__
 			for (i = 3; i < 256; i++)
 				close(i);
 			setsid();
 			execvp(args[0], args);
 			_exit(-1);
 			}
-#else
-			spawnvp(P_SESSION, args[0], args);
-#endif
 			return;
 		}
 
@@ -566,7 +550,6 @@ BUILT_IN_COMMAND(execcmd)
 			return;
 		}
 
-#ifndef __EMXPM__
 		switch ((pid = fork()))
 		{
 		case -1:
@@ -584,9 +567,7 @@ BUILT_IN_COMMAND(execcmd)
 			 * Fire up a new job control session,
 			 * Sever all ties we had with the parent ircII process
 			 */
-#if !defined(WINNT) && !defined(__EMX__)
 			setsid();
-#endif			
 			/* never go on with privileges that could not be dropped */
 			if (setgid(getgid()) || setuid(getuid()))
 				_exit(127);
@@ -594,24 +575,16 @@ BUILT_IN_COMMAND(execcmd)
 			my_signal(SIGQUIT, SIG_DFL, 0);
 			my_signal(SIGSEGV, SIG_DFL, 0);
 			my_signal(SIGBUS, SIG_DFL, 0);
-#endif
 
 			dup2(p0[0], 0);
 			dup2(p1[1], 1);
 			dup2(p2[1], 2);
-#ifdef __EMXPM__
-			/* prevent inheritance */
-			fcntl(p0[1], F_SETFD, FD_CLOEXEC);
-			fcntl(p1[0], F_SETFD, FD_CLOEXEC);
-			fcntl(p2[0], F_SETFD, FD_CLOEXEC);
-#else
 			close(p0[1]);
 			close(p1[0]);
 			close(p2[0]);
 			p0[1] = p1[0] = p2[0] = -1;
 			for (i = 3; i < 256; i++)
 				close(i);
-#endif
 
 			/*
 			 * Pretend to be just a dumb terminal
@@ -649,11 +622,7 @@ BUILT_IN_COMMAND(execcmd)
 					args[cnt++] = arg;
 				}
 				args[cnt] = NULL;
-#ifndef __EMXPM__
 				execvp(args[0], args);
-#else
-				pid = spawnvp(P_NOWAIT, args[0], args);
-#endif
 			}
 
 			/*
@@ -664,14 +633,9 @@ BUILT_IN_COMMAND(execcmd)
 				if (!(flag = get_string_var(SHELL_FLAGS_VAR)))
 					flag = empty_string;
 
-#ifndef __EMXPM__
 				execl(shell, shell, flag, name, NULL);
-#else
-				pid = spawnl(P_NOWAIT, shell, shell, flag, name, NULL);
-#endif
 			}
 
-#ifndef __EMXPM__
 			/*
 			 * Something really died if we got here
 			 */
@@ -685,11 +649,6 @@ BUILT_IN_COMMAND(execcmd)
 		 * PARENT: add the new process to the process table list
 		 */
 		default:
-#else
-			if(pid == -1)
-				say("Couldn't start new process!");
-			else
-#endif
 			{
 				int	i;
 				Process	*proc = new_malloc(sizeof(Process));
@@ -781,10 +740,8 @@ BUILT_IN_COMMAND(execcmd)
 
 				new_open(proc->p_stdout);
 				new_open(proc->p_stderr);
-#ifndef __EMXPM__
 			break;
 			}
-#endif
 		}
 	}
 
@@ -941,9 +898,6 @@ int get_child_exit (pid_t wanted)
 		 */
 		dead_children_processes--;
 
-#ifdef __EMX__
-		my_signal(SIGCHLD, child_reap, 0);
-#endif
 		/*
 		 * First thing we do is look to see if the process we're
 		 * working on is the one that was asked for.  If it is,
@@ -972,14 +926,8 @@ int get_child_exit (pid_t wanted)
 				if (proc && proc->pid == pid)
 				{
 					proc->exited = 1;
-#ifdef __EMX__
-					proc->disowned = 1;
-#endif
 					proc->termsig = WTERMSIG(status);
 					proc->retcode = WEXITSTATUS(status);
-#ifdef __EMXPM__
-					pm_seticon(last_input_screen);
-#endif
 					break;
 				}
 			}

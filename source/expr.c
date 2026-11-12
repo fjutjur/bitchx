@@ -12,9 +12,6 @@
 #include "irc.h"
 #include <math.h>
 
-#undef PANA_EXP
-#undef PANA_EXP1
-
 /* Function decls */
 static	void	TruncateAndQuote(char **, const char *, int, const char *, char);
 static	void	do_alias_string (char *, char *);
@@ -125,13 +122,6 @@ register char	*ptr;			/* pointer to the current op */
 	double	dvalue1 = 0.0,		/* floating value of lhs */
 		dvalue2 = 0.0,		/* floating value of rhs */
 		dvalue3 = 0.0;		/* floating value of operation */
-#ifdef PANA_EXP
-union 
-	{
-		char s[4];
-		unsigned long t;
-	} strlong;
-#endif
 
 /*
  * These macros make my life so much easier, its not funny.
@@ -338,10 +328,6 @@ union
 					ptr = ptr + strlen(ptr) - 1;
 				else
 				{
-#ifdef PANA_EXP1
-					if ((ptr+1) == ptr2 && stage > NU_ASSN)
-						stage = NU_UNIT-1;
-#endif
 					ptr = ptr2;
 				}
 				break;
@@ -448,47 +434,16 @@ union
 		 */
 		case '[':
 		{
-#ifdef PANA_EXP
-			int got_it = 0;
-#endif
 			if (stage != NU_UNIT)
 			{
 				if (!(ptr2 = MatchingBracket(ptr+1, LEFT_BRACKET, RIGHT_BRACKET)))
 					ptr = ptr+strlen(ptr)-1;
 				else
 				{
-#ifdef PANA_EXP1
-					if ((ptr+1) == ptr2 && stage > NU_ASSN)
-						stage = NU_UNIT-1;
-#endif
 					ptr = ptr2;
 				}
 				break;
 			}
-#ifdef PANA_EXP
-			strlong.t = 0;
-			{
-#if 0
-<hop> if little endian is ABCD and big endian is DCBA
-<hop> ive heard of middle enddian which is  CDAB
-#endif
-				memcpy(&strlong.t, ptr, 4);
-				if ((strlong.t & 0xfff0ffff) == 0x5d30245b)
-				{
-					unsigned int k;
-					if (!(k = ((strlong.t & 0x000f0000) >> 16) & 0x07))
-					{
-						result1 = extract2(args, k, k);
-						got_it = *arg_flag = 1;
-					/*	*str = 0;*/
-						*ptr = 0;
-						ptr = ptr + 4;
-			
-					}
-				}
-			}
-			if (!got_it)
-#endif
 			{
 				/* ptr points right after the [] set */
 				*ptr++ = '\0';
@@ -624,28 +579,6 @@ union
 		 * 4) += is the binary implied additive operator.
 		 */
 		case '-':
-#if 0
-			if (ptr[1] && (ptr[1] == '>'))
-			{
-				char *ptr3;
-				char savec;
-				varname = str, *ptr = 0;
-				ptr++; ptr++;
-				if (!*ptr)
-					break;
-				if ((ptr3 = MatchingBracket(varname + 1, '(', ')')))
-				{
-					ptr3++;
-					savec = *ptr3;
-					*ptr3 = 0;
-				}
-
-				/* now pointing to the member check if valid */
-				if (!(ptr2 = lookup_member(varname, ptr3, ptr, args)))
-					break;
-				
-			}
-#endif
 		case '+':
 		{
 			if (ptr[1] == ptr[0])
@@ -697,9 +630,6 @@ union
 			/* Unary op is ignored */
 			else if (ptr == str)
 				break;
-#if 0
-		if (get_int_var(FLOATING_POINT_MATH_VAR))
-#endif
 		{
 			SETUP_FLOAT_OPERATION(NU_ADD)
 
@@ -712,19 +642,6 @@ union
 			canon_number(tmp);
 
 		}
-#if 0
-		else
-		{
-			SETUP_INTEGER_OPERATION(NU_ADD)
-
-			if (op == '-')
-				value3 = value1 - value2;
-			else
-				value3 = value1 + value2;
-
-			tmp = m_strdup(ltoa(value3));
-		}
-#endif
 			CLEANUP_IMPLIED()
 			return tmp;
 		}
@@ -1313,11 +1230,9 @@ union
  */
 char *BX_parse_inline(char *str, const char *args, int *args_flag)
 {
-#ifndef WINNT
 	if (x_debug & DEBUG_NEW_MATH)
 		return matheval(str, args, args_flag);
 	else
-#endif
 		return next_unit(str, args, args_flag, NU_EXPR);
 }
 
@@ -1461,10 +1376,6 @@ char	*BX_expand_alias	(const char *string, const char *args, int *args_flag, cha
 
 	if (internal_debug & DEBUG_EXPANSIONS && !in_debug_yell)
 		debugyell("Expanded [%s] to [%s]", string, buffer);
-#if 0
-	if ((internal_debug & DEBUG_CMDALIAS) && alias_debug)	
-		debugyell("%d %s", debug_count++, string);
-#endif
 	return buffer;
 }
 

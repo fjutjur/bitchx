@@ -132,11 +132,7 @@
  * password being optional). This server list will supercede the
  * DEFAULT_SERVER. 
 */
-#if defined(WINNT) || defined(__EMX__)
-#define SERVERS_FILE "irc-serv"
-#else
 #define SERVERS_FILE "ircII.servers"
-#endif
 
 /*
  * Certain versions of Tcl lib have a PLUS version which preloads the scripts
@@ -159,10 +155,8 @@
  * proper compilation.
  */
 
-#if !defined(__EMX__) && !defined(WINNT)
 /* if this file has something in it, then we'll use it instead. */
 #include "../.config.h"
-#endif
 
 #if !defined(_USE_LOCAL_CONFIG)
 /* NO _USE_LOCAL_CONFIG so use these instead */
@@ -219,11 +213,7 @@
  * all of its broken glory (no, i dont have plans to fix it =)
  * window create doesn't make any sense on Windows 95/NT.
  */
-#if !defined(GUI) && defined(WINNT)
-#undef WINDOW_CREATE
-#else
 #define WINDOW_CREATE
-#endif
 
 /*
  * Define this if you want an mIRC compatable /dcc resume capability.
@@ -314,20 +304,12 @@
  * WinNT and EMX probably need an ident server, so define this unless you have
  * an external one, or don't want ident support (bad idea).
  */
-#if defined(WINNT) || defined(__EMX__)
-#define WANT_IDENTD
-#endif
 
 /*
  * Define the name of your ircrc file here.
  */
-#if defined(WINNT) || defined(__EMX__)
-#define IRCRC_NAME "irc-rc"
-#define BITCHXRC_NAME "bx-rc"
-#else
 #define IRCRC_NAME ".ircrc"
 #define BITCHXRC_NAME ".bitchxrc"
-#endif
 
 #define DEFAULT_PING_TYPE 1
 #define DEFAULT_MSGLOG ON
@@ -455,9 +437,6 @@
 #define DEFAULT_KICK_OPS ON
 #define DEFAULT_AUTO_REJOIN ON
 #define DEFAULT_DEOPFLOOD ON
-#if defined(__EMXPM__) || defined(WIN32)
-#define DEFAULT_CODEPAGE 437
-#endif
 #define DEFAULT_CTCP_FLOOD_AFTER 3
 #define DEFAULT_CTCP_FLOOD_RATE 10
 #define DEFAULT_DEOPFLOOD_TIME 30
@@ -476,11 +455,7 @@
 #define DEFAULT_KICK_ON_PUBFLOOD 30
 #define DEFAULT_NICKFLOOD ON
 #define DEFAULT_NICKFLOOD_TIME 30
-#ifdef __EMXPM__
-#define DEFAULT_NICKLIST 10
-#else
 #define DEFAULT_NICKLIST 100
-#endif
 #define DEFAULT_NICKLIST_SORT 0
 #define DEFAULT_LAME_IDENT OFF
 #define DEFAULT_LAMELIST ON
@@ -568,23 +543,12 @@
 
 #define DEFAULT_JOIN_NEW_WINDOW 0
 #define DEFAULT_QUERY_NEW_WINDOW 0
-#ifdef GUI
-#define DEFAULT_JOIN_NEW_WINDOW_TYPE "create hide swap last double on split on"
-#define DEFAULT_QUERY_NEW_WINDOW_TYPE "create hide swap last double on split on"
-#else
 #define DEFAULT_JOIN_NEW_WINDOW_TYPE "new hide_others double on"
 #define DEFAULT_QUERY_NEW_WINDOW_TYPE "new hide_others double on"
-#endif
 
 #define DEFAULT_MDI OFF
 
-#ifdef __EMX__
-#define DEFAULT_FONT "6x10"
-#elif defined(GTK)
-#define DEFAULT_FONT "vga"
-#else
 #define DEFAULT_FONT "-fn vga11x19"
-#endif
 
 /*#define CLOAKED  "emacs"*/	/*
 				 * define this to the program you want to

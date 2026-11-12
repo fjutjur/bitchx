@@ -120,21 +120,6 @@ static void who_queue_pop (void)
 static WhoEntry *get_new_who_entry (void)
 {
 	WhoEntry *new_w = (WhoEntry *)new_malloc(sizeof(WhoEntry));
-#if 0
-no need to do this
-	new_w->dirty = 0;
-	new_w->piggyback = 0;
-	new_w->who_mask = 0;
-	new_w->who_target = NULL;
-	new_w->who_host = NULL;
-	new_w->who_name = NULL;
-	new_w->who_server = NULL;
-	new_w->who_nick = NULL;
-	new_w->who_real = NULL;
-	new_w->who_stuff = NULL;
-	new_w->who_end = NULL;
-	new_w->next = NULL;
-#endif
 	return new_w;
 }
 
@@ -628,30 +613,10 @@ static void ison_queue_pop (void)
 static IsonEntry *get_new_ison_entry (void)
 {
 	IsonEntry *new_w = (IsonEntry *)new_malloc(sizeof(IsonEntry));
-#if 0
-	new_w->ison_asked = NULL;
-	new_w->ison_got = NULL;
-	new_w->next = NULL;
-	new_w->line = NULL;
-#endif
 	ison_queue_add(new_w);
 	return new_w;
 }
 
-#if 0
-static void ison_queue_list (void)
-{
-	IsonEntry *item = ison_queue_top(from_server);
-	int count = 0;
-
-	while (item)
-	{
-		yell("[%d] [%s] [%#x]", count, ison_asked, line);
-		count++;
-		item = item->next;
-	}
-}
-#endif
 
 BUILT_IN_COMMAND(isoncmd)
 {

@@ -145,11 +145,7 @@ struct stat stat_buf;
 		if ((tmp_mail_path = getenv("MAIL")) != NULL)
 			mail_path = m_strdup(tmp_mail_path);
                 else
-#ifdef __EMX__
-                        mail_path = m_sprintf("%s/mqueue", getenv("ETC"));
-#else
                         mail_path = m_3dup(UNIX_MAIL, "/", username);
-#endif
 	}
 
 	if (stat(mail_path, &stat_buf) == -1)

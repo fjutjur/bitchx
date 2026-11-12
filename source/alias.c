@@ -2002,17 +2002,6 @@ void 	save_aliases	(FILE *fp, int do_all)
 {
 	int cnt = 0;
 
-#if 0
-	for (cnt = 0; cnt < var_alias.max; cnt++)
-	{
-		if (!var_alias.list[cnt]->global || do_all)
-		{
-			if (var_alias.list[cnt]->stub)
-				fprintf(fp, "STUB ");
-			fprintf(fp, "ASSIGN %s %s\n", var_alias.list[cnt]->name, var_alias.list[cnt]->stuff);
-		}
-	}
-#endif
 	for (cnt = 0; cnt < cmd_alias.max; cnt++)
 	{
 		if (!cmd_alias.list[cnt]->global || do_all)
@@ -2206,29 +2195,6 @@ void 	destroy_call_stack 	(void)
 	new_free((char **)&call_stack);
 }
 
-#if 0
-char *lookup_member(char *varname, char *var_args, char *ptr, char *args)
-{
-	char *structs[] = { "WINDOW", "DCC", "CHANNEL", "NICK", NULL };
-	int i;
-	
-	for (i = 0; structs[i]; i++)
-		if (!my_stricmp(varname, structs[i]))
-			break;
-	if (!structs[i]) 
-		return NULL;
-	switch (i)
-	{
-		case 0:
-		case 1:
-		case 2:
-		case 3:
-		default:
-			break;
-	}
-	return NULL;
-}
-#endif
 
 #include "expr2.c"
 #include "expr.c"
