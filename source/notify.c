@@ -904,6 +904,19 @@ void save_watch(FILE *fp)
 		bitchsay("Saved %d Watch entries", WATCH_MAX(0));
 }
 
+/* The last server is deleted: keep its lists for the next one. */
+void keep_notify_lists (int servnum)
+{
+	int i;
+
+	pending_notify = server_list[servnum].notify_list;
+	pending_watch = server_list[servnum].watch_list;
+	for (i = 0; i < pending_notify.max; i++)
+		pending_notify.list[i]->flag = 0;
+	for (i = 0; i < pending_watch.max; i++)
+		pending_watch.list[i]->flag = 0;
+}
+
 void show_watch_notify(char *from, int online, char **args)
 {
 NotifyItem *new_n;

@@ -53,6 +53,7 @@ extern	char	*get_notify_nicks (int, int, char *, int);
 	BUILT_IN_COMMAND(watchcmd);
 	void	show_watch_list (int);
 	void	make_watch_list (int);
+	void	keep_notify_lists (int);
 	void	show_watch_notify (char *, int, char **);
 	void	send_watch (int);
 	char	*get_watch_nicks (int, int, char *, int);

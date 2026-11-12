@@ -7,6 +7,7 @@ and IRCLIB, so there is no servers file.  It must say so, stay up through
 the commands that act on the server list or index it, connect to the loopback server
 named with /SERVER and exit cleanly on /QUIT.  /NOTIFY and /WATCH
 entries made before then are saved by /SAVE and kept for that server.
+Deleting that server again leaves an empty list, not an exit.
 """
 import re
 import subprocess
@@ -50,17 +51,24 @@ try:
     c.command("/eval echo $toupper(kept-[$notify()]-[$watch()])")
     c.wait_output("kept")
     assert b"KEPT-[BOB]-[CAROL]" in c.output, c.output[-3000:]
-    c.command("/quit no server done")
+    c.command("/disconnect no server done")
+    c.wait_wire(lambda line: line == b"QUIT :no server done")
+    c.command("/server -delete 0")
+    c.command("/save")
+    c.wait_output("deleted")
+    saved = (c.path / ".BitchX" / "BitchX.sav").read_text()
+    assert "NOTIFY bob!*@*\nWATCH +carol\n" in saved, saved
+    c.command("/quit")
     c.process.wait(timeout=5)
     c.server_reader.join(timeout=2)
     c.reader.join(timeout=2)
     text = SGR.sub(b"", bytes(c.output))
+    assert text.rindex(NOTICE) > text.index(b"Deleting server [0]"), text[-3000:]
     assert c.process.returncode == 0, text[-3000:]
     # The notice comes at startup, before the first command's reply.
     assert NOTICE in text, text[-3000:]
     assert text.index(NOTICE) < text.index(b"The server list is empty"), text[-3000:]
     assert text.count(b"Connecting to port") == 1, text[-3000:]
-    assert b"QUIT :no server done" in c.received, c.received
     assert b"ERROR: AddressSanitizer" not in text
     assert b"runtime error:" not in text
 finally:
