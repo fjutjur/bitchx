@@ -8,6 +8,16 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+Unreleased
+----------
+ Removed
+
+ - Plugins amp, arcfour, cavlink, cdrom, europa, identd, nap, nicklist,
+   pkga, qbx and xmms, and the configure checks only they used: XMMS
+   (--with-xmms-prefix, --with-xmms-exec-prefix), MySQL and mlock().
+   The built-in /CDPLAY (--enable-cdrom) is unchanged.
+
+
 FJUTJUR-2.2.0 (2026-11-12)
 --------------------------
  Behavior changes are in doc/fjutjur.txt.  Each fix marked "reachable"

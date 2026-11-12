@@ -1,7 +1,7 @@
 Threat model for the fjutjur build of BitchX
 ============================================
 
-This covers FJUTJUR-2.2.0.
+This covers FJUTJUR-2.2.0 and the plugin removal after it.
 Defences are listed where code or tests support them, with file and
 function references.  "Inherited" means upstream code (eaf6456)
 unchanged by the fork.
@@ -398,10 +398,10 @@ Build-time facts
    either option, configure enables TLS if it finds OpenSSL.
    --with-ssl makes missing OpenSSL an error.  OpenSSL older than
    1.1.0h does not compile.
- - Plugins (dll/, 21 directories, 17 in the default list) require
+ - Plugins (dll/, 10 directories, all in the default list) require
    --with-plugins, as does /LOADDLL.  The fork has not changed or
-   reviewed their source.  Several parse network input (nap, cavlink,
-   fserv, identd, qbx).  They contain about 200 further
+   reviewed their source.  Several parse network input (abot, acro,
+   autocycle, fserv).  They contain about 40 further
    strcpy/strcat/sprintf calls and are unaudited third-party code.
  - Tcl (--with-tcl) is off by default.  tcl.c and tcl_public.c are
    inherited apart from two small fixes.  No test builds them.

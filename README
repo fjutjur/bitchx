@@ -95,6 +95,5 @@ Credits
 License
 -------
  This is an independent fork. Original notices are kept in COPYRIGHT
- and individual files; optional components have separate licenses.
- The client is under the 3-clause BSD license in COPYRIGHT. The Europa
- plugin is under the GPLv2 (dll/europa/COPYING).
+ and individual files; some plugins carry their own notices (see
+ dll/README). The client is under the 3-clause BSD license in COPYRIGHT.

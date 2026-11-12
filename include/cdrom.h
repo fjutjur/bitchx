@@ -21,7 +21,6 @@
 #include <linux/errno.h>
 #endif
 
-#ifndef MODULE_CDROM
 extern void	set_cd_device (Window *, char *, int);
 extern void cd_stop (char *, char *, char *, char *);
 extern void cd_eject (char *, char *, char *, char *);
@@ -30,7 +29,6 @@ extern void cd_list (char *, char *, char *, char *);
 extern void cd_volume (char *, char *, char *, char *);
 extern void cd_pause (char *, char *, char *, char *);
 extern void cd_help (char *, char *, char *, char *);
-#endif
 
 #ifndef __FreeBSD__
 struct cdrom_etocentry 

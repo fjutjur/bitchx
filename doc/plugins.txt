@@ -5,10 +5,10 @@
 
 Plugins can be created for BitchX quite easily. All plugins you create will
 have a startup function which is based on the filename of the plugin and 
-_Init appended to it. So for a module like cavlink.so we have a startup
-function called Cavlink_Init(). Cavlink_Init is defined as the following
+_Init appended to it. So for a module like autocycle.so we have a startup
+function called Autocycle_Init(). Autocycle_Init is defined as the following
 
-int Cavlink_Init(IrcCommandDll **interp)
+int Autocycle_Init(IrcCommandDll **interp)
 {
 }
 
@@ -23,7 +23,7 @@ There is also a functions that may or may not be defined by you called the
 fini function. Once again it's based on the filename appended with _Cleanup
 to give us
 
-int Cavlink_Cleanup(IrcCommandDll **interp)
+int Autocycle_Cleanup(IrcCommandDll **interp)
 {
 }
 
