@@ -43,7 +43,7 @@ UNUSABLE = b"cannot be used in a ban mask"
 TOO_LONG = b"too long for a ban mask"
 NO_FIT = b"does not fit in a MODE line"
 NOT_KICKED = b"cannot be used in a KICK"
-DROPPED_CHANGE = b"Dropped a MODE change for #c"
+DROPPED_CHANGE = b"Dropped a MODE change or KICK for #c"
 NOT_IGNORED = b"cannot be used in an ignore mask"
 # (nick, user, host): every one of these must be refused by every ban type.
 HOSTILE = [
@@ -71,7 +71,9 @@ def changes(line):
     words = line.split(b" ")
     assert words[0] == b"MODE" and len(words) >= 3, line
     args, found, sign = words[3:], [], None
-    for mode in words[2]:
+    # A mode string alone may be written as the trailing ":+nt".
+    modes = words[2][1:] if words[2][:1] == b":" and not args else words[2]
+    for mode in modes:
         if mode in b"+-":
             sign = bytes([mode])
             continue
@@ -203,8 +205,8 @@ class BanMasks(Fixture, unittest.TestCase):
     def test_ban_mode_line_must_fit(self):
         # A mask that fits its buffer can still make the MODE line too
         # long, here with a long nick; the server code would cut it.
-        nick = "n" * 250
-        self.join_as_op([(nick, "i", "a." + "d" * 240 + ".com")])
+        nick = "n" * 60
+        self.join_as_op([(nick, "i", "a." + "d" * 400 + ".com")])
         self.client.command("/bantype normal")
         lines, output = self.sent([f"/ban {nick}"])
         self.assertEqual([l for l in lines if l.startswith(b"MODE")], [])
@@ -363,6 +365,41 @@ class BanMasks(Fixture, unittest.TestCase):
                     self.assertEqual(found, b"")
                     self.assertIn(NOT_IGNORED, output)
 
+    def test_users_kick_with_long_nicks(self):
+        # Both nicks went into a 2049-byte buffer before its length check.
+        self.join_as_op([("a" * 400, "u", "h"), ("z" * 1800, "u", "h"), ("k1", "u", "h")])
+        self.client.command("/set NUM_KICKS 4")
+        lines, output = self.sent(["/user -kick -sort nick #c"])
+        self.assertEqual(self.kicks(lines), [b"k1"])
+
+    def test_long_nick_is_not_kicked(self):
+        # Cut at 510 bytes, the KICK would name a shorter nick.
+        nick = "n" * 503
+        self.join_as_op([(nick, "u", "h.example.com"), (nick[:400], "u", "h.example.com")])
+        lines, output = self.sent([f"/kb {nick} bye"])
+        self.assertEqual([l for l in lines if l.startswith((b"KICK", b"MODE"))], [])
+        self.assertIn(NOT_KICKED, output)
+
+    def test_mk_skips_a_comma_nick(self):
+        self.join_as_op([("plain", "u", "evil.example")], listed=
+                        b":s 353 bxreview = #c :alice,bob\r\n:s 366 bxreview #c :End\r\n"
+                        b":s 352 bxreview #c u evil.example s alice,bob H :0 r\r\n")
+        lines, output = self.sent(["/mk *!*@evil.example bye"])
+        kicked = b",".join(self.kicks(lines)).split(b",")
+        self.assertIn(b"plain", kicked)
+        self.assertNotIn(b"alice", kicked)
+
+    def test_unban_refuses_a_mask_that_is_no_argument(self):
+        # ":..." would take the rest of the line as one argument.
+        c = self.client
+        self.join_as_op([])
+        c.send(b":s MODE #c +b ::*!*@a\r\n:s MODE #c +b z!*@b\r\n")
+        self.barrier("banned")
+        for attempt in range(2):
+            lines, output = self.sent(["/unban *"])
+            self.assert_bans(["z!*@b"] if attempt == 0 else [], b"-")
+            self.assertEqual(output.count(DROPPED_CHANGE), 1, output[-1500:])
+
     def test_addshit_from_userhost_reply(self):
         c = self.client
         self.join_as_op([])
@@ -416,6 +453,24 @@ class SavedLists(Fixture, unittest.TestCase):
                                               f":prot!p@prot.example.com JOIN #c\r\n"
                                               f":k!u@{host} PART #c\r\n".encode())
                 self.assert_bans([mask] if mask else [])
+
+    def test_shitlist_ban_with_a_long_nick(self):
+        self.setup(SavedClient(b"ADDSHIT *!*u@h.example.com #c 3 bye\n"))
+        c = self.client
+        c.op_channel(b"#c")
+        # Joins are checked against the shitlist once the channel is synced.
+        c.send(b":s MODE #c +o bxreview\r\n:s 353 bxreview = #c :@bxreview\r\n"
+               b":s 366 bxreview #c :End\r\n:s 324 bxreview #c +nt\r\n"
+               b":s 368 bxreview #c :End\r\n:s 349 bxreview #c :End\r\n")
+        nick = "n" * 495
+        lines, output = self.sent([], f":{nick}!u@h.example.com JOIN #c\r\n"
+                                      f":ok!u@h.example.com JOIN #c\r\n".encode())
+        # The long nick is neither banned nor kicked; "ok" is, whole.
+        modes = [l for l in lines if l.startswith(b"MODE #c -o+b")]
+        self.assertEqual([c[2] for c in self.changes if c[1] == b"b"], [b"*!*u@h.example.com"],
+                         (lines, output[-1500:]))
+        self.assertEqual(modes, [b"MODE #c -o+b ok *!*u@h.example.com"])
+        self.assertEqual(self.kicks(lines), [b"ok"])
 
     def test_auto_shitlist(self):
         self.setup(SavedClient(b""))

@@ -52,14 +52,15 @@ Differences you may notice
    or not at all.  BitchX says when it does not ban: when the nick, user
    or host holds a space, a control character, a comma, '!', '@', a
    wildcard ('*', '?', and in the user or host '%' or '\'), when the
-   nick starts with ':', when the mask would be too long, or when its
-   MODE line would be longer than 510 bytes.  Until now such a mask was
-   cut to fit, and a mask cut before its host banned the user from every
-   host.  A kick that goes with an automatic ban, or with /kb, is still
-   sent when only the mask is refused, but never to a nick that is not
-   one whole nick ("alice,bob" would kick two users).  The same checks
-   apply to the ignore that flood protection sets (from "*@*" it used to
-   ignore everyone) and to /addshit of a nick.
+   nick starts with ':' or is longer than 64 bytes, when the mask would
+   be too long, or when its MODE line would be longer than 510 bytes.
+   The same applies to bans from the shitlist and the ban list.  Until
+   now such a mask was cut to fit, and a mask cut before its host banned
+   the user from every host.  A kick that goes with an automatic ban, or
+   with /kb, is still sent when only the mask is refused, but never to a
+   nick that is not one whole nick ("alice,bob" would kick two users).
+   The same checks apply to the ignore that flood protection sets (from
+   "*@*" it used to ignore everyone) and to /addshit of a nick.
  - Wildcard patterns with \[ \] groups have a work limit: a pattern whose
    alternatives would need more than 4096 sub-matches stops matching.
    Ordinary patterns are far below it.

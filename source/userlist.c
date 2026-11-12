@@ -1060,7 +1060,7 @@ NickList *check_auto(char *channel, NickList *nicklist, ChannelList *chan)
 	ShitList *shitptr = NULL;
 	UserList *userptr = NULL;
 	ChannelList *chan_ptr =  NULL;
-	char *ban;
+	char *ban, line[BAN_LINE_SIZE];
 	
 	if (!channel || !*channel || !nicklist)
 		return NULL;
@@ -1109,9 +1109,10 @@ NickList *check_auto(char *channel, NickList *nicklist, ChannelList *chan)
 				break;
 			case 3: /* kick ban the offender */
 			case 4:	/* perm ban on offender */
-				if (nicklist->sent_deop < 4)
+				if (nicklist->sent_deop < 4 && ban_nick_ok(nicklist->nick) &&
+				    ban_line(line, channel, nicklist->nick, 1, shitptr->filter))
 				{
-					send_to_server("MODE %s -o+b %s %s", channel, nicklist->nick, shitptr->filter);
+					send_to_server("%s", line);
 					nicklist->sent_deop++;
 					nicklist->sent_deop_time = now;
 					if (get_int_var(AUTO_UNBAN_VAR) && shitptr->level != 4)

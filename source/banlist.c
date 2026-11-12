@@ -163,6 +163,16 @@ int add_mode(ChannelList *chan, char *mode, int plus, char *nick, char *reason, 
 {
 	char buffer[BIG_BUFFER_SIZE+1];
 	
+	/*
+	 * The nick or mask (as long as the server made it) must go out as one
+	 * whole argument, on a line the server code sends whole.
+	 */
+	if (*nick == ':' || strchr(nick, ' ') || (reason && !ban_nick_ok(nick)) ||
+	    strlen(chan->channel) + (mode ? strlen(mode) : 0) + strlen(nick) + 8 > MAX_PROTOCOL_SIZE)
+	{
+		say("Dropped a MODE change or KICK for %s that cannot be sent", chan->channel);
+		return 0;
+	}
 	if (mode_len >= (IRCD_BUFFER_SIZE-100))
 	{
 		flush_mode(chan);
@@ -184,18 +194,7 @@ int add_mode(ChannelList *chan, char *mode, int plus, char *nick, char *reason, 
 	}
 	else
 	{
-		/*
-		 * "MODE <channel> <signs><modes> <nicks>" must fit in what
-		 * the server code sends whole (a nick here can be a ban
-		 * mask, as long as the server made it).  Start a new line
-		 * when this one would not; refuse a nick that does not fit
-		 * even on a line of its own, and tell the caller.
-		 */
-		if (strlen(chan->channel) + strlen(mode) + strlen(nick) + 8 > MAX_PROTOCOL_SIZE)
-		{
-			say("Dropped a MODE change for %s that would not fit", chan->channel);
-			return 0;
-		}
+		/* Start a new line when this one would not fit */
 		if (mode_str && user && strlen(chan->channel) + strlen(plus_mode) +
 		    strlen(mode_str) + strlen(mode) + strlen(user) +
 		    strlen(nick) + 9 > MAX_PROTOCOL_SIZE)
@@ -343,11 +342,12 @@ int ban_part_ok(const char *part, const char *reserved)
  * A nick from the server must be one whole nick before it is the target
  * of a KICK or MODE -o, or part of a mask: a comma makes it a list of
  * targets ("KICK #c alice,bob"), and a space or a leading ':' ends the
- * arguments early.
+ * arguments early.  One longer than any server allows is cut in a line.
  */
 int ban_nick_ok(const char *nick)
 {
-	return *nick && *nick != ':' && ban_part_ok(nick, BAN_NICK_RESERVED);
+	return *nick && *nick != ':' && strlen(nick) <= 64 &&
+		ban_part_ok(nick, BAN_NICK_RESERVED);
 }
 
 /*
@@ -909,7 +909,7 @@ BUILT_IN_COMMAND(masskick)
 			doit = 1;
 		else if (get_cset_int_var(chan->csets, KICK_OPS_CSET))
 			doit = 1;
-		if (doit && !isme(nicks->nick) && (wild_match(spec, buffer) || wild_match(nicks->nick, spec)))
+		if (doit && !isme(nicks->nick) && ban_nick_ok(nicks->nick) && (wild_match(spec, buffer) || wild_match(nicks->nick, spec)))
 		{
 			new = (ShitList *)new_malloc(sizeof(ShitList));
 			malloc_sprintf(&new->filter, "%s", nicks->nick);

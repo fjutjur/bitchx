@@ -3936,7 +3936,8 @@ int	count = 0,
 				}
 				case 5:	 /* mass kick */
 				{
-					if (!isme(nicks->nick))
+					/* One whole nick, and short: msgbuf is checked after */
+					if (!isme(nicks->nick) && ban_nick_ok(nicks->nick))
 					{
 						if (*msgbuf)
 							strcat(msgbuf, ",");
@@ -3973,6 +3974,8 @@ int	count = 0,
 				case 1:
 				case 2:
 				{
+					if (!ban_nick_ok(nicks->nick))
+						break;
 					if (*msgbuf)
 						strcat(msgbuf, ",");
 					strcat(msgbuf, nicks->nick);
