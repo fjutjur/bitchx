@@ -97,6 +97,14 @@ with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
             if process.poll() is None:
                 process.wait(timeout=2)
 
+    result = subprocess.run([BINARY, '-h'], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=env, timeout=5)
+    listed = [line.split()[0] for line in result.stderr.splitlines()
+              if line.startswith(b'   -')]
+    assert b'-B' not in listed and b'-R' not in listed, result.stderr
+    assert listed.count(b'-b') == 1, result.stderr
+
     script = Path(home) / 'startup.bx'
     script.write_text('echo STARTUP-SCRIPT-LOADED\n')
     for delayed in (False, True):
