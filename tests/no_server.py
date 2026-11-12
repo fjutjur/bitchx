@@ -5,7 +5,8 @@ Usage: python3 tests/no_server.py /absolute/path/to/BitchX
 The fixture's client is started without a server and with an empty HOME
 and IRCLIB, so there is no servers file.  It must say so, stay up through
 the commands that act on the server list or index it, connect to the loopback server
-named with /SERVER and exit cleanly on /QUIT.
+named with /SERVER and exit cleanly on /QUIT.  /NOTIFY and /WATCH
+entries made before then are saved by /SAVE and kept for that server.
 """
 import re
 import subprocess
@@ -25,7 +26,8 @@ class NoServerClient(Client):
             server = args.pop()
             process = real(args, **kwargs)
             host, port = server.split(":")
-            process.stdin.write(b"/server\n/server +\n/server -\n/reconnect\n"
+            process.stdin.write(b"/notify bob\n/watch +carol\n/save\n"
+                                b"/server\n/server +\n/server -\n/reconnect\n"
                                 b"/disconnect\n/server -send 0 PING :x\n"
                                 b"/eval echo $isaway(0) $usermode()\n"
                                 b"/redirect nobody /echo x\n/nick\n"
@@ -42,6 +44,12 @@ class NoServerClient(Client):
 
 c = NoServerClient()
 try:
+    saved = (c.path / ".BitchX" / "BitchX.sav").read_text()
+    assert "NOTIFY bob!*@*\nWATCH +carol\n" in saved, saved
+    assert saved.endswith("\nBANTYPE B\n"), saved[-200:]
+    c.command("/eval echo $toupper(kept-[$notify()]-[$watch()])")
+    c.wait_output("kept")
+    assert b"KEPT-[BOB]-[CAROL]" in c.output, c.output[-3000:]
     c.command("/quit no server done")
     c.process.wait(timeout=5)
     c.server_reader.join(timeout=2)
