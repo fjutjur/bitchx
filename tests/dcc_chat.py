@@ -8,6 +8,7 @@ Imports Client from network_regression.
 """
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import socket
@@ -500,6 +501,36 @@ def pending_offer_kept():
         finish(c)
 
 
+def struct_ports():
+    """$DCC(fd)-> lists REMPORT and LOCALPORT, unsigned short members, as
+    their values (they were read as int, past the member)."""
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    c = start_client()
+    conn = None
+    try:
+        c.command(f"/dcc chat -p {port} peer")
+        c.wait_wire(lambda l: l.startswith(b"PRIVMSG peer :\x01DCC CHAT "))
+        conn = socket.create_connection(("127.0.0.1", port), timeout=5)
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        c.command("/eval echo DCCITEM $dccitem(1)")
+        c.barrier("struct-item")
+        fd = re.search(rb"DCCITEM .* #(\d+) ", bytes(c.output)).group(1).decode()
+        c.command(f"/eval echo PORTS $DCC({fd})->LOCALPORT $DCC({fd})->REMPORT [$DCC({fd})->]")
+        c.barrier("struct-ports")
+        local, rem, whole = re.search(rb"PORTS (-?\d+) (-?\d+) \[([^]]*)\]", bytes(c.output)).groups()
+        assert int(local) == port, (local, port)
+        assert 0 <= int(rem) < 65536, rem
+        assert whole.split(b",")[13:15] == [rem, local], whole
+        print(f"PASS $DCC(fd)-> ports: LOCALPORT {int(local)}, REMPORT {int(rem)}", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
 CASES = {
     "ssl-refused": ssl_refused,
     "e-refused": e_refused,
@@ -508,6 +539,7 @@ CASES = {
     "not-reading": not_reading,
     "fanout-not-reading": fanout_not_reading,
     "pending-offer-kept": pending_offer_kept,
+    "struct-ports": struct_ports,
 }
 
 try:

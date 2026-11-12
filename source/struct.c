@@ -24,6 +24,7 @@ extern char *after_expando(char *, int, int *);
 #define STR_TYPE_VAR		3
 #define SPECIAL_TYPE_VAR	4
 #define EMPTY_TYPE_VAR		5	/* a removed field kept in place: always empty */
+#define USHORT_TYPE_VAR		6	/* unsigned short, read only */
 
 #define VAR_READ_WRITE		0
 #define VAR_READ_ONLY		1
@@ -195,8 +196,8 @@ static LookupStruct dcc_struct[] = {
 	{ "PACKETS",		offsetof(DCC_int, packets),	INT_TYPE_VAR , VAR_READ_ONLY },
 	{ "BLOCKSIZE",		offsetof(DCC_int, blocksize),	INT_TYPE_VAR , VAR_READ_ONLY },
 	{ "DCC_FAST",		offsetof(DCC_int, dcc_fast),	INT_TYPE_VAR , VAR_READ_ONLY },
-	{ "REMPORT",		offsetof(DCC_int, remport),	INT_TYPE_VAR , VAR_READ_ONLY },
-	{ "LOCALPORT",		offsetof(DCC_int, localport),	INT_TYPE_VAR , VAR_READ_ONLY },
+	{ "REMPORT",		offsetof(DCC_int, remport),	USHORT_TYPE_VAR , VAR_READ_ONLY },
+	{ "LOCALPORT",		offsetof(DCC_int, localport),	USHORT_TYPE_VAR , VAR_READ_ONLY },
 	{ "DCCNUM",		offsetof(DCC_int, dccnum),	INT_TYPE_VAR , VAR_READ_ONLY },
 	{ NULL,			0, 				0, 0}
 };
@@ -490,6 +491,8 @@ char *s;
 			m_s3cat(&ret, ",", get_offset_char(user, name[j].offset));
 		else if (name[j].type == EMPTY_TYPE_VAR)
 			m_s3cat(&ret, ",", empty_string);
+		else if (name[j].type == USHORT_TYPE_VAR)
+			m_s3cat(&ret, ",", ltoa(*(unsigned short *)((char *)user + name[j].offset)));
 		else if (name[j].type == SPECIAL_TYPE_VAR)
 		{
 			s = LOCAL_COPY(name[j].code);
@@ -520,6 +523,8 @@ char *lookup_structure_item(int idx, LookupStruct *name, void *user, char *arg)
 			if (arg && *arg && !name[idx].readwrite)
 				set_offset_int(user, name[idx].offset, my_atol(arg));
 			return m_strdup(ltoa(get_offset_int(user, name[idx].offset)));
+		case USHORT_TYPE_VAR:
+			return m_strdup(ltoa(*(unsigned short *)((char *)user + name[idx].offset)));
 		case BOOL_TYPE_VAR:
 			if (arg && *arg && !name[idx].readwrite)
 			{
@@ -590,6 +595,7 @@ int code = -1;
  	switch(tmp[i].type)
 	{
 		case INT_TYPE_VAR:
+		case USHORT_TYPE_VAR:
 		case STR_TYPE_VAR:
 		case BOOL_TYPE_VAR:
 		case CHAR_TYPE_VAR:
