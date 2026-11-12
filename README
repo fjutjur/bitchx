@@ -1,7 +1,4 @@
-BitchX 1.2.1, FJUTJUR fork
-==========================
-
-    ┌─ BitchX
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
     ├──» same client, commands and scripts
     ├──» nothing from the network is trusted
     └──» less code than last year ─┐
@@ -12,8 +9,7 @@ were, except as listed below.
 
 FJUTJUR names the fork in version strings and release tags.
 
-Changes since upstream
-----------------------
+─── Changes since upstream ────────────────────────────────── ── ─ ─
  - Server TLS verifies the certificate before sending any IRC traffic;
    see doc/tls.txt. SASL PLAIN is sent only over verified TLS.
  - Input from servers, channels, CTCP and DCC peers is bounded and
@@ -32,16 +28,14 @@ Changes since upstream
  NEWS has the changes by release; doc/fjutjur.txt has what you may
  notice.
 
-Priorities
-----------
+─── Priorities ────────────────────────────────────────────── ── ─ ─
  - Security first: input, TLS, files.
  - Same client: commands, scripting and looks stay.
  - Less code: dead platforms, plugins and leftovers go.
  - Small patches on the upstream tree, with a test where one can reach
    the code.
 
-Build and run
--------------
+─── Build and run ─────────────────────────────────────────── ── ─ ─
  Needs a C compiler, make, ncurses or termcap, and OpenSSL headers.
  configure tries the hardening flags (PIE, full RELRO, FORTIFY, stack
  protector and others) and keeps those the toolchain accepts;
@@ -63,8 +57,7 @@ Build and run
  Plugins under dll/ are upstream's, built only with --with-plugins and
  not reviewed by this fork.
 
-Documentation
--------------
+─── Documentation ─────────────────────────────────────────── ── ─ ─
  NEWS                    releases of this fork
  SECURITY.md             reporting security problems
  doc/fjutjur.txt         behavior changes and known limitations
@@ -79,13 +72,11 @@ Documentation
  INSTALL                 building and installing
  doc/changelog           upstream development history
 
-Security
---------
+─── Security ──────────────────────────────────────────────── ── ─ ─
  IRC input is treated as hostile. Report security problems privately to
  fjutjur@fjutjur.io; see SECURITY.md. Only the latest release is supported.
 
-Credits
--------
+─── Credits ───────────────────────────────────────────────── ── ─ ─
  BitchX: Colten Edwards (panasync) and contributors.
  BitchX 1.2: Kevin Easton, Tim Cava and contributors.
  ircII: Michael Sandroff, Troy Rollo and Matthew Green.
@@ -93,8 +84,7 @@ Credits
  Thanks to tunnelvision (oweff), ratatosk, and the artists, scripters,
  packagers and users who contributed to BitchX.
 
-License
--------
+─── License ───────────────────────────────────────────────── ── ─ ─
  This is an independent fork. Original notices are kept in COPYRIGHT
  and individual files; some plugins carry their own notices (see
  dll/README). The client is under the 3-clause BSD license in COPYRIGHT.

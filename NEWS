@@ -54,6 +54,9 @@ Unreleased
    tree is help/ (was bitchx-docs/), the upstream Changelog is
    doc/changelog, and install-sh, mkinstalldirs and gitversion.sh are
    in macros/.  Installed files are unchanged.
+ - aclocal.m4 is no longer kept in the tree; it was a copy of
+   macros/*.m4, and macros/mkaclocal writes it when needed.  configure
+   is still the checked-in Autoconf 2.59 script.
 
 
 FJUTJUR-2.2.0 (2026-11-12)
