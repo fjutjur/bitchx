@@ -235,8 +235,8 @@ Differences you may notice
    ircII.servers in the library directory), BitchX starts unconnected,
    says "Use /Server to connect to a server" and waits for /server.
    /NOTIFY and /WATCH entries made before then are kept for the first
-   server. /server -delete of the last entry leaves the list empty; it
-   used to make BitchX exit.
+   server. /server -delete refuses to delete the only entry ("Can not
+   delete the only server in the list"); it used to make BitchX exit.
 
 
 Pending server connections

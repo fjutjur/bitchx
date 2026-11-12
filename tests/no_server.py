@@ -3,11 +3,11 @@
 
 Usage: python3 tests/no_server.py /absolute/path/to/BitchX
 The fixture's client is started without a server and with an empty HOME
-and IRCLIB, so there is no servers file.  It must say so, stay up through
-the commands that act on the server list or index it, connect to the loopback server
-named with /SERVER and exit cleanly on /QUIT.  /NOTIFY and /WATCH
-entries made before then are saved by /SAVE and kept for that server.
-Deleting that server again leaves an empty list, not an exit.
+and IRCLIB, so there is no servers file.  It must say so, stay up
+through the commands that act on the server list or index it, connect to
+the loopback server named with /SERVER and exit cleanly on /QUIT.
+/NOTIFY and /WATCH entries made before then are saved by /SAVE and kept
+for that server.  /SERVER -DELETE refuses to delete that only entry.
 
 A client that still had a compiled-in server list would dial it at
 startup, so the test runs in a network namespace of its own with only
@@ -86,8 +86,9 @@ try:
     c.command("/disconnect no server done")
     c.wait_wire(lambda line: line == b"QUIT :no server done")
     c.command("/server -delete 0")
+    c.command("/server")
     c.command("/save")
-    c.wait_output("deleted")
+    c.wait_output("refused")
     saved = (c.path / ".BitchX" / "BitchX.sav").read_text()
     assert "NOTIFY bob!*@*\nWATCH +carol\n" in saved, saved
     c.command("/quit")
@@ -95,7 +96,9 @@ try:
     c.server_reader.join(timeout=2)
     c.reader.join(timeout=2)
     text = SGR.sub(b"", bytes(c.output))
-    assert text.rindex(NOTICE) > text.index(b"Deleting server [0]"), text[-3000:]
+    refused = text.split(b"Can not delete the only server in the list\n")
+    assert len(refused) == 2 and b"Deleting server" not in text, text[-3000:]
+    assert re.search(rb"0\) 127\.0\.0\.1 \d+", refused[1]), text[-3000:]
     assert c.process.returncode == 0, text[-3000:]
     # The notice comes at startup, before the first command's reply.
     assert NOTICE in text, text[-3000:]

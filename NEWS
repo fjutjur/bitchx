@@ -12,6 +12,7 @@ Unreleased
 ----------
  - No built-in server list.  Name a server on the command line, in
    IRCSERVER or in ~/.ircservers; without one BitchX starts unconnected.
+ - /server -delete refuses to delete the only entry instead of exiting.
 
 
 FJUTJUR-2.2.0 (2026-11-12)

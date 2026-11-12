@@ -1449,9 +1449,16 @@ void 	remove_from_server_list (int i)
 #endif
 	clear_server_sping(i, NULL);
 		
-	/* The list may become empty: server_list is then NULL. */
+	/* 
+	 * this should save a coredump.  If number_of_servers drops
+	 * down to zero, then trying to do a realloc ends up being
+	 * a free, and accessing that is a no-no.
+	 */
 	if (number_of_servers == 1)
-		keep_notify_lists(i);
+	{
+		say("Sorry, the server list is empty and I just don't know what to do.");
+		irc_exit(1, NULL, NULL);
+	}
 
 	memmove(&server_list[i], &server_list[i + 1], (number_of_servers - i - 1) * sizeof(Server));
 #ifdef NON_BLOCKING_CONNECTS
@@ -2351,9 +2358,13 @@ BUILT_IN_COMMAND(servercmd)
 				say("Can not delete server that is already open");
 				return;
 			}
+			/* Never empty the list again: saved from_server copies outlive it. */
+			if (server_list_size() == 1)
+			{
+				say("Can not delete the only server in the list");
+				return;
+			}
 			remove_from_server_list(i);
-			if (!server_list)
-				try_connect(-1, -1);	/* says there is none */
 		}
 		else
 			say("Need server number for -DELETE");
