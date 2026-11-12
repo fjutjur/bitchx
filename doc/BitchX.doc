@@ -90,7 +90,6 @@ Usage: BitchX [switches] [nickname] [server list]
 note. there are other switches that are os-type specific. ie -H under unix
 for virtual hostname support. As well there might be other 
 
-
 [Unix]
 All the following can be or will be set in your environment already.
 Depending on what type of shell you use for your account, will determine 
