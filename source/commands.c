@@ -2116,6 +2116,13 @@ const	char	*saved_from = NULL;
 					break;
 				case 'R':
 					next_arg(args, &args);
+					/* Raw on a terminal; dumb mode has none to drive */
+					if (dumb_mode)
+					{
+						dumb_write(args, 0);
+						target_window = old_target_window;
+						return;
+					}
 					if (target_window)
 						output_screen = target_window->screen;
 					else
@@ -2190,6 +2197,8 @@ const	char	*saved_from = NULL;
 	} 
 	else if (all_windows != 0)
 		abort();
+	else if (dumb_mode && (x > -1 || y > -1 || raw))
+		dumb_write(args, 0);	/* no cursor to place */
 	else if (x > -1 || y > -1 || raw)
 	{
 		if (x <= -1)
