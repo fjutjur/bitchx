@@ -76,6 +76,8 @@ def no_connection(listener, seconds=1.0):
 
 
 def finish(c):
+    if hasattr(c, "watchdog"):
+        c.watchdog.cancel()
     c.close()
     assert c.process.returncode == 0, (c.process.returncode, c.output[-2500:])
     assert b"ERROR: AddressSanitizer" not in c.output
@@ -92,6 +94,17 @@ def start_client(env=None):
         os.environ.update(saved)
     c.command("/on ^DCC_CONNECT * {echo $toupper(dcc-connected) $*}")
     c.barrier("dcc-chat-ready")
+    return c
+
+
+def watched_client(seconds=60):
+    """start_client(), killed after seconds.  A client blocked in a DCC
+    write stops reading stdin, and a test writing to it blocks too; once
+    the client is killed every write and wait fails instead."""
+    c = start_client()
+    c.watchdog = threading.Timer(seconds, c.process.kill)
+    c.watchdog.daemon = True
+    c.watchdog.start()
     return c
 
 
@@ -382,8 +395,8 @@ def stuck_peer(c, kind, nick, direction):
 
 def flood(c, command, lost, batches=120):
     """Send batches of 100 long lines until the DCC_LOST hook reports
-    lost.  A batch stays well below a pipe's 64 KB, so a client blocked
-    in a write cannot also block this test; the barrier then times out."""
+    lost.  A client blocked in a write fails the barrier, or the
+    watchdog ends a write to its stdin (watched_client())."""
     for batch in range(batches):
         for i in range(100):
             c.command(f"{command} {batch:03d}{i:03d}{'x' * 400}")
@@ -400,7 +413,7 @@ def not_reading():
     for kind, command in (("CHAT", "/msg =peer"), ("BOT", "/csay")):
         nick = "peer" if kind == "CHAT" else "peerbot"
         for direction in ("accepted", "connected", "blocking"):
-            c = start_client()
+            c = watched_client()
             conn = None
             try:
                 c.command("/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}")
@@ -437,7 +450,7 @@ def fanout_not_reading():
     """Partyline fan-out: a linked bot sends chan lines, which go to every
     partyline chat.  A member that stops reading is closed; the bot link
     and the other member are still served."""
-    c = start_client()
+    c = watched_client()
     socks = []
     try:
         c.command("/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}")
