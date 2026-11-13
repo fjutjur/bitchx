@@ -3132,13 +3132,17 @@ BUILT_IN_COMMAND(away)
 }
 
 /*
- * Until a server accepts a nick, get_server_nickname() returns a placeholder
- * with spaces in it, which the reason and SIGNOFF formats split into words.
- * Use the nick we would register with instead.
+ * For a server index out of range or a server with no nick yet,
+ * get_server_nickname() returns text that the reason and SIGNOFF formats
+ * would split into words, or nothing.  Use the client's nick there.
  */
 static char *quit_nickname (int server)
 {
-	return is_server_connected(server) ? get_server_nickname(server) : nickname;
+	Server *s = get_server_list();
+
+	if (server > -1 && server < server_list_size() && s[server].nickname)
+		return s[server].nickname;
+	return nickname;
 }
 
 static void real_quit (char *dummy, char *ptr)

@@ -18,6 +18,7 @@ loopback (unshare -rn), and is skipped where that is not possible.
 import fcntl
 import os
 from pathlib import Path
+import pty
 import re
 import shutil
 import socket
@@ -25,6 +26,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+import termios
+import threading
+import time
 
 from compat import report, utf8_locale
 
@@ -76,21 +80,25 @@ class NoServerClient(Client):
             network_regression.subprocess.Popen = real
 
 
+def client_env(temp):
+    (Path(temp) / ".BitchX").mkdir(mode=0o700)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("IRC") and k not in ("NAME", "ENV", "BASH_ENV")}
+    env.update(HOME=temp, IRCLIB=temp, IRCPATH=temp, TERM="xterm",
+               LC_ALL=utf8_locale(),
+               ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
+               UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+    return env
+
+
 def unconnected_quit(server=(), reasons=None):
     # Quit before any server has accepted a nick: with an empty server
     # list, or with a listed server and -N.  The reason comes from a
     # BitchX.quit on the load path or, without one, the built-in default.
     with tempfile.TemporaryDirectory(prefix="bitchx-quit-") as temp:
-        path = Path(temp)
-        (path / ".BitchX").mkdir(mode=0o700)
+        env = client_env(temp)
         if reasons is not None:
-            (path / "BitchX.quit").write_text(reasons)
-        env = {k: v for k, v in os.environ.items()
-               if not k.startswith("IRC") and k not in ("NAME", "ENV", "BASH_ENV")}
-        env.update(HOME=temp, IRCLIB=temp, IRCPATH=temp, TERM="xterm",
-                   LC_ALL=utf8_locale(),
-                   ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
-                   UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+            (Path(temp) / "BitchX.quit").write_text(reasons)
         process = subprocess.Popen(
             [network_regression.BINARY, "-d", "-A", "-q", "-N", "-n", "bxreview"]
             + list(server), cwd=temp, env=env, stdin=subprocess.PIPE,
@@ -103,6 +111,89 @@ def unconnected_quit(server=(), reasons=None):
     return [line for line in text.split(b"\n") if b"SignOff: " in line]
 
 
+def wire_until(conn, marker):
+    data = b""
+    end = time.monotonic() + 8
+    while marker not in data and time.monotonic() < end:
+        try:
+            chunk = conn.recv(65536)
+        except socket.timeout:
+            continue
+        if not chunk:
+            break
+        data += chunk
+    assert marker in data, (marker, data)
+    return data
+
+
+def retained_nick_quit():
+    # A second window's server registers as bob while the primary server
+    # has alice, then reconnects; before its new 001 it is not connected
+    # but keeps bob.  One window per server needs the full-screen mode.
+    listeners = [socket.socket(), socket.socket()]
+    for s in listeners:
+        s.bind(("127.0.0.1", 0))
+        s.listen(2)
+        s.settimeout(10)
+    ports = [s.getsockname()[1] for s in listeners]
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+    output = bytearray()
+    conns = []
+    with tempfile.TemporaryDirectory(prefix="bitchx-quit-") as temp:
+        child = subprocess.Popen(
+            [network_regression.BINARY, "-A", "-q", "-N", "-n", "alice"],
+            cwd=temp, env=client_env(temp), stdin=slave, stdout=slave,
+            stderr=slave, start_new_session=True)
+        os.close(slave)
+
+        def drain():
+            while True:
+                try:
+                    data = os.read(master, 65536)
+                except OSError:
+                    return
+                if not data:
+                    return
+                output.extend(data)
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        try:
+            for i, (nick, command) in enumerate(
+                    (("alice", b"/server 127.0.0.1 %d\n"),
+                     ("bob", b"/window new server 127.0.0.1:%d\n"))):
+                os.write(master, command % ports[i])
+                conn = listeners[i].accept()[0]
+                conn.settimeout(0.2)
+                conns.append(conn)
+                wire_until(conn, b"USER ")
+                conn.sendall(b":s 001 %s :hi\r\n:s 376 %s :end\r\nPING :%s\r\n"
+                             % (nick.encode(), nick.encode(), nick.encode()))
+                wire_until(conn, b"PONG")
+            os.write(master, b"/reconnect\n")
+            conns.append(listeners[1].accept()[0])
+            conns[-1].settimeout(0.2)
+            wire_until(conns[-1], b"USER ")
+            os.write(master, b"/quit\n")
+            quits = [wire_until(conns[i], b"QUIT ") for i in (0, 2)]
+            child.wait(timeout=5)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+            for s in conns + listeners:
+                s.close()
+            reader.join(timeout=2)
+            os.close(master)
+    text = re.sub(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|[()][A-Za-z0-9]|[=>E])", b"",
+                  bytes(output))
+    assert child.returncode == 0, text[-3000:]
+    assert b"ERROR: AddressSanitizer" not in text
+    assert b"runtime error:" not in text
+    return quits, text
+
+
 DEFAULT_SIGNOFF = b"SignOff: bxreview (bxreview has no reason)"
 signoff = unconnected_quit()
 assert len(signoff) == 1 and signoff[0].endswith(DEFAULT_SIGNOFF), signoff
@@ -111,6 +202,10 @@ assert len(signoff) == 1 and signoff[0].endswith(
     b"SignOff: bxreview (bxreview left, bxreview too)"), signoff
 signoff = unconnected_quit(server=["127.0.0.1:1"])
 assert len(signoff) == 1 and signoff[0].endswith(DEFAULT_SIGNOFF), signoff
+quits, text = retained_nick_quit()
+for wire in quits:
+    assert b"QUIT :bob has no reason\r\n" in wire, quits
+assert b"SignOff: bob (bob has no reason)" in text, text[-3000:]
 
 c = NoServerClient()
 try:
