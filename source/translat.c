@@ -150,7 +150,7 @@ void set_translation(Window *win, char *tablename, int unused)
 	FILE	*table;
 	unsigned char	temp_table[512];
 	char	*filename = NULL, *s;
-	int	inputs[8];
+	unsigned long	value;
 	int	j,
 		c = 0;
 	char	buffer[BIG_BUFFER_SIZE + 1];
@@ -190,27 +190,30 @@ void set_translation(Window *win, char *tablename, int unused)
 		return;
 	}
 
-	/* Any problems in the translation tables between hosts are
-	 * almost certain to be caused here.
-	 * many scanf implementations do not work as defined. In particular,
-	 * scanf should ignore white space including new lines (many stop
-	 * at the new line character, hence the fgets and sscanf workaround),
-	 * many fail to read 0xab as a hexadecimal number (failing on the
-	 * x) despite the 0x being defined as optionally existing on input,
-	 * and others zero out all the output variables if there is trailing
-	 * non white space in the format string which doesn't appear on the
-	 * input. Overall, the standard I/O libraries have a tendency not
-	 * to be very standard.
+	/*
+	 * A row is eight values, each "0x" and hex digits, separated by
+	 * commas; anything after the eighth is ignored.  The table is
+	 * refused (c = -1), with nothing written past temp_table, for a
+	 * row past the 512th value, a line longer than buffer, a value
+	 * that is missing, empty, signed or above 255 (strtoul returns
+	 * ULONG_MAX on overflow), or a read error.
 	 */
-
-	while (fgets(buffer, 80, table))
+	while (c >= 0 && fgets(buffer, sizeof buffer, table))
 	{
-		sscanf(buffer, "0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x",
-		    inputs+0, inputs+1, inputs+2, inputs+3,
-		    inputs+4, inputs+5, inputs+6, inputs+7);
-		for (j = 0; j<8; j++)
-			temp_table[c++] = (unsigned char) inputs[j];
+		if (c == 512 || (!strchr(buffer, '\n') && !feof(table)))
+			c = -1;
+		for (s = buffer, j = 0; c >= 0 && j < 8; j++)
+		{
+			if (strncmp(s, "0x", 2) || !isxdigit((unsigned char)s[2]) ||
+			    (value = strtoul(s + 2, &s, 16)) > 255 ||
+			    (j < 7 && *s++ != ','))
+				c = -1;
+			else
+				temp_table[c++] = (unsigned char) value;
+		}
 	}
+	if (ferror(table))
+		c = -1;
 	fclose(table);
 	new_free(&filename);
 	if (c == 512)

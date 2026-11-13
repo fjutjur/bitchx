@@ -95,7 +95,8 @@ conditions under which each test applies.
    files and DCC download targets), dcc_downloads, dcc_receive_integrity
    and dcc_erase_hook (DCC GET, resume, rename, short and failed writes).
    network_regression also checks that the message log, /LASTLOG -FILE
-   and /URL SAVE are private files.
+   and /URL SAVE are private files.  translation_table loads every table
+   in data/translation and refuses malformed ones (/SET TRANSLATION).
  - Write errors: dcc_receive_integrity.sh runs dcc_receive_integrity.py
    (DCC GET), ftp_get_integrity.py (FTP downloads) and dcc_chat_write.py
    (DCC CHAT lines) with write faults injected; exec_write_hook.py covers
@@ -175,8 +176,8 @@ the systems they are meant for:
 
  - Fixtures that link a single object of the client need a linker with
    --gc-sections.  Without it (macOS) display-boundaries, identd-request,
-   test_sasl, checkpass, ltoa, help_show, nonblocking and test_tls_policy
-   are skipped.
+   test_sasl, checkpass, ltoa, help_show, translation_table, nonblocking
+   and test_tls_policy are skipped.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of
