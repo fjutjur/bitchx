@@ -3204,7 +3204,7 @@ void BX_close_socketread(int s)
 	{
 		new_free(&sock_manager.sockets[s].server);
 		if (sock_manager.sockets[s].is_write)
-			new_close_write(s);
+			FD_CLR(s, &writables);	/* new_close() closes it, once */
 		new_close(s);
 		memset(&sock_manager.sockets[s], 0, sizeof(SocketList));
 		sock_manager.count--;

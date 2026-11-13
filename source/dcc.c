@@ -1889,6 +1889,8 @@ void close_dcc_file(int snum)
 		n->file = -1;
 		s->flags |= DCC_NOREAD | DCC_DONE;
 		add_sockettimeout(snum, 5, dcc_get_linger_end);
+		update_transfer();
+		update_all_status(current_window, NULL, 0);
 		reset_display_target();
 		return;
 	}

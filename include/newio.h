@@ -16,7 +16,6 @@ extern 	int 	dgets_errno;
 	int 	new_select 		(fd_set *, fd_set *, struct timeval *);
 	int	BX_new_open		(int);
 	int 	BX_new_close 		(int);
-	int	new_close_write		(int);
 	int	new_open_write		(int);
 	void 	set_socket_options 	(int);
 	size_t	get_pending_bytes	(int);
