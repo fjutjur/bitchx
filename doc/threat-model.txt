@@ -1,7 +1,7 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» threat model ─┐
 
-This covers FJUTJUR-2.2.0 and the plugin removal after it.
+This covers FJUTJUR-2.3.0.
 Defences are listed where code or tests support them, with file and
 function references.  "Inherited" means upstream code (eaf6456)
 unchanged by the fork.
@@ -138,8 +138,8 @@ Not defended:
 
 On plaintext connections, an attacker in the path has a hostile
 server's capabilities and can read everything, including server PASS.
-Plaintext is the default without -SSL or a +port.  The compiled-in
-default server list is plaintext.  The client gives no warning.
+Plaintext is the default without -SSL or a +port.  There is no
+built-in server list.  The client gives no warning about plaintext.
 SASL PLAIN is never sent on plaintext: p_cap() and p_authenticate()
 in parse.c require is_server_tls_verified().
 

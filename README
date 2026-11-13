@@ -19,8 +19,9 @@ FJUTJUR names the fork in version strings and release tags.
    symlink, mode 0600.
  - Server connections no longer block input (through a SOCKS proxy the
    wait is bounded). Binding the configured local address fails closed.
- - DCC over TLS and the DCC -e password scramble are removed; DCC is
-   plaintext and unauthenticated.
+   There is no built-in server list.
+ - DCC chat, bot and file transfer writes no longer block. DCC -e and
+   -ssl are removed; DCC is plaintext and unauthenticated.
  - Native detach and scr-bx are removed (use tmux or screen). Code for
    OS/2, native Windows and the GTK and PM front ends is removed.
  - Regression suite under tests/, run by make check.

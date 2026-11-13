@@ -17,7 +17,7 @@ not say that no similar bug exists.
    BitchX, ircII, EPIC4, EPIC5, "epic irc", ircii-pana and scrollz; the
    Debian security tracker and bug tracker; Debian, FreeBSD and Gentoo
    advisories; Bugtraq, Full-Disclosure and oss-security archives;
-   exploit-db; and the Changelog in this tree.  CVE text was read at
+   exploit-db; and doc/changelog in this tree.  CVE text was read at
    https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=<id>.
    Every URL given below was opened in November 2026.
  - Each status comes from reading the current code and the git history.
@@ -60,7 +60,7 @@ Status words:
 
  One related weakness that is not itself an advisory was present at
  b8d6c07.  It was in the optional xmms plugin and is described under
- CVE-2007-4399.  The plugin was removed after FJUTJUR-2.2.0.
+ CVE-2007-4399.  The plugin was removed in FJUTJUR-2.3.0.
 
 
 ─── BitchX advisories ─────────────────────────────────────── ── ─ ─
@@ -119,9 +119,8 @@ Backdoored 1.0c19 tarballs (no CVE).  2002 and 2003.  configure.
              not a bug in the source.
    Evidence: The added code used setjmp, longjmp, SOCK_STREAM and
              sleep (3600).  None of these strings occurs in configure,
-             configure.in, aclocal.m4, autogen.sh or Makefile.in here.
-             autogen.sh and aclocal.m4 were removed after
-             FJUTJUR-2.2.0.
+             configure.in or Makefile.in here.  autogen.sh and
+             aclocal.m4 were removed in FJUTJUR-2.3.0.
    Source:   https://seclists.org/bugtraq/2002/Jul/0
              https://seclists.org/bugtraq/2003/Apr/196
 
@@ -292,7 +291,7 @@ CVE-2007-4399.  2007.  xmms.bx script.
              plugin was not in the default plugin list and built only
              against the XMMS 1 library.  It was read, not built or
              run.  70503fa bounded and cleaned the title in 2.2.0.
-             The plugin was removed after FJUTJUR-2.2.0.
+             The plugin was removed in FJUTJUR-2.3.0.
    Source:   https://seclists.org/fulldisclosure/2007/Aug/211
 
 CVE-2007-5922.  2007.  Cypress 1.0k script, modules/mdop.m.
@@ -300,7 +299,7 @@ CVE-2007-5922.  2007.  Cypress 1.0k script, modules/mdop.m.
              added that mailed host and account data to a fixed address.
    Status:   not applicable.  The added file was not in the copy here.
    Evidence: script/cyp1.0k.tar.gz was in the tree from 28febcf until it
-             was removed after FJUTJUR-2.2.0.
+             was removed in FJUTJUR-2.3.0.
              Its sha256 is
              bfe9a2f94508487d9cc1f5cc4cd376dff5ee22c599741b6d65b15781296a75fb
              It has 122 files dated 1999 to 2003.  There is no mdop.m.
@@ -409,7 +408,7 @@ CVE-1999-0939.  1999.  EPIC4 pre1.034 to pre2.004.
 
 ─── Upstream fixes without an advisory ────────────────────── ── ─ ─
 
- The Changelog and the upstream commit log record other fixes with a
+ doc/changelog and the upstream commit log record other fixes with a
  security bearing.  They are fixed upstream by definition.  They were not
  checked one by one unless they also appear above.
 
@@ -453,12 +452,12 @@ CVE-1999-0939.  1999.  EPIC4 pre1.034 to pre2.004.
  - Status bar and screen drawing were not run: the replay used dumb
    mode.
  - Plugins under dll/ were not reviewed, apart from the title handling
-   in dll/xmms/xmms.c (removed after FJUTJUR-2.2.0).  The format
+   in dll/xmms/xmms.c (removed in FJUTJUR-2.3.0).  The format
    string check did not cover them.
  - Format strings built at run time and passed with arguments (status
    formats, timestamps, the /names column format) were not traced.
  - Bundled archives in script/ other than cyp1.0k.tar.gz were not
-   opened.  All of them were removed after FJUTJUR-2.2.0.
+   opened.  All of them were removed in FJUTJUR-2.3.0.
  - Only x86_64 Linux with gcc was built.  Tcl, GUI, SOCKS and builds
    without TLS were not built for this table, except the control build
    of the upstream base, which had no TLS.
