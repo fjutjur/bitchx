@@ -10,9 +10,9 @@ not say that no similar bug exists.
 
 ─── Method ────────────────────────────────────────────────── ── ─ ─
 
- - Code state: the tree at b8d6c07 (FJUTJUR-2.1.0 plus later merges).
+ - Code state: the tree at 499acda (FJUTJUR-2.1.0 plus later merges).
    The upstream base is eaf6456 (2019-12-28).  The replays below ran on
-   f2fe8d0; the merges after it were not replayed.
+   06f148d; the merges after it were not replayed.
  - Sources searched: the NVD database through its API, by the keywords
    BitchX, ircII, EPIC4, EPIC5, "epic irc", ircii-pana and scrollz; the
    Debian security tracker and bug tracker; Debian, FreeBSD and Gentoo
@@ -39,7 +39,7 @@ not say that no similar bug exists.
    non-literal format without arguments.  All seven pass local text: the
    empty string, compiled-in revision strings, the digraph count line and
    a descriptor list.  None passes text from the network.  This check ran
-   on 35f1de6.
+   on bc025de.
 
 Status words:
 
@@ -59,7 +59,7 @@ Status words:
    still present            0
 
  One related weakness that is not itself an advisory was present at
- b8d6c07.  It was in the optional xmms plugin and is described under
+ 499acda.  It was in the optional xmms plugin and is described under
  CVE-2007-4399.  The plugin was removed in FJUTJUR-2.3.0.
 
 
@@ -104,7 +104,7 @@ CVE-2001-0050.  2000.  source/misc.c, ar_procanswer().
              sizeof(struct in_addr) ends the parse, and the default
              case skips the record.  Both are the changes in the
              published patch.  The fork added further bounds on the same
-             parser (671115c, dcec3d0, 603792d).
+             parser (671115c, 9df17b0, 96d60ba).
    Replay:   not done.  There is no test resolver.
    Source:   https://seclists.org/bugtraq/2000/Dec/109
              https://seclists.org/bugtraq/2000/Dec/181
@@ -157,7 +157,7 @@ CVE-2003-0321.  2003.  Six functions, listed below.
                 At eaf6456 nmodes[16] could still be overrun by a
                 server MODE line when the COMPRESS_MODES channel
                 setting is on.  It is off by default.  Fixed here in
-                92b7637 and 8dd227c: larger buffers and a bound that
+                92b7637 and 9d549f1: larger buffers and a bound that
                 matches what one pass appends.
              5. source/notice.c, handle_oper_vision().  Rewritten
                 upstream in df2e250 (2016).  All 32 sscanf() calls in
@@ -255,8 +255,8 @@ CVE-2007-4584.  2007.  source/misc.c, convert_output_format_raw().
    Status:   fixed upstream, 9beb1dc.
    Evidence: The output buffer is now allocated per recursion level and
              grows when less than 100 bytes are free.  The fork bounded
-             the argument buffer as well (81dca47) and kept the headroom
-             after a $-expansion (de8b0a8).  The strcpy() in p_mode() is
+             the argument buffer as well (e873c56) and kept the headroom
+             after a $-expansion (45253de).  The strcpy() in p_mode() is
              safe because a server line is at most 2047 bytes and the
              buffer is 2049.
    Replay:   clean.  MODE for the user and for a channel with 1900
@@ -283,14 +283,14 @@ CVE-2007-4399.  2007.  xmms.bx script.
              to the server without removing CR and LF.  A crafted file
              name could add IRC commands.
    Status:   not applicable.  The script is not in this tree.
-   Related:  The same weakness was present at b8d6c07 in the xmms
+   Related:  The same weakness was present at 499acda in the xmms
              plugin, dll/xmms/xmms.c, command /xmms INFOCHANNEL.  The
              title from the player was put into a 512-byte stack buffer
              with sprintf() and sent without removing CR or LF.
              vsend_to_server() does not remove them either.  The
              plugin was not in the default plugin list and built only
              against the XMMS 1 library.  It was read, not built or
-             run.  70503fa bounded and cleaned the title in 2.2.0.
+             run.  62ac462 bounded and cleaned the title in 2.2.0.
              The plugin was removed in FJUTJUR-2.3.0.
    Source:   https://seclists.org/fulldisclosure/2007/Aug/211
 
@@ -313,7 +313,7 @@ CVE-2021-29376.  2021.  source/ctcp.c, do_utc(); source/ircaux.c.
              the client.  Any user can send it, to a nick or a channel.
              The report names BitchX, ircII and ScrollZ and says there
              was no BitchX fix.
-   Status:   fixed by fork, 781f558.
+   Status:   fixed by fork, 87dcfca.
    Evidence: At eaf6456 BX_my_ctime(), called by do_utc(), passed the
              NULL from ctime() to chop().  It now returns "(invalid
              time)" instead.  The same commit covers numerics 317 and
@@ -331,7 +331,7 @@ CVE-2000-0183.  2000.  ircII 4.4, DCC CHAT.
    Status:   not applicable.  The ircII DCC code is not in this tree.
    Evidence: DCC CHAT lines are read here by BX_dgets() with a limit of
              2047 bytes into buffers of 2049, and a longer line is
-             dropped (ddcc581).  What happens to a line after it is
+             dropped (3d6a389).  What happens to a line after it is
              read was not reviewed for this table.
    Source:   https://www.exploit-db.com/raw/19801
 
@@ -346,7 +346,7 @@ CVE-2003-0323.  2003.  ircII 20020912, four places.
                 caller's line, which could be shorter.  A message of
                 about 1950 bytes with four inline "UTC 1" requests
                 overran the line buffer in do_server().  Any user could
-                send it.  Fixed in 96e8fd3 and 0e1b5a7: the callers
+                send it.  Fixed in ca4223d and 078b7f9: the callers
                 pass a full-size buffer of their own.
              2. The same function as CVE-2003-0321 part 2.
              3. source/status.c differs.  make_status() uses snprintf
@@ -384,7 +384,7 @@ EPIC4 1.1.7 alpha, MANGLE_INBOUND with ANSI (no CVE).  2003.
              bug.
    Evidence: BitchX has its own BX_strip_ansi().  The fork bounded its
              numeric arguments (b2a8917) and drops a line that becomes
-             too long while it is converted (0fab59c).
+             too long while it is converted (12cb549).
    Replay:   The regression suite sends lines that expand under
              MANGLE_INBOUND ANSI (tests/network_regression.py).
    Source:   https://marc.info/?l=bugtraq&m=104766521328322&w=2
@@ -394,7 +394,7 @@ CVE-1999-0939.  1999.  EPIC4 pre1.034 to pre2.004.
              advisory names neither the input nor the function.
    Status:   undetermined.
    Evidence: None that ties it to code here.  The fork fixed display
-             escapes that read past the end of their input (0fab59c),
+             escapes that read past the end of their input (12cb549),
              which fits the description, but nothing shows it is the
              same bug.
    Source:   https://lists.debian.org/debian-security-announce/1999/
