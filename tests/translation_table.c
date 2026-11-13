@@ -1,8 +1,9 @@
 /*
  * set_translation() on the shipped tables, on good ones in other layouts
- * (no final newline, CR LF, text after the eighth value) and on malformed
- * ones: no rows, too few, one too many, a short row, a value that is not
- * a byte, oversized or signed, and an overlong line.  Each malformed
+ * (no final newline, CR LF, text after the eighth value, a final row of
+ * 79 bytes) and on malformed ones: no rows, too few, one too many, a
+ * short row, a value that is not a byte, signed, or too large for
+ * unsigned long, and an overlong line.  Each malformed
  * table must be refused, nothing written past the loader's buffer, and
  * the table loaded before it left in place.  The rest of the client is
  * reached through the function table.
@@ -115,7 +116,7 @@ static void load_table(const char *name)
 }
 
 static unsigned char good[512];
-static char row[128];
+static char row[BIG_BUFFER_SIZE + 64];
 
 /* The first n values of row r of good[], in the shipped layout. */
 static char *good_row(int r, int n)
@@ -129,15 +130,15 @@ static char *good_row(int r, int n)
 }
 
 /*
- * rows rows of good[], one per line, the last followed by "end".  Row 20
- * is replaced by "line" when that is given, so that a malformed table
- * differs from a good one in that row only.
+ * rows rows of good[], one per line, the last followed by "end".  The
+ * last row is replaced by "line" when that is given, so that a malformed
+ * table differs from a good one in that row only.
  */
 static void write_table(const char *name, int rows, const char *line,
 			const char *end)
 {
 	FILE *fp = fopen(name, "w");
-	char bad[sizeof row];
+	static char bad[sizeof row];
 	int r;
 
 	assert(fp);
@@ -145,7 +146,7 @@ static void write_table(const char *name, int rows, const char *line,
 		snprintf(bad, sizeof bad, "%s", line);
 	for (r = 0; r < rows; r++)
 	{
-		fputs(r == 20 && line ? bad : good_row(r, 8), fp);
+		fputs(r == rows - 1 && line ? bad : good_row(r, 8), fp);
 		fputs(r < rows - 1 ? "\n" : end, fp);
 	}
 	assert(!fclose(fp));
@@ -166,10 +167,10 @@ static void refused(const char *name)
 	assert(matches(good));
 }
 
-/* Row 20 with its last value replaced by "value". */
+/* The last row with its last value replaced by "value". */
 static char *last_value(const char *value)
 {
-	good_row(20, 7);
+	good_row(63, 7);
 	strcat(row, value);
 	return row;
 }
@@ -208,10 +209,18 @@ int main(int argc, char **argv)
 	/* No newline at the end, CR LF, text after the eighth value. */
 	write_table("NOEOL", 64, NULL, "");
 	loaded("noeol");
-	write_table("CRLF", 64, strcat(good_row(20, 8), "\r"), "\n");
+	write_table("CRLF", 64, strcat(good_row(63, 8), "\r"), "\n");
 	loaded("crlf");
-	write_table("COMMENT", 64, strcat(good_row(20, 8), " comment"), "\n");
+	write_table("COMMENT", 64, strcat(good_row(63, 8), " comment"), "\n");
 	loaded("comment");
+	/* A final row of 79 bytes and no newline, as master loaded it. */
+	*row = 0;
+	for (i = 0; i < 8; i++)
+		sprintf(row + strlen(row), "0x%07x%s", good[63 * 8 + i],
+		    i < 7 ? "," : "");
+	assert(strlen(row) == 79);
+	write_table("ROW79", 64, row, "");
+	loaded("row79");
 
 	write_table("EMPTY", 0, NULL, "");
 	refused("empty");
@@ -219,18 +228,27 @@ int main(int argc, char **argv)
 	refused("few");
 	write_table("LONG", 65, NULL, "\n");
 	refused("long");
-	write_table("SHORT", 64, good_row(20, 7), "\n");
+	write_table("SHORT", 64, good_row(63, 7), "\n");
 	refused("short");
 	write_table("WIDE", 64, last_value("0x100"), "\n");
 	refused("wide");
-	/* scanf() made 0 and 1 of these. */
+	/* scanf() made 0 and 1 of these, and accepted a signed byte. */
 	write_table("HUGE", 64, last_value("0x100000000"), "\n");
 	refused("huge");
 	write_table("NEGATIVE", 64, last_value("0x-ffffffff"), "\n");
 	refused("negative");
-	/* A valid row padded past the 79 bytes read at a time. */
-	write_table("LONGLINE", 64, strcat(good_row(20, 8),
-	    "                                                  "), "\n");
+	write_table("MINUS", 64, last_value("0x-0"), "\n");
+	refused("minus");
+	write_table("PLUS", 64, last_value("0x+01"), "\n");
+	refused("plus");
+	/* Too large for unsigned long. */
+	write_table("OVERFLOW", 64, last_value("0x100000000000000000"), "\n");
+	refused("overflow");
+	/* A valid row padded past what the loader reads at a time. */
+	good_row(63, 8);
+	memset(row + strlen(row), ' ', BIG_BUFFER_SIZE);
+	row[BIG_BUFFER_SIZE + 40] = 0;
+	write_table("LONGLINE", 64, row, "\n");
 	refused("longline");
 
 	puts("malformed translation tables refused, old table kept: PASS");

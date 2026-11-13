@@ -194,11 +194,11 @@ void set_translation(Window *win, char *tablename, int unused)
 	 * A row is eight values, each "0x" and hex digits, separated by
 	 * commas; anything after the eighth is ignored.  The table is
 	 * refused (c = -1), with nothing written past temp_table, for a
-	 * row past the 512th value, a line longer than one read, a value
+	 * row past the 512th value, a line longer than buffer, a value
 	 * that is missing, empty, signed or above 255 (strtoul returns
 	 * ULONG_MAX on overflow), or a read error.
 	 */
-	while (c >= 0 && fgets(buffer, 80, table))
+	while (c >= 0 && fgets(buffer, sizeof buffer, table))
 	{
 		if (c == 512 || (!strchr(buffer, '\n') && !feof(table)))
 			c = -1;
