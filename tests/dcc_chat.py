@@ -600,8 +600,10 @@ def struct_fields():
                for tag in lists}
         assert sorted(got["NICKS"].split(b",")) == [b"other", b"third", b"third"], got
         assert got["OTHER"].split(b",")[:2] == [b"other", b"u@h"], got
+        # Both share a hash bucket; the renamed one went in at its head and
+        # comes first, so the last match is the original third.
         third = got["THIRD"].split(b",")
-        assert third[0] == b"third" and third[1] in (b"u@h", b"f@fourth.host"), got
+        assert third[:2] == [b"third", b"u@h"], got
         assert got["BANS"] == b"twice,twice,wide", got
         assert got["TWICE"].split(b",")[:5] == [b"twice", b"second", b"0", b"0", b"2000"], got
         print(f"PASS $DCC(fd)-> ports LOCALPORT {int(local)} REMPORT {int(rem)}; $CHANNEL()-> {flags}; "
