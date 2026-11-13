@@ -46,8 +46,8 @@ class FormatArgs(unittest.TestCase):
 
     def test_dcc_request_shows_the_offered_size(self):
         c = self.client
-        # The DCC_REQUEST hook formats the 32-bit size from the peer's
-        # offer with %lu; a size above 2^31 shows a wrong argument width.
+        # The DCC_REQUEST hook must show the size from a SEND or RESEND
+        # offer unchanged, also above 2^31.
         c.command("/set DCC_AUTOGET OFF")
         c.command("/on ^DCC_REQUEST * {echo DCC-REQUEST $*}")
         c.barrier("hook-ready")
