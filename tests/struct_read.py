@@ -7,25 +7,58 @@ or a whole structure, must give its value and must not leave the string
 it was built in allocated: a script that polls a field would otherwise
 grow the client without bound.
 """
+import subprocess
 import unittest
 
 from compat import resident_kb
+import network_regression
 from network_regression import Client  # consumes binary path from argv
 
-# One read per lookup path: a single field, a whole structure, a whole
-# structure with a nested list, and a field that does not exist.
-READS = ("$WINDOW()->REFNUM", "$WINDOW()->", "$SERVER(0)->", "$WINDOW()->NOSUCH")
+# One read per lookup path: a single field, a whole structure, the ban
+# and channel lists of a joined channel, and a field that does not exist.
+# $CHANNEL()->NICK is checked for its value only: that lookup also leaks
+# its sorted copy of the nick list, which is a separate fault.
+READS = ("$WINDOW()->REFNUM", "$WINDOW()->", "$CHANNEL(#x)->BANS",
+         "$SERVER(0)->CHANNEL", "$WINDOW()->NOSUCH")
 LOOPS = 20000
 ROUNDS = 3
-# Leaking the strings these reads build costs about 280 bytes a pass, some
-# 16M over the measured rounds; a client that frees them stays flat.
+# Leaking the strings these reads build costs about 190 bytes a pass, some
+# 11M over the measured rounds; a client that frees them stays flat.
 SLACK_KB = 1024
+
+
+class SmallQuarantineClient(Client):
+    """The fixture's client with ASan's quarantine of freed blocks kept
+    small.  At its default size the quarantine grows the resident size of
+    a sanitizer build that frees everything; other builds ignore it."""
+    def __init__(self):
+        real = subprocess.Popen
+
+        def popen(args, **kwargs):
+            env = kwargs["env"]
+            env["ASAN_OPTIONS"] = ":".join(
+                filter(None, (env.get("ASAN_OPTIONS"), "quarantine_size_mb=1")))
+            return real(args, **kwargs)
+
+        network_regression.subprocess.Popen = popen
+        try:
+            super().__init__()
+        finally:
+            network_regression.subprocess.Popen = real
 
 
 class StructRead(unittest.TestCase):
     def setUp(self):
-        self.client = Client()
+        self.client = SmallQuarantineClient()
         self.addCleanup(self.client.close)
+        # On #x with peer, which the client learns from WHO, and one ban.
+        self.client.send(
+            b":bxreview!u@h JOIN :#x\r\n"
+            b":test.local 352 bxreview #x u h test.local bxreview H@ :0 me\r\n"
+            b":test.local 352 bxreview #x pu ph test.local peer H :0 peer\r\n"
+            b":test.local 315 bxreview #x :End of WHO\r\n"
+            b":peer!pu@ph MODE #x +b *!*@bad.example\r\n")
+        self.client.barrier("joined")
 
     def tearDown(self):
         c = self.client
@@ -52,6 +85,10 @@ class StructRead(unittest.TestCase):
         self.assertEqual(self.echoed("NOSUCH", "$WINDOW()->NOSUCH"), "")
         self.assertEqual(self.echoed("EMPTY", "$WINDOW()->QUERY_NICK"), "")
         self.assertTrue(self.echoed("WHOLE", "$WINDOW()->").startswith("1,"))
+        self.assertEqual(sorted(self.echoed("NICKS", "$CHANNEL(#x)->NICK").split(",")),
+                         ["bxreview", "peer"])
+        self.assertEqual(self.echoed("BANS", "$CHANNEL(#x)->BANS"), "*!*@bad.example")
+        self.assertEqual(self.echoed("CHANNELS", "$SERVER(0)->CHANNEL"), "#x")
         self.assertEqual(self.echoed("SET", "$WINDOW()->PROMPT[bx]"), "bx")
         self.assertEqual(self.echoed("GET", "$WINDOW()->PROMPT"), "bx")
 
