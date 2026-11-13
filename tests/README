@@ -118,6 +118,8 @@ conditions under which each test applies.
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.  ltoa covers number formatting over the whole
    range of long.
+ - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
+   client structures give their value and do not grow the client).
  - Server handling: no_server (startup with no server known, in a
    network namespace of its own; skipped where unshare -rn fails),
    server_hook_identity (hooks that delete or replace servers),
