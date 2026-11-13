@@ -150,7 +150,7 @@ void set_translation(Window *win, char *tablename, int unused)
 	FILE	*table;
 	unsigned char	temp_table[512];
 	char	*filename = NULL, *s;
-	int	inputs[8];
+	unsigned int	inputs[8];
 	int	j,
 		c = 0;
 	char	buffer[BIG_BUFFER_SIZE + 1];
@@ -203,13 +203,25 @@ void set_translation(Window *win, char *tablename, int unused)
 	 * to be very standard.
 	 */
 
-	while (fgets(buffer, 80, table))
+	/*
+	 * A row past the 512th value, a row without all eight values and a
+	 * value that is not a byte spoil the table: c = -1 refuses it, and
+	 * nothing is written past temp_table.
+	 */
+	while (c >= 0 && fgets(buffer, 80, table))
 	{
-		sscanf(buffer, "0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x",
+		if (c == 512 || sscanf(buffer,
+		    "0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x",
 		    inputs+0, inputs+1, inputs+2, inputs+3,
-		    inputs+4, inputs+5, inputs+6, inputs+7);
-		for (j = 0; j<8; j++)
-			temp_table[c++] = (unsigned char) inputs[j];
+		    inputs+4, inputs+5, inputs+6, inputs+7) != 8)
+			c = -1;
+		for (j = 0; c >= 0 && j<8; j++)
+		{
+			if (inputs[j] > 255)
+				c = -1;
+			else
+				temp_table[c++] = (unsigned char) inputs[j];
+		}
 	}
 	fclose(table);
 	new_free(&filename);
