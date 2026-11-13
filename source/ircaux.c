@@ -1646,7 +1646,7 @@ char *BX_my_ltoa (long foo)
 	unsigned long my_absv;
 	int negative;
 
-	my_absv = (foo < 0) ? (unsigned long)-foo : (unsigned long)foo;
+	my_absv = (foo < 0) ? -(unsigned long)foo : (unsigned long)foo;	/* -LONG_MIN overflows a long */
 	negative = (foo < 0) ? 1 : 0;
 
 	buffer[BIG_BUFFER_SIZE/8] = 0;
