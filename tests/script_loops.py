@@ -6,7 +6,8 @@ Loopback server only.  /WHILE, /UNTIL and /FOR copied their condition
 onto the stack on every pass, so a loop of a few hundred thousand passes
 overflowed an 8 MiB stack and killed the client.  The client runs here
 with a stack of at most 8 MiB.  Break, continue and return inside loops,
-and nested loops, must work as before.
+nested loops and loops whose condition is false at the start must work
+as before.
 """
 import resource
 import subprocess
@@ -16,8 +17,14 @@ import network_regression
 from network_regression import Client  # consumes the binary path
 
 STACK = 8 << 20
-# Enough passes to overflow STACK by far with a copy per pass.
-PASSES = 500000
+PASSES = 200000
+# Conditions of over 256 bytes: a copy per pass would need more than six
+# times STACK, whatever alloca's rounding.  Spaces inside an expression
+# are kept by the copy and cost little to evaluate.
+PAD = " " * 256
+WHILE_COND = f"lcount <{PAD}{PASSES}"
+UNTIL_COND = f"lcount =={PAD}0"
+assert min(len(WHILE_COND), len(UNTIL_COND)) * PASSES > 6 * STACK
 
 
 def limit_stack():
@@ -73,12 +80,12 @@ class ScriptLoops(unittest.TestCase):
     # bundled scripts.
     def test_long_loops(self):
         self.assertEqual(self.result(
-            f"/eval @ lcount = 0;while (lcount < {PASSES}) {{@ lcount++}}",
+            f"/eval @ lcount = 0;while ({WHILE_COND}) {{@ lcount++}}",
             "$lcount"), [str(PASSES)])
         self.assertEqual(self.result(
-            "/until (lcount == 0) {@ lcount--}", "$lcount"), ["0"])
+            f"/until ({UNTIL_COND}) {{@ lcount--}}", "$lcount"), ["0"])
         self.assertEqual(self.result(
-            f"/for (@ lcount = 0, lcount < {PASSES}, @ lcount++) {{}}",
+            f"/for (@ lcount = 0, {WHILE_COND}, @ lcount++) {{}}",
             "$lcount"), [str(PASSES)])
 
     def test_break_continue_return(self):
@@ -108,6 +115,20 @@ class ScriptLoops(unittest.TestCase):
             "/alias lfor {for (@ lcount = 0, 1, @ lcount++) {"
             "if (lcount == 4) {return $lcount}}}",
             "$lfor() $lcount"), ["4", "4"])
+        # A return in an alias called from the body ends the alias only:
+        # the rest of the body, later passes and what follows still run.
+        self.assertEqual(self.result(
+            "/eval alias lret {return 1};@ lcount = 0;@ lsum = 0;@ lafter = 0;"
+            "while (lcount < 3) {@ lcount++;lret;@ lsum++};@ lafter = 1",
+            "$lcount $lsum $lafter"), ["3", "3", "1"])
+
+    def test_false_at_start(self):
+        # The body never runs; what follows the loop does.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 5;@ lafter = 0;while (lcount < 3) {@ lcount++};"
+            "until (lcount == 5) {@ lcount++};"
+            "for (@ lsum = 0, 0, @ lsum++) {@ lcount++};@ lafter = 1",
+            "$lcount $lsum $lafter"), ["5", "0", "1"])
 
 
 if __name__ == "__main__":
