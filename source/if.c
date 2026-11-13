@@ -187,7 +187,7 @@ BUILT_IN_COMMAND(docmd)
 				return;
 			}
 			will_catch_break_exceptions++;
-			will_catch_return_exceptions++;
+			will_catch_continue_exceptions++;
 
 			while (1)
 			{

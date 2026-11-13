@@ -122,6 +122,32 @@ class ScriptLoops(unittest.TestCase):
             "while (lcount < 3) {@ lcount++;lret;@ lsum++};@ lafter = 1",
             "$lcount $lsum $lafter"), ["3", "3", "1"])
 
+    def test_do_while(self):
+        # /DO ... WHILE catches break and continue as /WHILE does.  The
+        # continue is taken while the condition holds either way.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;do {@ lcount++;"
+            "if (lcount < 3) {continue};if (lcount == 6) {break};@ lsum++} "
+            "while (lcount < 9)",
+            "$lcount $lsum"), ["6", "3"])
+        # Afterwards /CONTINUE still works in /WHILE, and /RETURN outside
+        # an alias is refused instead of stopping later command lines.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;while (lcount < 3) {@ lcount++;"
+            "continue;@ lsum++}",
+            "$lcount $lsum"), ["3", "0"])
+        start = len(self.client.output)
+        self.assertEqual(self.result(
+            "/return", "$lcount"), ["3"])
+        self.assertIn(b"Cannot RETURN here.", self.client.output[start:])
+        self.assertEqual(self.result(
+            "/eval @ lcount = 1;@ lsum = 1", "$lcount $lsum"), ["1", "1"])
+        # A return in an alias leaves the /DO ... WHILE and the alias.
+        self.assertEqual(self.result(
+            "/alias ldo {@ lcount = 0;do {@ lcount++;"
+            "if (lcount == 4) {return $lcount}} while (1)}",
+            "$ldo() $lcount"), ["4", "4"])
+
     def test_false_at_start(self):
         # The body never runs; what follows the loop does.
         self.assertEqual(self.result(
