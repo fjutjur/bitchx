@@ -252,11 +252,7 @@ BUILT_IN_COMMAND(whilecmd)
 	make_local_stack(NULL);
 	while (1)
 	{
-		/*
-		 * Evaluation edits the expression, so it is copied on every
-		 * pass.  The copy goes on the heap: one on the stack per pass
-		 * would overflow the stack in a long loop.
-		 */
+		/* A stack copy per pass would grow the stack without bound. */
 		malloc_strcpy(&newexp, exp);
 		ptr = parse_inline(newexp, subargs ? subargs : empty_string, &args_used);
 		if (check_val(ptr) != whileval)
@@ -587,11 +583,7 @@ BUILT_IN_COMMAND(forcmd)
 	
 	while (1)
 	{
-		/*
-		 * Evaluation edits the expression, so it is copied on every
-		 * pass.  The copy goes on the heap: one on the stack per pass
-		 * would overflow the stack in a long loop.
-		 */
+		/* A stack copy per pass would grow the stack without bound. */
 		malloc_strcpy(&lameeval, evaluation);
 
 		blah = parse_inline(lameeval,sa,&argsused);
