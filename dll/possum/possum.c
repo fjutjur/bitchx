@@ -241,5 +241,5 @@ BUILT_IN_DLL(pm_headers)
 BUILT_IN_DLL(pm_count)
 {
   if (MBOX.headers)
-  put_it("%s Email Count: %d", cparse(PM_PROMPT,NULL, NULL), MBOX.headers->length);
+  put_it("%s Email Count: %lu", cparse(PM_PROMPT,NULL, NULL), (unsigned long)MBOX.headers->length);
 }

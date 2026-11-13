@@ -84,7 +84,7 @@ extern unsigned long new_server_lastlog_level;
 void set_beep_on_msg(Window *, char *, int);
 Lastlog *get_lastlog_current_head(Window *);
 void free_lastlog(Window *);
-int logmsg(unsigned long log_type, const char *from, int flag, const char *format, ...);
+int logmsg(unsigned long log_type, const char *from, int flag, const char *format, ...) _printf_(4);
 void reset_hold_mode(Window *);
 		  				
 #endif /* LASTLOG_H_ */

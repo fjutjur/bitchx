@@ -298,7 +298,7 @@ extern	struct	sockaddr_foobar	local_ip_address;
 
 
 int	BX_is_channel (const char *);
-void	BX_irc_exit (int, char *, char *, ...);
+void	BX_irc_exit (int, char *, char *, ...) _printf_(3);
 void	BX_beep_em (int);
 void	got_initial_version (char *);
 void	parse_notice (char *, char **);
@@ -330,7 +330,7 @@ void setup_pid();
 
 #ifdef CLOAKED
 void initsetproctitle(int, char **, char **);
-void setproctitle(const char *, ...);
+void setproctitle(const char *, ...) _printf_(1);
 #endif
 
 #endif /* IRC_H_ */

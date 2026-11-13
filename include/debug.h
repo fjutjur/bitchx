@@ -12,7 +12,7 @@ extern	unsigned int debug_count;
 extern	int in_debug_yell;
 
 BUILT_IN_COMMAND(xdebugcmd);
-void	debugyell	(const char *, ...);
+void	debugyell	(const char *, ...) _printf_(1);
 void	debug_alias	(char *, int);
 void	debug_hook	(char *, int);
 

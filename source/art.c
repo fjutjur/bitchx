@@ -6,7 +6,7 @@
 #include "modval.h"
 
 /* Convert the known CP437 format before inserting any printf arguments. */
-static void art_line(const char *format, ...)
+static void _printf_(1) art_line(const char *format, ...)
 {
 	char buffer[BIG_BUFFER_SIZE + 1];
 	char *text = m_strdup(format);
@@ -129,8 +129,6 @@ art_line("[37m[8C[35m<<_____[1;30m [0m[4C[35m\\[1;30m [0m[4C[1;30m [
 art_line("[0m[6C[1;30m____[0m[4C[1;30m/______\\_____<<_____//___________>>  /_______\\[0m   [1;30m/_____>>sm");
 art_line("[0m[8C[1;30m<<___________[0m[7C[1;30m  [0m bitchx by panasync[7C[1;30m /______\\\\[0m   [1;30m____");
 art_line("[0m[20C[1;30m/------------------------------------------------\\\\");
-art_line("");
-art_line("");
 			break;
 		default:
 			break;
@@ -447,8 +445,6 @@ art_line("[37m[8C[35m<<_____[1;30m [0m[4C[35m\\\\[1;30m [0m[4C[1;30m 
 art_line("[0m[6C[1;30m____[0m[4C[1;30m/______\\_____<<_____//___________>>  /_______\\[0m   [1;30m/_____>>sm");
 art_line("[0m[8C[1;30m<<___________[0m[7C[1;30m  [0m bitchx by panasync[7C[1;30m /______\\\\[0m   [1;30m____");
 art_line("[0m[20C[1;30m/------------------------------------------------\\\\");
-art_line("");
-art_line("");
 		default:
 			break;
 	}
