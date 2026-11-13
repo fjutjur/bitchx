@@ -116,7 +116,8 @@ conditions under which each test applies.
    full-screen terminal).
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
-   password handling.
+   password handling.  ltoa covers number formatting over the whole
+   range of long.
  - Server handling: no_server (startup with no server known, in a
    network namespace of its own; skipped where unshare -rn fails),
    server_hook_identity (hooks that delete or replace servers),
@@ -172,8 +173,8 @@ the systems they are meant for:
 
  - Fixtures that link a single object of the client need a linker with
    --gc-sections.  Without it (macOS) display-boundaries, identd-request,
-   test_sasl, checkpass, help_show, nonblocking and test_tls_policy are
-   skipped.
+   test_sasl, checkpass, ltoa, help_show, nonblocking and test_tls_policy
+   are skipped.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of
