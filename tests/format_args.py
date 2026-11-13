@@ -4,7 +4,8 @@
 Usage: python3 tests/format_args.py /absolute/path/to/BitchX
 Imports Client from network_regression.  A nick given to /DC, as an alias
 may pass one from a server line, and a digraph added with /DIGRAPH must be
-used as text, never read as a format.
+used as text, never read as a format.  The DCC_REQUEST hook must show the
+size from a DCC offer as sent.
 """
 import unittest
 
@@ -42,6 +43,21 @@ class FormatArgs(unittest.TestCase):
                b":test.local 302 bxreview :peer=+user@host.invalid\r\n")
         c.wait_wire(lambda line: line.startswith(b"PRIVMSG peer :\x01DCC CHAT chat "))
         c.barrier("dc-offered")
+
+    def test_dcc_request_shows_the_offered_size(self):
+        c = self.client
+        # The DCC_REQUEST hook formats the 32-bit size from the peer's
+        # offer with %lu; a size above 2^31 shows a wrong argument width.
+        c.command("/set DCC_AUTOGET OFF")
+        c.command("/on ^DCC_REQUEST * {echo DCC-REQUEST $*}")
+        c.barrier("hook-ready")
+        for kind, local, name in (("SEND", "GET", "big.bin"),
+                                  ("RESEND", "REGET", "bigre.bin")):
+            c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC {kind} {name} "
+                   f"2130706433 5000 3000000000\x01\r\n".encode())
+            c.barrier("offer-" + kind)
+            self.assertIn(f"DCC-REQUEST peer {local} {name} 3000000000".encode(),
+                          c.output, c.output[-1500:])
 
     def test_digraph_list_is_not_a_format(self):
         c = self.client
