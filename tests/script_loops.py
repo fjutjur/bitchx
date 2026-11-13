@@ -107,14 +107,15 @@ class ScriptLoops(unittest.TestCase):
             "if (lcount == 2) {continue};if (lcount == 6) {break};@ lsum++}",
             "$lcount $lsum"), ["6", "5"])
         # Return leaves the loop and the alias.
+        # Nothing after the loop in the alias runs.
         self.assertEqual(self.result(
-            "/alias lwhile {@ lcount = 0;while (1) {@ lcount++;"
-            "if (lcount == 5) {return $lcount}}}",
-            "$lwhile() $lcount"), ["5", "5"])
+            "/alias lwhile {@ lcount = 0;@ lafter = 0;while (1) {@ lcount++;"
+            "if (lcount == 5) {return $lcount}};@ lafter = 1}",
+            "$lwhile() $lcount $lafter"), ["5", "5", "0"])
         self.assertEqual(self.result(
-            "/alias lfor {for (@ lcount = 0, 1, @ lcount++) {"
-            "if (lcount == 4) {return $lcount}}}",
-            "$lfor() $lcount"), ["4", "4"])
+            "/alias lfor {@ lafter = 0;for (@ lcount = 0, 1, @ lcount++) {"
+            "if (lcount == 4) {return $lcount}};@ lafter = 1}",
+            "$lfor() $lcount $lafter"), ["4", "4", "0"])
         # A return in an alias called from the body ends the alias only:
         # the rest of the body, later passes and what follows still run.
         self.assertEqual(self.result(
@@ -144,9 +145,37 @@ class ScriptLoops(unittest.TestCase):
             "/eval @ lcount = 1;@ lsum = 1", "$lcount $lsum"), ["1", "1"])
         # A return in an alias leaves the /DO ... WHILE and the alias.
         self.assertEqual(self.result(
-            "/alias ldo {@ lcount = 0;do {@ lcount++;"
-            "if (lcount == 4) {return $lcount}} while (1)}",
-            "$ldo() $lcount"), ["4", "4"])
+            "/alias ldo {@ lcount = 0;@ lafter = 0;do {@ lcount++;"
+            "if (lcount == 4) {return $lcount}} while (1);@ lafter = 1}",
+            "$ldo() $lcount $lafter"), ["4", "4", "0"])
+
+    def test_do_while_continue(self):
+        # /CONTINUE goes on to the condition, as the help for DO says.
+        # Each body breaks after 100 passes, so a continue that skips
+        # the condition shows as a count over 100 instead of a hang.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;@ lafter = 0;do {@ lcount++;"
+            "if (lcount > 100) {break};continue;@ lsum++} while (0);"
+            "@ lafter = 1",
+            "$lcount $lsum $lafter"), ["1", "0", "1"])
+        # Continues once the condition is false: the loop ends there.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;do {@ lcount++;"
+            "if (lcount > 100) {break};if (lcount >= 3) {continue};@ lsum++} "
+            "while (lcount < 3)",
+            "$lcount $lsum"), ["3", "2"])
+        # In an alias.
+        self.assertEqual(self.result(
+            "/alias ldocont {@ lcount = 0;@ lafter = 0;do {@ lcount++;"
+            "if (lcount > 100) {break};continue} while (0);@ lafter = 1;"
+            "return $lcount}",
+            "$ldocont() $lafter"), ["1", "1"])
+        # Nested in /WHILE, where the continue was always caught.
+        self.assertEqual(self.result(
+            "/eval @ louter = 0;@ lcount = 0;@ lafter = 0;while (louter < 2) {"
+            "@ louter++;do {@ lcount++;if (lcount > 100) {break};continue} "
+            "while (0)};@ lafter = 1",
+            "$louter $lcount $lafter"), ["2", "2", "1"])
 
     def test_false_at_start(self):
         # The body never runs; what follows the loop does.

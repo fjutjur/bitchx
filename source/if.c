@@ -197,11 +197,9 @@ BUILT_IN_COMMAND(docmd)
 					break_exception = 0;
 					break;
 				}
+				/* Test the condition: skipping it could loop forever. */
 				if (continue_exception)
-				{
 					continue_exception = 0;
-					continue;
-				}
 
 				if (return_exception)
 					break;
