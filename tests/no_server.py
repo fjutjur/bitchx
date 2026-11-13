@@ -112,9 +112,15 @@ def unconnected_quit(server=(), reasons=None):
 
 
 def wire_until(conn, marker):
+    # Read until the whole line holding marker has arrived; a read can end
+    # anywhere in a line.
+    def complete():
+        at = data.find(marker)
+        return at >= 0 and b"\n" in data[at:]
+
     data = b""
     end = time.monotonic() + 8
-    while marker not in data and time.monotonic() < end:
+    while not complete() and time.monotonic() < end:
         try:
             chunk = conn.recv(65536)
         except socket.timeout:
@@ -122,7 +128,7 @@ def wire_until(conn, marker):
         if not chunk:
             break
         data += chunk
-    assert marker in data, (marker, data)
+    assert complete(), (marker, data)
     return data
 
 
