@@ -587,7 +587,12 @@ BUILT_IN_COMMAND(forcmd)
 	
 	while (1)
 	{
-		lameeval = LOCAL_COPY(evaluation);
+		/*
+		 * Evaluation edits the expression, so it is copied on every
+		 * pass.  The copy goes on the heap: one on the stack per pass
+		 * would overflow the stack in a long loop.
+		 */
+		malloc_strcpy(&lameeval, evaluation);
 
 		blah = parse_inline(lameeval,sa,&argsused);
 		if (!check_val(blah))
@@ -615,6 +620,7 @@ BUILT_IN_COMMAND(forcmd)
 	will_catch_continue_exceptions--;
 
 	new_free(&blah);
+	new_free(&lameeval);
 }
 
 /*
