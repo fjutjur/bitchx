@@ -8,6 +8,7 @@ Imports Client from network_regression.
 """
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import socket
@@ -500,6 +501,63 @@ def pending_offer_kept():
         finish(c)
 
 
+def struct_fields():
+    """Structure fields narrower than int are read at their own size:
+    REMPORT and LOCALPORT of $DCC(fd)-> (unsigned short) and CHOP, HOP,
+    VOICE, BOUND and CONNECTED of $CHANNEL()-> (char).  They were read as
+    int, taking in the members after them.  $NICK()-> names BANCOUNT and
+    BANTIME (they were a second KICKCOUNT and KICKTIME)."""
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    c = start_client()
+    conn = None
+    try:
+        c.command(f"/dcc chat -p {port} peer")
+        c.wait_wire(lambda l: l.startswith(b"PRIVMSG peer :\x01DCC CHAT "))
+        conn = socket.create_connection(("127.0.0.1", port), timeout=5)
+        wait_output(c, b"DCC-CONNECTED peer CHAT")
+        c.command("/eval echo DCCITEM $dccitem(1)")
+        c.barrier("struct-item")
+        fd = re.search(rb"DCCITEM .* #(\d+) ", bytes(c.output)).group(1).decode()
+        c.command(f"/eval echo PORTS $DCC({fd})->LOCALPORT $DCC({fd})->REMPORT [$DCC({fd})->]")
+        c.barrier("struct-ports")
+        local, rem, whole = re.search(rb"PORTS (-?\d+) (-?\d+) \[([^]]*)\]", bytes(c.output)).groups()
+        assert int(local) == port, (local, port)
+        assert 0 <= int(rem) < 65536, rem
+        assert whole.split(b",")[13:15] == [rem, local], whole
+
+        # voiced, nothing else: only VOICE is set among the flags
+        c.send(b":bxreview!u@h JOIN :#fields\r\n"
+               b":test.local 353 bxreview = #fields :bxreview other\r\n"
+               b":test.local 366 bxreview #fields :End of /NAMES list.\r\n"
+               b":test.local 352 bxreview #fields u h test.local other H :0 Real\r\n"
+               b":test.local 315 bxreview #fields :End of /WHO list.\r\n"
+               b":other!u@h MODE #fields +v bxreview\r\n")
+        c.barrier("fields-joined")
+        names = ("CHOP", "HOP", "VOICE", "BOUND", "CONNECTED")
+        c.command("/eval echo FIELDS " + " ".join(f"$CHANNEL(#fields)->{f}" for f in names))
+        c.barrier("fields")
+        values = re.search(rb"FIELDS (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)", bytes(c.output)).groups()
+        flags = dict(zip(names, (int(v) for v in values)))
+        assert flags["VOICE"] == 1 and flags["CHOP"] == 0 and flags["HOP"] == 0, flags
+        assert all(v in (0, 1) for v in flags.values()), flags
+
+        # $NICK()-> had KICKCOUNT and KICKTIME twice; the second pair is the ban pair
+        c.command("/eval echo BANS $NICK(other)->BANCOUNT[7] $NICK(other)->BANTIME[12345] "
+                  "$NICK(other)->KICKCOUNT $NICK(other)->KICKTIME")
+        c.barrier("nick-bans")
+        bans = re.search(rb"BANS ([^\n]*)", bytes(c.output)).group(1).split()
+        assert bans[:3] == [b"7", b"12345", b"0"] and bans[3] != b"12345", bans
+        print(f"PASS $DCC(fd)-> ports LOCALPORT {int(local)} REMPORT {int(rem)}; $CHANNEL()-> {flags}; "
+              f"$NICK()-> BANCOUNT, BANTIME", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
+
+
 CASES = {
     "ssl-refused": ssl_refused,
     "e-refused": e_refused,
@@ -508,6 +566,7 @@ CASES = {
     "not-reading": not_reading,
     "fanout-not-reading": fanout_not_reading,
     "pending-offer-kept": pending_offer_kept,
+    "struct-fields": struct_fields,
 }
 
 try:

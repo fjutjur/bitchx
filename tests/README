@@ -132,7 +132,8 @@ conditions under which each test applies.
    offers), dcc_chat (-SSL and -e refused, plain chat, bot link and
    partyline output, an offer whose socket cannot be registered, CHAT,
    BOT and partyline peers that stop reading, a pending bot offer kept
-   through partyline traffic) and
+   through partyline traffic), dcc_send_stall (SEND, TSEND and GET
+   peers that read slowly, not at all or half-close) and
    ftp_control_family (/DCC FTP control connection).
  - TLS, in --with-ssl builds: test_tls_pins, test_tls_policy,
    test_tls_connections (verification, pins, saved entries, refusal to

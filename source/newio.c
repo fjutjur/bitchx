@@ -553,24 +553,6 @@ int	BX_new_close (int des)
 	return -1;
 }
 
-int	new_close_write (int des)
-{
-	if (des < 0)
-		return -1;
-
-	if (FD_ISSET(des, &writables))
-		FD_CLR(des, &writables);
-
-	if (io_rec && io_rec[des])
-	{
-	        new_free(&(io_rec[des]->buffer));
-        	new_free((char **)&(io_rec[des]));
-	}
-	close(des);
-
-	return -1;
-}
-
 /* set's socket options */
 void set_socket_options (int s)
 {
