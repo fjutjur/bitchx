@@ -1791,18 +1791,27 @@ extern	int	BX_parse_number(char **str)
 	return (int)ret;
 }
 
+/*
+ * Split str into the words new_next_arg() takes off it and return how
+ * many; callers read every entry up to that count.  word_count() is only
+ * a first guess at the size: it also splits at tabs and other whitespace
+ * and reads quotes its own way, so it can count more words than there
+ * are, or fewer.
+ * Trailing spaces are not a word, as in empty(), so a string that
+ * empty() accepts always gives at least one.
+ */
 extern int BX_splitw (char *str, char ***to)
 {
-	int numwords = word_count(str);
-	int counter;
-	if (numwords)
+	int numwords = 0, room = word_count(str);
+
+	*to = NULL;
+	while (str && *(str += strspn(str, " ")))
 	{
-		*to = (char **)new_malloc(sizeof(char *) * numwords);
-		for (counter = 0; counter < numwords; counter++)
-			(*to)[counter] = new_next_arg(str, &str);
+		if (numwords >= room)
+			room = room * 2 + 1;
+		RESIZE(*to, char *, room);
+		(*to)[numwords++] = new_next_arg(str, &str);
 	}
-	else
-		*to = NULL;
 	return numwords;
 }
 
