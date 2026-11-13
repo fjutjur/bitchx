@@ -12,32 +12,34 @@ behavior.
 ─── FJUTJUR-2.3.1 (2026-11-13) ────────────────────────────── ── ─ ─
  Fixed
 
- - A translation table (/SET TRANSLATION) with more than 512 values
+ - A translation table (/SET TRANSLATION) with more than 64 rows
    overran a buffer on the stack while loading.  A table with too many
-   values, a short or malformed row, a value above 0xff or an
-   over-long line is now refused, and the table loaded before stays
-   active.  The 33 tables in the tree load as before.
+   rows, a row with fewer than eight values, a value that is not 0x00
+   to 0xff or an over-long line is now refused, and the table loaded
+   before stays active.  The 33 tables in the tree load as before.
  - $sort(), $numsort(), $uniq(), $prefix(), $common() and $diff()
-   crashed on a word list holding an empty quoted word ("") or a tab,
-   and could drop a word after a closing quote.  A script that passes
-   message text or nick lists to them could be crashed from IRC.
- - $uniq() used stack for every word and crashed at about 2,000 words.
- - /WHILE, /UNTIL and /FOR used stack on every pass; a loop of some
-   100,000 passes crashed the client.
- - Reading any field of $WINDOW(), $SERVER(), $CHANNEL(), $NICK(),
+   could crash the client on a word list holding an empty quoted word
+   ("") or a tab, and could drop a word after a closing quote.  A
+   script that passes message text or nick lists to them let another
+   user crash the client.
+ - $uniq() used stack for every word; with an 8 MiB stack it crashed
+   the client at about 2,000 distinct words.
+ - /WHILE, /UNTIL and /FOR used stack on every pass; a loop of a few
+   hundred thousand passes crashed the client.
+ - Reading a field of $WINDOW(), $SERVER(), $CHANNEL(), $NICK(),
    $DCC() and the other structures leaked the value.  $CHANNEL()->NICK
-   also leaked a copy of the nick list, and a nick or ban listed twice
-   leaked one more string.
- - Time fields of the structures read only their low 32 bits, and
-   writes left the upper half unchanged: $SERVER()->AWAYTIME, the
-   times of $CHANNEL(), $NICK(), bans, the userlist and the shitlist.
-   USERLIST FLAGS and $WINDOW()->NOTIFY_LEVEL, WINDOW_LEVEL and
-   LASTLOG_LEVEL had the same fault and now read and write as unsigned
-   (LASTLOG_LEVEL with DEBUG set read negative).
- - /QUIT without a reason before a server had accepted a nick put the
-   placeholder "<Nickname not registered yet>" in the quit line and
-   shifted every field of the SignOff line.  The client's own nick is
-   used instead.
+   also leaked a copy of the nick list, and looking up a nick or ban
+   that was listed twice leaked one more string.
+ - On 64-bit hosts the time fields of the structures were read and
+   written as 32-bit values: $SERVER()->AWAYTIME, the times of
+   $CHANNEL(), $NICK(), bans, the userlist and the shitlist.  USERLIST
+   FLAGS and $WINDOW()->NOTIFY_LEVEL, WINDOW_LEVEL and LASTLOG_LEVEL
+   had the same fault and are now unsigned (LASTLOG_LEVEL read
+   negative with the DEBUG level set).
+ - /QUIT without a reason on a server that had not yet given the
+   client a nick put the placeholder "<Nickname not registered yet>"
+   in the quit line and broke the SignOff line.  The client's own nick
+   is used instead.
  - The fserv plugin's "FS: Sending" MODULE hook ended in the literal
    "$lu"; it now ends in the file size.
 
