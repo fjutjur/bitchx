@@ -66,6 +66,8 @@ behavior.
    values (CHOP read 65536 when only voiced).  $CSET()->CHANNEL_LOG_LEVEL
    read the setting's pointer as a number, and writing it overwrote the
    pointer; it now reads the level and is read-only (use /cset).
+ - $NICK()-> had KICKCOUNT and KICKTIME twice; the second pair is now
+   BANCOUNT and BANTIME, which could not be read before.
 
  Build
 
