@@ -252,7 +252,8 @@ BUILT_IN_COMMAND(whilecmd)
 	make_local_stack(NULL);
 	while (1)
 	{
-		newexp = LOCAL_COPY(exp);
+		/* A stack copy per pass would grow the stack without bound. */
+		malloc_strcpy(&newexp, exp);
 		ptr = parse_inline(newexp, subargs ? subargs : empty_string, &args_used);
 		if (check_val(ptr) != whileval)
 			break;
@@ -275,6 +276,7 @@ BUILT_IN_COMMAND(whilecmd)
 	will_catch_continue_exceptions--;
 	destroy_local_stack();
 	new_free(&ptr);
+	new_free(&newexp);
 }
 
 BUILT_IN_COMMAND(foreach)
@@ -581,7 +583,8 @@ BUILT_IN_COMMAND(forcmd)
 	
 	while (1)
 	{
-		lameeval = LOCAL_COPY(evaluation);
+		/* A stack copy per pass would grow the stack without bound. */
+		malloc_strcpy(&lameeval, evaluation);
 
 		blah = parse_inline(lameeval,sa,&argsused);
 		if (!check_val(blah))
@@ -609,6 +612,7 @@ BUILT_IN_COMMAND(forcmd)
 	will_catch_continue_exceptions--;
 
 	new_free(&blah);
+	new_free(&lameeval);
 }
 
 /*
