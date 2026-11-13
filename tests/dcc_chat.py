@@ -508,7 +508,8 @@ def struct_fields():
     int, taking in the members after them.  $NICK()-> names BANCOUNT and
     BANTIME (they were a second KICKCOUNT and KICKTIME).  time_t and
     unsigned long fields are read and written at their full width; as int
-    they kept the low 32 bits."""
+    they kept the low 32 bits.  unsigned long fields are parsed and
+    printed unsigned."""
     probe = socket.socket()
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
@@ -563,6 +564,9 @@ def struct_fields():
             "MAXIDLE": "$CHANNEL(#fields)->MAXIDLE[5000000000]",
             "AWAY": "$SERVER(0)->AWAYTIME[5000000000]",
             "LEVEL": "$WINDOW()->LASTLOG_LEVEL",
+            "MINTIME": "$SERVER(0)->AWAYTIME[-9223372036854775808]",
+            "ULONG32": "$WINDOW()->NOTIFY_LEVEL[6442450944]",
+            "ULONGMAX": "$WINDOW()->NOTIFY_LEVEL[18446744073709551615]",
             "BAN": "$CHANNEL(#fields)->BANS->wide",
         }
         for tag, expr in wide.items():
@@ -571,7 +575,8 @@ def struct_fields():
         got = {tag: re.search(rb"WIDE-" + tag.encode() + rb" ([^\n]*)", bytes(c.output)).group(1).strip()
                for tag in wide}
         want = {"IDLE": b"5000000000", "SENTDEOP": b"5000000000", "MAXIDLE": b"5000000000",
-                "AWAY": b"5000000000", "LEVEL": b"2147483648"}
+                "AWAY": b"5000000000", "LEVEL": b"2147483648", "MINTIME": b"-9223372036854775808",
+                "ULONG32": b"6442450944", "ULONGMAX": b"18446744073709551615"}
         assert all(got[t] == want[t] for t in want), got
         assert got["BAN"].split(b",")[4] == b"5000000000", got["BAN"]
         print(f"PASS $DCC(fd)-> ports LOCALPORT {int(local)} REMPORT {int(rem)}; $CHANNEL()-> {flags}; "

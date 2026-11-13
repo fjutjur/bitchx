@@ -501,7 +501,11 @@ char *s;
 		else if (name[j].type == TIME_TYPE_VAR)
 			m_s3cat(&ret, ",", ltoa(*(time_t *)((char *)user + name[j].offset)));
 		else if (name[j].type == ULONG_TYPE_VAR)
-			m_s3cat(&ret, ",", ltoa(*(unsigned long *)((char *)user + name[j].offset)));
+		{
+			char buf[24];
+			snprintf(buf, sizeof buf, "%lu", *(unsigned long *)((char *)user + name[j].offset));
+			m_s3cat(&ret, ",", buf);
+		}
 		else if (name[j].type == SPECIAL_TYPE_VAR)
 		{
 			s = LOCAL_COPY(name[j].code);
@@ -547,8 +551,8 @@ char *lookup_structure_item(int idx, LookupStruct *name, void *user, char *arg)
 		{
 			unsigned long *l = (unsigned long *)((char *)user + name[idx].offset);
 			if (arg && *arg && !name[idx].readwrite)
-				*l = my_atol(arg);
-			return m_strdup(ltoa(*l));
+				*l = strtoul(arg, NULL, 0);
+			return m_sprintf("%lu", *l);
 		}
 		case BOOL_TYPE_VAR:
 			if (arg && *arg && !name[idx].readwrite)
