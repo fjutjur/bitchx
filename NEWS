@@ -9,6 +9,47 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.3.1 (2026-11-13) ────────────────────────────── ── ─ ─
+ Fixed
+
+ - A translation table (/SET TRANSLATION) with more than 512 values
+   overran a buffer on the stack while loading.  A table with too many
+   values, a short or malformed row, a value above 0xff or an
+   over-long line is now refused, and the table loaded before stays
+   active.  The 33 tables in the tree load as before.
+ - $sort(), $numsort(), $uniq(), $prefix(), $common() and $diff()
+   crashed on a word list holding an empty quoted word ("") or a tab,
+   and could drop a word after a closing quote.  A script that passes
+   message text or nick lists to them could be crashed from IRC.
+ - $uniq() used stack for every word and crashed at about 2,000 words.
+ - /WHILE, /UNTIL and /FOR used stack on every pass; a loop of some
+   100,000 passes crashed the client.
+ - Reading any field of $WINDOW(), $SERVER(), $CHANNEL(), $NICK(),
+   $DCC() and the other structures leaked the value.  $CHANNEL()->NICK
+   also leaked a copy of the nick list, and a nick or ban listed twice
+   leaked one more string.
+ - Time fields of the structures read only their low 32 bits, and
+   writes left the upper half unchanged: $SERVER()->AWAYTIME, the
+   times of $CHANNEL(), $NICK(), bans, the userlist and the shitlist.
+   USERLIST FLAGS and $WINDOW()->NOTIFY_LEVEL, WINDOW_LEVEL and
+   LASTLOG_LEVEL had the same fault and now read and write as unsigned
+   (LASTLOG_LEVEL with DEBUG set read negative).
+ - /QUIT without a reason before a server had accepted a nick put the
+   placeholder "<Nickname not registered yet>" in the quit line and
+   shifted every field of the SignOff line.  The client's own nick is
+   used instead.
+ - The fserv plugin's "FS: Sending" MODULE hook ended in the literal
+   "$lu"; it now ends in the file size.
+
+ Build
+
+ - make install and make install_local work from a separate build
+   directory.
+ - The printf-like functions of the client and the plugin table are
+   declared with the format attribute, so GCC checks the arguments at
+   their call sites.  The mismatches it reported are fixed.
+
+
 ─── FJUTJUR-2.3.0 (2026-11-13) ────────────────────────────── ── ─ ─
  Removed
 
