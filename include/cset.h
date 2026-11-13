@@ -439,7 +439,7 @@ char		**get_wset_format_var_address(WSet *, int);
 char		*get_cset(char *, ChannelList *, char *);
 void		delete_all_ext_fset(void);
 CSetList	*check_cset_queue(char *, int);
-void		do_logchannel(unsigned long, ChannelList *, char *, ...);
+void		do_logchannel(unsigned long, ChannelList *, char *, ...) _printf_(3);
 void		check_channel_limit(ChannelList *chan);
 
 void add_numeric_fset(char *name, int remove, char *args, int);

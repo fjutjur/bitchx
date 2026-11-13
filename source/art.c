@@ -6,7 +6,7 @@
 #include "modval.h"
 
 /* Convert the known CP437 format before inserting any printf arguments. */
-static void art_line(const char *format, ...)
+static void _printf_(1) art_line(const char *format, ...)
 {
 	char buffer[BIG_BUFFER_SIZE + 1];
 	char *text = m_strdup(format);

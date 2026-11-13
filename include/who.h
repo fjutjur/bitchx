@@ -31,7 +31,7 @@ typedef struct WhoEntryT
 } WhoEntry;
 
 BUILT_IN_COMMAND(whocmd);
-void BX_whobase (char *, void (*)(WhoEntry *, char *, char **), void (*)(WhoEntry *, char *, char **), char *, ...);
+void BX_whobase (char *, void (*)(WhoEntry *, char *, char **), void (*)(WhoEntry *, char *, char **), char *, ...) _printf_(4);
 void whoreply (char *, char **);
 void who_end (char *, char **);
 
@@ -76,7 +76,7 @@ typedef struct UserhostEntryT
 BUILT_IN_COMMAND(userhostcmd);
 BUILT_IN_COMMAND(useripcmd);
 BUILT_IN_COMMAND(usripcmd);
-void BX_userhostbase (char *arg, void (*line) (UserhostItem *, char *, char *), int, char *, ...);
+void BX_userhostbase (char *arg, void (*line) (UserhostItem *, char *, char *), int, char *, ...) _printf_(4);
 void userhost_returned (char *, char **);
 void userhost_cmd_returned (UserhostItem *, char *, char *);
 

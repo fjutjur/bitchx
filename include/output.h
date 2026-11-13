@@ -13,18 +13,18 @@
 #define OUTPUT_H_
 
 	void	put_echo (char *);
-	void	BX_put_it (const char *, ...);
-	void	log_put_it(const char *format, ...);
+	void	BX_put_it (const char *, ...) _printf_(1);
+	void	log_put_it(const char *format, ...) _printf_(1);
 
-	void	BX_send_to_server (const char *, ...);
-	void	BX_my_send_to_server (int, const char *, ...);
-	void	BX_queue_send_to_server (int, const char *, ...);
+	void	BX_send_to_server (const char *, ...) _printf_(1);
+	void	BX_my_send_to_server (int, const char *, ...) _printf_(2);
+	void	BX_queue_send_to_server (int, const char *, ...) _printf_(2);
 
-	void	say (const char *, ...);
-	void	BX_bitchsay (const char *, ...);
-	void	serversay (const char *, const char *, ...);
-	void	BX_yell (const char *, ...);
-	void	error (const char *, ...);
+	void	say (const char *, ...) _printf_(1);
+	void	BX_bitchsay (const char *, ...) _printf_(1);
+	void	serversay (const char *, const char *, ...) _printf_(2);
+	void	BX_yell (const char *, ...) _printf_(1);
+	void	error (const char *, ...) _printf_(1);
 	
 	void	refresh_screen (unsigned char, char *);
 	int	init_output (void);
