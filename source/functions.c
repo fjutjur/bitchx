@@ -6296,7 +6296,7 @@ char *str;
 		dcc_item = my_atol(str);
 		for (i = 0; i < get_max_fd()+1; i++)
 		{
-			if (check_dcc_socket(i) && (s = get_socket(i)))
+			if (check_dcc_socket(i) && (s = get_socket(i)) && !(s->flags & DCC_DONE))
 			{
 				n1 = (DCC_int *) s->info;
 				if (n1 && (n1->dccnum == dcc_item))

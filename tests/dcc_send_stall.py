@@ -401,6 +401,65 @@ def get_linger():
             finish(c)
 
 
+def get_reoffer():
+    """A GET that is complete but still waiting for its last ack does not
+    block a new offer of the same file from the same nick: one during
+    the wait (and it can be fetched), and one that arrives after the
+    wait's deadline but before the client has ended the wait."""
+    library = small_sndbuf()
+    if library is None:
+        return
+    if not Path("/proc/net/tcp").exists():
+        report("SKIP", "get reoffer: needs Linux /proc to see descriptors")
+        return
+    c = start_client({"LD_PRELOAD": library, "BX_TEST_SNDBUF": "4096"})
+    socks = []
+    try:
+        c.command("/on ^DCC_REQUEST * {echo $toupper(dcc-request) $*}")
+        size = 256 << 10
+        first = get_offer(c, "ON", "SEND", size)
+        socks.append(first)
+        first.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        data = os.urandom(size)
+        for i in range(0, size, 16):            # acks back up; the first never reads them
+            first.sendall(data[i:i + 16])
+            time.sleep(0.0001)
+        wait_for(c, b"TRANSFER COMPLETE")
+        done = time.monotonic()
+        assert client_has_socket(c.process.pid, first.getsockname()[1]), "not waiting for the last ack"
+
+        second = get_offer(c, "ON", "SEND", 4096)       # offered and fetched during the wait
+        socks.append(second)
+        again = os.urandom(4096)
+        second.sendall(again)
+        wait_for(c, b"TRANSFER COMPLETE", 10)
+        end = time.monotonic() + 10
+        while c.output.count(b"TRANSFER COMPLETE") < 2:
+            assert time.monotonic() < end, c.output[-1500:]
+            time.sleep(0.05)
+        assert (c.path / "in.bin").read_bytes() == again, "second file differs"
+        assert client_has_socket(c.process.pid, first.getsockname()[1]), "the wait ended too soon to test"
+
+        time.sleep(max(0.0, done + 6 - time.monotonic()))   # past the deadline, no activity
+        third = socket.socket()
+        socks.append(third)
+        third.bind(("127.0.0.1", 0))
+        third.listen(1)
+        c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC SEND in.bin 2130706433 "
+               f"{third.getsockname()[1]} 4096\x01\r\n".encode())
+        c.barrier("third-offer")
+        assert c.output.count(b"DCC-REQUEST peer") == 3, c.output[-1500:]
+        assert b"while previous session active" not in c.output, c.output[-1500:]
+        assert not client_has_socket(c.process.pid, first.getsockname()[1]), "the wait did not end"
+        c.command("/dcc close get peer")
+        c.barrier("third-closed")
+        print("PASS GET waiting for its last ack: same file offered again during and after the wait, accepted", flush=True)
+    finally:
+        for sock in socks:
+            sock.close()
+        finish(c)
+
+
 def client_has_socket(pid, port):
     """Whether the client holds a descriptor for its connection to
     127.0.0.1:port (Linux /proc)."""
@@ -460,6 +519,7 @@ CASES = {
     "half-ack": half_ack,
     "get-slow-acks": get_slow_acks,
     "get-linger": get_linger,
+    "get-reoffer": get_reoffer,
     "get-not-reading": get_not_reading,
 }
 

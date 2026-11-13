@@ -474,6 +474,8 @@ static int dcc_match(const SocketList *s, const char *nick, const char *desc, co
 {
 	const DCC_int *n = s->info;
 
+	if (s->flags & DCC_DONE)	/* reported complete: a new offer may reuse the name */
+		return 0;
 	if (type != -1 && type != (s->flags & DCC_TYPES))
 		return 0;
 	if (num != -1 && num != n->dccnum)
@@ -1885,7 +1887,7 @@ void close_dcc_file(int snum)
 	{
 		close(n->file);
 		n->file = -1;
-		s->flags |= DCC_NOREAD;
+		s->flags |= DCC_NOREAD | DCC_DONE;
 		add_sockettimeout(snum, 5, dcc_get_linger_end);
 		reset_display_target();
 		return;
@@ -2779,7 +2781,7 @@ void dcc_glist(char *command, char *args)
 		char *filename, *p;
 		const char *type_name;
 
-		if (!check_dcc_socket(i))
+		if (!check_dcc_socket(i) || (get_socketflags(i) & DCC_DONE))
 			continue;
 		s = get_socket(i);
 		n = (DCC_int *)s->info;
@@ -2931,7 +2933,7 @@ register SocketList *s;
 register int type;
 	for (i = 0; i < get_max_fd() + 1; i++)
 	{
-		if (check_dcc_socket(i))
+		if (check_dcc_socket(i) && !(get_socketflags(i) & DCC_DONE))
 		{
 			s = get_socket(i);
 			type = s->flags & DCC_TYPES;
@@ -2995,7 +2997,7 @@ register int		i = 0;
 			continue;
 		s = get_socket(i);
 		flags = s->flags & DCC_TYPES;
-		if ((s->flags & DCC_OFFER) || (s->flags & DCC_WAIT) || (flags == DCC_RAW) || (flags == DCC_RAW_LISTEN) || (flags == DCC_CHAT) || (flags == DCC_BOTMODE) || (flags == DCC_FTPOPEN))
+		if ((s->flags & (DCC_OFFER|DCC_WAIT|DCC_DONE)) || (flags == DCC_RAW) || (flags == DCC_RAW_LISTEN) || (flags == DCC_CHAT) || (flags == DCC_BOTMODE) || (flags == DCC_FTPOPEN))
 			continue;
 		n = (DCC_int *)s->info;
 		bytes = n->bytes_read + n->bytes_sent + n->transfer_orders.byteoffset;
