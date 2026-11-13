@@ -41,6 +41,17 @@ def cpu_seconds(pid):
     return seconds + 86400 * int(days or 0)
 
 
+def resident_kb(pid):
+    """Resident set size of a process in kilobytes."""
+    status = Path(f"/proc/{pid}/status")
+    if status.exists():
+        for line in status.read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1])
+    return int(subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], check=True,
+                              stdout=subprocess.PIPE).stdout.decode().strip())
+
+
 def report(kind, text):
     """Print a SKIP or NOTE line and record it for run.sh's closing summary."""
     line = f"{kind}: {Path(sys.argv[0]).name}: {text}"

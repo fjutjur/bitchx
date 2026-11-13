@@ -117,6 +117,8 @@ conditions under which each test applies.
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.
+ - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
+   client structures give their value and do not grow the client).
  - Server handling: no_server (startup with no server known, in a
    network namespace of its own; skipped where unshare -rn fails),
    server_hook_identity (hooks that delete or replace servers),
