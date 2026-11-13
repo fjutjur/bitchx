@@ -133,6 +133,7 @@ run python3 tests/cluster_masks.py "$client"
 run python3 tests/ban_masks.py "$client"
 run python3 tests/help_pager.py "$client"
 run python3 tests/dumb_eof.py "$client"
+run python3 tests/script_loops.py "$client"
 run python3 tests/no_server.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds

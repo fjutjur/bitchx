@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Script loops run for as long as their condition holds.
+
+Usage: python3 tests/script_loops.py /absolute/path/to/BitchX
+Loopback server only.  /WHILE, /UNTIL and /FOR copied their condition
+onto the stack on every pass, so a loop of a few hundred thousand passes
+overflowed an 8 MiB stack and killed the client.  The client runs here
+with a stack of at most 8 MiB.  Break, continue and return inside loops,
+and nested loops, must work as before.
+"""
+import resource
+import subprocess
+import unittest
+
+import network_regression
+from network_regression import Client  # consumes the binary path
+
+STACK = 8 << 20
+# Enough passes to overflow STACK by far with a copy per pass.
+PASSES = 500000
+
+
+def limit_stack():
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    if soft == resource.RLIM_INFINITY or soft > STACK:
+        resource.setrlimit(resource.RLIMIT_STACK, (STACK, hard))
+
+
+class StackClient(Client):
+    """The fixture's client, with a stack of at most STACK bytes."""
+    def __init__(self):
+        real = subprocess.Popen
+
+        def popen(args, **kwargs):
+            kwargs["preexec_fn"] = limit_stack
+            return real(args, **kwargs)
+
+        network_regression.subprocess.Popen = popen
+        try:
+            super().__init__()
+        finally:
+            network_regression.subprocess.Popen = real
+
+
+class ScriptLoops(unittest.TestCase):
+    def setUp(self):
+        self.client = StackClient()
+        self.addCleanup(self.client.close)
+        self.step = 0
+
+    def tearDown(self):
+        c = self.client
+        if c.process.poll() is None:
+            c.command("/quit regression complete")
+        c.process.wait(timeout=5)
+        c.reader.join(timeout=2)
+        self.assertEqual(c.process.returncode, 0, c.output[-3000:])
+        self.assertNotIn(b"runtime error:", c.output)
+        self.assertNotIn(b"ERROR: AddressSanitizer", c.output)
+
+    def result(self, command, values):
+        """Run a command, then return what $values expands to."""
+        c = self.client
+        self.step += 1
+        tag = f"result-{self.step}"
+        c.command(command)
+        c.command(f"/eval echo $toupper({tag}) {values}")
+        c.wait_output(tag, timeout=60)
+        line = c.output.split(tag.upper().encode() + b" ")[1]
+        return line.split(b"\n")[0].decode().split()
+
+    # Statements are separated by ";" with no space after it, as in the
+    # bundled scripts.
+    def test_long_loops(self):
+        self.assertEqual(self.result(
+            f"/eval @ lcount = 0;while (lcount < {PASSES}) {{@ lcount++}}",
+            "$lcount"), [str(PASSES)])
+        self.assertEqual(self.result(
+            "/until (lcount == 0) {@ lcount--}", "$lcount"), ["0"])
+        self.assertEqual(self.result(
+            f"/for (@ lcount = 0, lcount < {PASSES}, @ lcount++) {{}}",
+            "$lcount"), [str(PASSES)])
+
+    def test_break_continue_return(self):
+        # /WHILE: continue skips the rest of the body, break leaves.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;while (lcount < 10) {@ lcount++;"
+            "if (lcount == 3) {continue};if (lcount == 7) {break};"
+            "@ lsum += lcount}",
+            "$lcount $lsum"), ["7", "18"])
+        # A break leaves the inner loop only.
+        self.assertEqual(self.result(
+            "/eval @ louter = 0;@ ltotal = 0;while (louter < 3) {@ louter++;"
+            "@ linner = 0;while (1) {@ linner++;@ ltotal++;"
+            "if (linner == 4) {break}}}",
+            "$louter $ltotal"), ["3", "12"])
+        # /FOR: continue still runs the iteration part.
+        self.assertEqual(self.result(
+            "/eval @ lsum = 0;for (@ lcount = 0, lcount < 10, @ lcount++) {"
+            "if (lcount == 2) {continue};if (lcount == 6) {break};@ lsum++}",
+            "$lcount $lsum"), ["6", "5"])
+        # Return leaves the loop and the alias.
+        self.assertEqual(self.result(
+            "/alias lwhile {@ lcount = 0;while (1) {@ lcount++;"
+            "if (lcount == 5) {return $lcount}}}",
+            "$lwhile() $lcount"), ["5", "5"])
+        self.assertEqual(self.result(
+            "/alias lfor {for (@ lcount = 0, 1, @ lcount++) {"
+            "if (lcount == 4) {return $lcount}}}",
+            "$lfor() $lcount"), ["4", "4"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
