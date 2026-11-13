@@ -136,6 +136,7 @@ run python3 tests/help_pager.py "$client"
 run python3 tests/dumb_eof.py "$client"
 run python3 tests/script_loops.py "$client"
 run python3 tests/no_server.py "$client"
+run python3 tests/uniq_stack.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
