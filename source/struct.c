@@ -645,16 +645,20 @@ int code = -1;
 			switch (code)
 			{
 				case NICKLIST_LOOKUP: /* this is a special case */
+				{
+					NickList *list;
 					tmp = nicklist_struct;
-					n = sorted_nicklist(ch, NICKSORT_NONE);
+					/* the loop runs n to NULL: keep the head to free the copy */
+					list = n = sorted_nicklist(ch, NICKSORT_NONE);
 					for (; n; n = n->next)
 						if (!rest || !*rest)
 							m_s3cat(&ret, ",", n->nick);
 						else if (*rest == '>' &&  *(rest+1) && !my_stricmp(rest+1, n->nick))
 							ret = return_structure(tmp, n); 
-					clear_sorted_nicklist(&n);
+					clear_sorted_nicklist(&list);
 					return ret;
 					break;
+				}
 				case USERLIST_LOOKUP:
 					tmp = user_struct;
 					if (n)
