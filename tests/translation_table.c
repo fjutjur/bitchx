@@ -1,9 +1,11 @@
 /*
- * set_translation() on the shipped tables and on malformed ones: a row
- * too many, a short row, a value that is not a byte, too few rows.  Each
- * malformed table must be refused, nothing written past the loader's
- * buffer, and the table loaded before it left in place.  The rest of the
- * client is reached through the function table.
+ * set_translation() on the shipped tables, on good ones in other layouts
+ * (no final newline, CR LF, text after the eighth value) and on malformed
+ * ones: no rows, too few, one too many, a short row, a value that is not
+ * a byte, oversized or signed, and an overlong line.  Each malformed
+ * table must be refused, nothing written past the loader's buffer, and
+ * the table loaded before it left in place.  The rest of the client is
+ * reached through the function table.
  */
 #define TRANSLATION_PATH "."
 #include "../source/translat.c"
@@ -112,30 +114,48 @@ static void load_table(const char *name)
 	set_translation(NULL, tablename, 0);
 }
 
-/*
- * A table in the shipped layout, from good[]: rows rows of eight values,
- * row "shortrow" with seven, row "widerow" with 0x100 as its last value.
- */
 static unsigned char good[512];
+static char row[128];
 
-static void write_table(const char *name, int rows, int shortrow, int widerow)
+/* The first n values of row r of good[], in the shipped layout. */
+static char *good_row(int r, int n)
+{
+	int j;
+
+	*row = 0;
+	for (j = 0; j < n; j++)
+		sprintf(row + strlen(row), "0x%02x,", good[(r * 8 + j) % 512]);
+	return row;
+}
+
+/*
+ * rows rows of good[], one per line, the last followed by "end".  Row 20
+ * is replaced by "line" when that is given, so that a malformed table
+ * differs from a good one in that row only.
+ */
+static void write_table(const char *name, int rows, const char *line,
+			const char *end)
 {
 	FILE *fp = fopen(name, "w");
-	int r, j;
+	char bad[sizeof row];
+	int r;
 
 	assert(fp);
+	if (line)
+		snprintf(bad, sizeof bad, "%s", line);
 	for (r = 0; r < rows; r++)
 	{
-		for (j = 0; j < (r == shortrow ? 7 : 8); j++)
-		{
-			if (r == widerow && j == 7)
-				fputs("0x100", fp);
-			else
-				fprintf(fp, "0x%02x", good[(r * 8 + j) % 512]);
-			fputs(j < 7 ? "," : ",\n", fp);
-		}
+		fputs(r == 20 && line ? bad : good_row(r, 8), fp);
+		fputs(r < rows - 1 ? "\n" : end, fp);
 	}
 	assert(!fclose(fp));
+}
+
+static void loaded(const char *name)
+{
+	load_table(name);
+	assert(!*said && !cleared);
+	assert(matches(good));
 }
 
 static void refused(const char *name)
@@ -144,6 +164,14 @@ static void refused(const char *name)
 	assert(strstr(said, "Error loading translation table"));
 	assert(cleared == 1);
 	assert(matches(good));
+}
+
+/* Row 20 with its last value replaced by "value". */
+static char *last_value(const char *value)
+{
+	good_row(20, 7);
+	strcat(row, value);
+	return row;
 }
 
 int main(int argc, char **argv)
@@ -175,19 +203,35 @@ int main(int argc, char **argv)
 		good[i] = 255 - i;
 		good[256 + i] = (i * 7 + 3) & 255;
 	}
-	write_table("GOOD", 64, -1, -1);
-	load_table("good");
-	assert(!*said && !cleared);
-	assert(matches(good));
+	write_table("GOOD", 64, NULL, "\n");
+	loaded("good");
+	/* No newline at the end, CR LF, text after the eighth value. */
+	write_table("NOEOL", 64, NULL, "");
+	loaded("noeol");
+	write_table("CRLF", 64, strcat(good_row(20, 8), "\r"), "\n");
+	loaded("crlf");
+	write_table("COMMENT", 64, strcat(good_row(20, 8), " comment"), "\n");
+	loaded("comment");
 
-	write_table("SHORT", 64, 20, -1);
-	refused("short");
-	write_table("WIDE", 64, -1, 40);
-	refused("wide");
-	write_table("FEW", 63, -1, -1);
+	write_table("EMPTY", 0, NULL, "");
+	refused("empty");
+	write_table("FEW", 63, NULL, "\n");
 	refused("few");
-	write_table("LONG", 80, -1, -1);
+	write_table("LONG", 65, NULL, "\n");
 	refused("long");
+	write_table("SHORT", 64, good_row(20, 7), "\n");
+	refused("short");
+	write_table("WIDE", 64, last_value("0x100"), "\n");
+	refused("wide");
+	/* scanf() made 0 and 1 of these. */
+	write_table("HUGE", 64, last_value("0x100000000"), "\n");
+	refused("huge");
+	write_table("NEGATIVE", 64, last_value("0x-ffffffff"), "\n");
+	refused("negative");
+	/* A valid row padded past the 79 bytes read at a time. */
+	write_table("LONGLINE", 64, strcat(good_row(20, 8),
+	    "                                                  "), "\n");
+	refused("longline");
 
 	puts("malformed translation tables refused, old table kept: PASS");
 	return 0;
