@@ -1785,12 +1785,19 @@ static	void	TruncateAndQuote(char **buff, const char *add, int length, const cha
 	 *	If quote_em is NULL, then the value of "add" is
 	 *	appended to "buff"
 	 */
+	char *padded = NULL;
+
 	if (length)
 	{
-		char *buffer = NULL;
-		buffer = alloca(abs(length)+1);
-		strformat(buffer, add, length, pad_char ? pad_char:get_int_var(PAD_CHAR_VAR));
-		add = buffer;
+		/*
+		 * The width comes from the script, maybe from remote text:
+		 * pad on the heap, not the stack.  -INT_MIN is not an int.
+		 */
+		if (length == INT_MIN)
+			length = -INT_MAX;
+		padded = new_malloc((size_t)abs(length) + 1);
+		strformat(padded, add, length, pad_char ? pad_char:get_int_var(PAD_CHAR_VAR));
+		add = padded;
 	}
 	if (quote_em && add)
 	{
@@ -1801,6 +1808,7 @@ static	void	TruncateAndQuote(char **buff, const char *add, int length, const cha
 	if (buff)
 		malloc_strcat(buff, add);
 
+	new_free(&padded);
 	return;
 }
 

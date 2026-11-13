@@ -127,6 +127,7 @@ fi
 run python3 tests/exec_write_hook.py "$client"
 run python3 tests/botlink_args.py "$client"
 run python3 tests/format_args.py "$client"
+run python3 tests/expando_width.py "$client"
 run python3 tests/xlink_auth.py "$client"
 run python3 tests/userhost_ignore.py "$client"
 run python3 tests/cluster_masks.py "$client"
