@@ -510,7 +510,7 @@ def struct_fields():
     unsigned long fields are read and written at their full width; as int
     they kept the low 32 bits.  unsigned long fields are parsed and
     printed unsigned.  $CHANNEL()->NICK and ->NICK->nick read a copy of
-    the nick list."""
+    the nick list; a nick or ban listed twice gives its last match."""
     probe = socket.socket()
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
@@ -539,6 +539,8 @@ def struct_fields():
                b":test.local 352 bxreview #fields u h test.local other H :0 Real\r\n"
                b":test.local 315 bxreview #fields :End of /WHO list.\r\n"
                b":test.local 367 bxreview #fields wide setter 5000000000\r\n"
+               b":test.local 367 bxreview #fields twice first 1000\r\n"
+               b":test.local 367 bxreview #fields twice second 2000\r\n"
                b":other!u@h MODE #fields +v bxreview\r\n")
         c.barrier("fields-joined")
         names = ("CHOP", "HOP", "VOICE", "BOUND", "CONNECTED")
@@ -581,17 +583,27 @@ def struct_fields():
         assert all(got[t] == want[t] for t in want), got
         assert got["BAN"].split(b",")[4] == b"5000000000", got["BAN"]
 
-        # ->NICK walks a sorted copy of the nick list and frees it after
-        c.send(b":third!u@h JOIN :#fields\r\n")
+        # ->NICK walks a sorted copy of the nick list and frees it after.
+        # A rename onto a nick already there, and the ban listed twice
+        # above, give two matches for one name: the last one is returned.
+        c.send(b":third!u@h JOIN :#fields\r\n"
+               b":fourth!f@fourth.host JOIN :#fields\r\n"
+               b":fourth!f@fourth.host NICK :third\r\n")
         c.barrier("nicks-joined")
-        lists = {"NICKS": "$CHANNEL(#fields)->NICK", "OTHER": "$CHANNEL(#fields)->NICK->other"}
+        lists = {"NICKS": "$CHANNEL(#fields)->NICK", "OTHER": "$CHANNEL(#fields)->NICK->other",
+                 "THIRD": "$CHANNEL(#fields)->NICK->third", "BANS": "$CHANNEL(#fields)->BANS",
+                 "TWICE": "$CHANNEL(#fields)->BANS->twice"}
         for tag, expr in lists.items():
             c.command(f"/eval echo LIST-{tag} {expr}")
         c.barrier("lists")
         got = {tag: re.search(rb"LIST-" + tag.encode() + rb" ([^\n]*)", bytes(c.output)).group(1).strip()
                for tag in lists}
-        assert sorted(got["NICKS"].split(b",")) == [b"other", b"third"], got
+        assert sorted(got["NICKS"].split(b",")) == [b"other", b"third", b"third"], got
         assert got["OTHER"].split(b",")[:2] == [b"other", b"u@h"], got
+        third = got["THIRD"].split(b",")
+        assert third[0] == b"third" and third[1] in (b"u@h", b"f@fourth.host"), got
+        assert got["BANS"] == b"twice,twice,wide", got
+        assert got["TWICE"].split(b",")[:5] == [b"twice", b"second", b"0", b"0", b"2000"], got
         print(f"PASS $DCC(fd)-> ports LOCALPORT {int(local)} REMPORT {int(rem)}; $CHANNEL()-> {flags}; "
               f"$NICK()-> BANCOUNT, BANTIME; 64-bit time and level fields", flush=True)
     finally:

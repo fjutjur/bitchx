@@ -654,7 +654,11 @@ int code = -1;
 						if (!rest || !*rest)
 							m_s3cat(&ret, ",", n->nick);
 						else if (*rest == '>' &&  *(rest+1) && !my_stricmp(rest+1, n->nick))
+						{
+							/* a nick renamed onto one present is listed twice */
+							new_free(&ret);
 							ret = return_structure(tmp, n); 
+						}
 					clear_sorted_nicklist(&list);
 					return ret;
 					break;
@@ -694,7 +698,11 @@ int code = -1;
 						if (!rest || !*rest)
 							m_s3cat(&ret, ",", b->ban);
 						else if (*rest == '>' &&  *(rest+1) && !my_stricmp(rest+1, b->ban))
+						{
+							/* a ban the server listed twice matches twice */
+							new_free(&ret);
 							ret = return_structure(tmp, b);
+						}
 					return ret;
 					break;
 				}
