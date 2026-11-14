@@ -10,6 +10,8 @@
  * that a table outside the directory is not loaded.  The rest of the
  * client is reached through the function table.
  */
+/* The checks are the test and must not be compiled out. */
+#undef NDEBUG
 #define TRANSLATION_PATH "."
 #include "../source/translat.c"
 #include <assert.h>
@@ -143,7 +145,7 @@ static void write_table(const char *name, int rows, const char *line,
 {
 	FILE *fp = fopen(name, "w");
 	static char bad[sizeof row];
-	int r;
+	int r, closed;
 
 	assert(fp);
 	if (line)
@@ -153,7 +155,8 @@ static void write_table(const char *name, int rows, const char *line,
 		fputs(r == rows - 1 && line ? bad : good_row(r, 8), fp);
 		fputs(r < rows - 1 ? "\n" : end, fp);
 	}
-	assert(!fclose(fp));
+	closed = fclose(fp);
+	assert(closed == 0);
 }
 
 static void loaded(const char *name)
@@ -192,7 +195,7 @@ static char *last_value(const char *value)
 int main(int argc, char **argv)
 {
 	unsigned char expect[512];
-	int i, made;
+	int i, status;
 
 	assert(argc > 2);
 	global[UPPER] = (Function_ptr)test_upper;
@@ -201,7 +204,8 @@ int main(int argc, char **argv)
 	global[NEW_FREE] = (Function_ptr)test_new_free;
 	global[UZFOPEN] = (Function_ptr)test_uzfopen;
 	global[SET_STRING_VAR] = (Function_ptr)test_set_string_var;
-	assert(!chdir(argv[1]));
+	status = chdir(argv[1]);
+	assert(status == 0);
 
 	/* Every table in the tree loads, value for value. */
 	for (i = 2; i < argc; i++)
@@ -278,13 +282,13 @@ int main(int argc, char **argv)
 	for (i = 0; i < 512; i++)
 		good[i] ^= 0x5a;
 	write_table("../DECOY", 64, NULL, "\n");
-	made = mkdir("SUB", 0700);
-	assert(made == 0);
+	status = mkdir("SUB", 0700);
+	assert(status == 0);
 	write_table("SUB/DECOY", 64, NULL, "\n");
 	write_table("DECOY", 64, NULL, "\n");
 	write_table("..\\DECOY", 64, NULL, "\n");
 	write_table("SUB\\DECOY", 64, NULL, "\n");
-	write_table("\\DECOY", 64, NULL, "\n");
+	write_table("./\\DECOY", 64, NULL, "\n");
 	for (i = 0; i < 512; i++)
 		good[i] ^= 0x5a;
 	loaded("good");
