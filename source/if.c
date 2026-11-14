@@ -187,7 +187,7 @@ BUILT_IN_COMMAND(docmd)
 				return;
 			}
 			will_catch_break_exceptions++;
-			will_catch_return_exceptions++;
+			will_catch_continue_exceptions++;
 
 			while (1)
 			{
@@ -197,11 +197,9 @@ BUILT_IN_COMMAND(docmd)
 					break_exception = 0;
 					break;
 				}
+				/* Test the condition: skipping it could loop forever. */
 				if (continue_exception)
-				{
 					continue_exception = 0;
-					continue;
-				}
 
 				if (return_exception)
 					break;
@@ -330,6 +328,8 @@ BUILT_IN_COMMAND(foreach)
 
 	slen=strlen(struc);
 	old_display=window_display;
+	will_catch_break_exceptions++;
+	will_catch_continue_exceptions++;
 	make_local_stack(NULL);
 	for (i=0;i<total;i++)
 	{
@@ -337,9 +337,25 @@ BUILT_IN_COMMAND(foreach)
 		add_local_alias(var, sublist[i]+slen+1);
 		window_display=old_display;
 		parse_line(NULL, body, subargs ? subargs:empty_string, 0, 0, 0);
-		new_free(&sublist[i]);
+		if (continue_exception)
+		{
+			continue_exception = 0;
+			continue;
+		}
+		if (break_exception)
+		{
+			break_exception = 0;
+			break;
+		}
+		if (return_exception)
+			break;
 	}
 	destroy_local_stack();
+	will_catch_break_exceptions--;
+	will_catch_continue_exceptions--;
+	/* A break or return leaves names the loop did not reach. */
+	for (i=0;i<total;i++)
+		new_free(&sublist[i]);
 	new_free((char **)&sublist);
 	new_free(&struc);
 }

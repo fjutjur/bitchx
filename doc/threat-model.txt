@@ -447,6 +447,10 @@ The fuzzing harness is absent.
 ─── Non-goals and known limitations ───────────────────────── ── ─ ─
 
  - No protection from loaded scripts, plugins or Tcl.
+ - Scripts can read the server password and cookie (a string the
+   server sends in numeric 008) through the server structure.  This is
+   left as it is because scripts are trusted code.  A script that
+   prints the structure to a channel or log discloses them.
  - Server protection is limited to reviewed cases of text becoming
    commands or causing memory errors.
  - No privacy on plaintext connections, and no warning about them.
