@@ -109,7 +109,8 @@ conditions under which each test applies.
    splitw and word_functions (the word splitter behind $sort(),
    $uniq(), $common() and the like, with empty quoted words, tabs and
    stray quotes), sort_words ($sort() and $numsort() on lists of no
-   words, one word and more; skipped where the compiler has no UBSan).
+   words, one word and more; skipped where the build cannot detect a
+   null array passed to qsort()).
  - Masks and passwords: userhost_ignore (the ignore commands against
    over-long and unusable USERHOST replies), cluster_masks (cluster()
    and the masks built from it), checkpass and checkpass_ctcp (password

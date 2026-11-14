@@ -5,7 +5,8 @@
  * reported.  The production functions are static, so functions.c is
  * included here and linked with the production ircaux.o; the rest of
  * the client is reached through the function table.  Each input is an
- * exact-size heap copy, so that a read past its end is reported.
+ * exact-size heap copy, so that in a build with ASan a read past its
+ * end is reported; with UBSan alone it is not.
  * Results are checked with CHECK(), not assert(), so that a build with
  * NDEBUG still checks them.
  */
