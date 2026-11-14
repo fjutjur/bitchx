@@ -147,11 +147,12 @@ class ScriptLoops(unittest.TestCase):
             "/alias lfe {@ lseen = [];@ lsum = 0;@ lafter = 0;foreach lst lk {"
             "@ lseen #= lk;if (lk == 3) {return $lk};@ lsum++};@ lafter = 1}",
             "$lfe() $lseen $lsum $lafter"), ["3", "123", "2", "0"])
-        # A return in an alias called from the body ends the alias only.
+        # A return in an alias called from the body ends that alias only:
+        # what precedes it runs, what follows it does not, the loop goes on.
         self.assertEqual(self.result(
-            "/eval alias lret {return 1};@ lsum = 0;foreach lst lk {lret;"
-            "@ lsum++}",
-            "$lsum"), ["5"])
+            "/eval alias lret {@ lcalls++;return 1;@ lbad = 1};@ lcalls = 0;"
+            "@ lbad = 0;@ lsum = 0;foreach lst lk {lret;@ lsum++}",
+            "$lcalls $lbad $lsum"), ["5", "0", "5"])
         # Break and continue in /FOREACH act on it, not on the outer loop.
         self.assertEqual(self.result(
             "/eval @ lo = 0;@ lseen = [];@ lafter = 0;while (lo < 3) {@ lo++;"
@@ -182,12 +183,78 @@ class ScriptLoops(unittest.TestCase):
             "$lseen $lsum"), ["12345", "10"])
         self.assertNotIn(b"Cannot BREAK here", self.client.output)
         self.assertNotIn(b"Cannot CONTINUE here", self.client.output)
-        # The loops lowered their counters: outside a loop both refuse.
-        self.client.command("/break")
-        self.client.command("/continue")
-        self.client.wait_output("refused", timeout=10)
-        self.assertIn(b"Cannot BREAK here", self.client.output)
-        self.assertIn(b"Cannot CONTINUE here", self.client.output)
+        self.assert_refused()
+
+    def test_foreach_edges(self):
+        c = self.client
+        c.command(
+            "/eval @ lst.1 = 1;@ lst.2 = 1;@ lst.3 = 1;@ lst.4 = 1;"
+            "@ lst.5 = 1")
+        # Outside an alias /RETURN is refused as before: the rest of the
+        # body runs and every element is visited.
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];@ lsum = 0;foreach lst lk {@ lseen #= lk;"
+            "return;@ lsum++}",
+            "$lseen $lsum"), ["12345", "5"])
+        self.assertEqual(c.output.count(b"Cannot RETURN here"), 5)
+        # A structure with no members runs nothing; what follows does.
+        self.assertEqual(self.result(
+            "/eval @ lsum = 0;@ lafter = 0;foreach lnone lk {@ lsum++};"
+            "@ lafter = 1",
+            "$lsum $lafter"), ["0", "1"])
+        # Malformed commands are refused before the loop starts and leave
+        # the counters alone.
+        c.command("/foreach")
+        c.command("/foreach lst")
+        c.command("/foreach lst lk")
+        c.wait_output("malformed", timeout=10)
+        self.assertIn(b"FOREACH: missing structure expression", c.output)
+        self.assertIn(b"FOREACH: missing variable", c.output)
+        self.assertIn(b"FOREACH: missing statement", c.output)
+        self.assert_refused()
+        # The names are read before the first pass: a member the body
+        # deletes is still visited, one it adds is not.
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];foreach lst lk {@ lseen #= lk;"
+            "if (lk == 1) {assign -lst.3}};@ lafter = [];"
+            "foreach lst lk {@ lafter #= lk};@ lst.3 = 1",
+            "$lseen $lafter"), ["12345", "1245"])
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];foreach lst lk {@ lseen #= lk;"
+            "if (lk == 1) {@ lst.6 = 1}};@ lafter = [];"
+            "foreach lst lk {@ lafter #= lk};assign -lst.6",
+            "$lseen $lafter"), ["12345", "123456"])
+        # Return leaves both of two nested loops and the alias.
+        self.assertEqual(self.result(
+            "/alias lfe2 {@ lseen = [];@ lafter = 0;foreach lst lk {"
+            "foreach lst lj {@ lseen #= lj;"
+            "if (lk == 2 && lj == 3) {return $lk$lj}};@ lafter++};"
+            "@ lafter = 9}",
+            "$lfe2() $lseen $lafter"), ["23", "12345123", "1"])
+        # -structure walks command aliases the same way.
+        for n in (1, 2, 3):
+            c.command(f"/alias lca.{n} {{@ lcalls++}}")
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];foreach -lca lk {@ lseen #= lk}",
+            "$lseen"), ["123"])
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];foreach -lca lk {if (lk == 2) {break};"
+            "@ lseen #= lk};@ lafter = 1",
+            "$lseen $lafter"), ["1", "1"])
+        self.assert_refused()
+
+    def assert_refused(self):
+        """Outside any loop /BREAK and /CONTINUE are refused."""
+        c = self.client
+        before = (c.output.count(b"Cannot BREAK here"),
+                  c.output.count(b"Cannot CONTINUE here"))
+        self.step += 1
+        c.command("/break")
+        c.command("/continue")
+        c.wait_output(f"refused-{self.step}", timeout=10)
+        self.assertEqual((c.output.count(b"Cannot BREAK here"),
+                          c.output.count(b"Cannot CONTINUE here")),
+                         (before[0] + 1, before[1] + 1))
 
     def test_false_at_start(self):
         # The body never runs; what follows the loop does.
