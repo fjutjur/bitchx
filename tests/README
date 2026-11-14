@@ -150,7 +150,9 @@ conditions under which each test applies.
    the part of test_tls_connections that checks TLS requests are refused.
  - Scripting: script_loops (/WHILE, /UNTIL and /FOR loops of 200,000
    passes with long conditions and an 8 MiB stack; break, continue and
-   return in loops).
+   return in loops, /DO ... WHILE alone, nested in /WHILE, /FOR and /FE
+   and in a called alias, and loops after it; /DO without WHILE and
+   malformed /DO).
  - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
 
