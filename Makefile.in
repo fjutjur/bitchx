@@ -189,11 +189,11 @@ $(_VERSION_): .config.h
 dll: .config.h
 	@cd dll && $(MAKE) all
 
-installdll: $(srcdir)/Makefile dll/Makefile installdirs dll
+installdll: Makefile dll/Makefile installdirs dll
 	cd dll \
 	  && $(MAKE) 'DESTDIR=$(DESTDIR)' install
 
-installdll_local: $(srcdir)/Makefile dll/Makefile
+installdll_local: Makefile dll/Makefile
 	cd dll \
 	  && $(MAKE) 'PLUGINDIR=$(local_dir)/.BitchX/plugins'
 

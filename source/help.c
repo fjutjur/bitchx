@@ -50,7 +50,7 @@ static	void	help_me 		(char *, char *);
 static	void	help_show_paused_topic 	(char *, char *);
 static	void	create_help_window 	(void);
 static	void	set_help_screen 	(Screen *);
-static	void	help_put_it	(const char *topic, const char *format, ...);
+static	void	help_put_it	(const char *topic, const char *format, ...) _printf_(2);
 
 /*
  * A few variables here - A lot added to get help working with
@@ -250,7 +250,7 @@ static	void	help_topic (char *path, char *name)
  * not show them, until we've seen the whole file, so we called
  * help_show_paused_topic() when we've seen the file, if it is needed.
  */
-static 	void 	help_pause_add_line (char *format, ...)
+static 	void 	_printf_(1) help_pause_add_line (char *format, ...)
 {
 	char	buf[BIG_BUFFER_SIZE];
 	va_list args;

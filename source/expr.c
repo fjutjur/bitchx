@@ -1405,7 +1405,8 @@ char *call_structure(char *name, const char *args, int *args_flag, char *rest, c
 		debugyell("%s->%s %d", name, rest, *args_flag);
 	ret = call_structure_internal(name, tmp ? tmp : "0", rest, rest1);
 	new_free(&tmp);
-	return m_strdup(ret ? ret : empty_string);
+	/* The lookup's result is malloced or NULL: hand it on, not a copy. */
+	return ret ? ret : m_strdup(empty_string);
 }
 
 

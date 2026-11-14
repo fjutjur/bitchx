@@ -3131,6 +3131,20 @@ BUILT_IN_COMMAND(away)
 	update_all_status(current_window, NULL, 0);
 }
 
+/*
+ * For a server index out of range or a server with no nick yet,
+ * get_server_nickname() returns text that the reason and SIGNOFF formats
+ * would split into words, or nothing.  Use the client's nick there.
+ */
+static char *quit_nickname (int server)
+{
+	Server *s = get_server_list();
+
+	if (server > -1 && server < server_list_size() && s[server].nickname)
+		return s[server].nickname;
+	return nickname;
+}
+
 static void real_quit (char *dummy, char *ptr)
 {
 	
@@ -3138,7 +3152,7 @@ static void real_quit (char *dummy, char *ptr)
 	{
 		if (*ptr == 'Y' || *ptr == 'y')
 		{
-			irc_exit(1, dummy, "%s", convert_output_format(fget_string_var(FORMAT_SIGNOFF_FSET), "%s %s %s %s", update_clock(GET_TIME), get_server_nickname(get_window_server(0)), m_sprintf("%s@%s", username, hostname), dummy));
+			irc_exit(1, dummy, "%s", convert_output_format(fget_string_var(FORMAT_SIGNOFF_FSET), "%s %s %s %s", update_clock(GET_TIME), quit_nickname(get_window_server(0)), m_sprintf("%s@%s", username, hostname), dummy));
 		}
 	}
 	bitchsay("Excelllaaant!!");
@@ -3155,7 +3169,7 @@ BUILT_IN_COMMAND(e_quit)
 	if (args && *args)
 		strcpy(Reason, args);
 	else
-		strcpy(Reason, get_signoffreason(get_server_nickname(from_server)));
+		strcpy(Reason, get_signoffreason(quit_nickname(from_server)));
 	if (!*Reason)
 		strcpy(Reason, irc_version);
 	
@@ -3165,7 +3179,7 @@ BUILT_IN_COMMAND(e_quit)
 	else
 	{
 		from_server = old_server;
-		irc_exit(1, Reason, "%s", convert_output_format(fget_string_var(FORMAT_SIGNOFF_FSET), "%s %s %s %s", update_clock(GET_TIME), get_server_nickname(get_window_server(0)), m_sprintf("%s@%s", username, hostname), Reason));
+		irc_exit(1, Reason, "%s", convert_output_format(fget_string_var(FORMAT_SIGNOFF_FSET), "%s %s %s %s", update_clock(GET_TIME), quit_nickname(get_window_server(0)), m_sprintf("%s@%s", username, hostname), Reason));
 	}
 }
 

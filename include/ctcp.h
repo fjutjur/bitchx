@@ -69,7 +69,7 @@ extern char *ctcp_unquote_it(const char *, size_t *);
 extern	char *	do_ctcp (char *, char *, char *);
 extern	char *	do_notice_ctcp (char *, char *, char *);
 extern	int	in_ctcp (void);
-extern	void	send_ctcp (int, char *, int, char *, ...);
+extern	void	send_ctcp (int, char *, int, char *, ...) _printf_(4);
 extern	int	get_ctcp_val (char *);
 extern char *sed_encrypt_msg(const char *, const char *);
 extern char *sed_decrypt_msg(const char *, const char *);
