@@ -96,7 +96,11 @@ conditions under which each test applies.
    and dcc_erase_hook (DCC GET, resume, rename, short and failed writes).
    network_regression also checks that the message log, /LASTLOG -FILE
    and /URL SAVE are private files.  translation_table loads every table
-   in data/translation and refuses malformed ones (/SET TRANSLATION).
+   in data/translation and refuses malformed ones and table names that
+   are path expressions ("/" or "\", "", "." and ".."), with decoy
+   tables where such names would lead (/SET TRANSLATION);
+   translation_name checks the refusal through /SET and /LOAD, and that
+   LATIN_1 and the installed CP437 table are still accepted.
    uzfopen_fd opens plain and compressed files the way /LOAD does and
    checks that no descriptor is left open when a directory, an
    executable or a name not found is refused, or when pipe(), fork() or
@@ -125,14 +129,17 @@ conditions under which each test applies.
    dumb_output (control characters from the network in -d output),
    dumb_eof (end of input in -d mode) and display_c1 (C1 controls on a
    full-screen terminal).
- - Script functions: uniq_stack ($uniq() on long word lists, with the
-   client's stack limited to 8 MiB).
+ - Script functions: uniq_stack ($uniq() on long word lists) and
+   glob_stack ($glob() with many long matches that contain spaces), with
+   the client's stack limited to 8 MiB.
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.  ltoa covers number formatting over the whole
    range of long.
  - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
-   client structures give their value and do not grow the client).
+   client structures give their value and do not grow the client),
+   expando_width (the $[N] width of a variable expansion, also with $^
+   quoting, with widths too large for the stack).
  - Server handling: no_server (startup with no server known, in a
    network namespace of its own; skipped where unshare -rn fails),
    server_hook_identity (hooks that delete or replace servers),
@@ -159,7 +166,7 @@ conditions under which each test applies.
    passes with long conditions and an 8 MiB stack; break, continue and
    return in loops, /DO ... WHILE alone, nested in /WHILE, /FOR and /FE
    and in a called alias, and loops after it; /DO without WHILE and
-   malformed /DO).
+   malformed /DO; /FOREACH alone and nested with /WHILE and /FOR).
  - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
 
@@ -202,6 +209,9 @@ the systems they are meant for:
    test_tls_connections are skipped.
  - xterm_title reports a skip for each translation table (CP437, SWEDISH)
    that is not installed at the client's compiled-in install path.
+   translation_name skips its CP437 case where no CP437 file is in the
+   TRANSLATION_PATH named in the build tree's source/Makefile; where one
+   is, the client must load it.
  - CPU time of the client is read from /proc on Linux and from ps
    elsewhere.  detach_removed compares listening sockets only where Linux
    /proc exists.

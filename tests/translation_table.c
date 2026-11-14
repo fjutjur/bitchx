@@ -5,18 +5,23 @@
  * short row, a value that is not a byte, signed, or too large for
  * unsigned long, and an overlong line.  Each malformed
  * table must be refused, nothing written past the loader's buffer, and
- * the table loaded before it left in place.  The rest of the client is
- * reached through the function table.
+ * the table loaded before it left in place.  A name with a "/" or "\",
+ * and "", "." and "..", must be refused before anything is opened, so
+ * that a table outside the directory is not loaded.  The rest of the
+ * client is reached through the function table.
  */
+/* The checks are the test and must not be compiled out. */
+#undef NDEBUG
 #define TRANSLATION_PATH "."
 #include "../source/translat.c"
 #include <assert.h>
+#include <sys/stat.h>
 
 char *_modname_ = "test";
 static Function_ptr test_functions[NUMBER_OF_GLOBAL_FUNCTIONS];
 Function_ptr *global = test_functions;
 static char said[BIG_BUFFER_SIZE];
-static int cleared;
+static int cleared, opened;
 
 void say(const char *format, ...)
 {
@@ -64,6 +69,7 @@ static FILE *test_uzfopen(char **name, char *path, int hook)
 {
 	FILE *fp = fopen(*name, "r");
 
+	opened++;
 	if (!fp)
 	{
 		free(*name);
@@ -111,7 +117,7 @@ static void load_table(const char *name)
 
 	snprintf(tablename, sizeof tablename, "%s", name);
 	*said = 0;
-	cleared = 0;
+	cleared = opened = 0;
 	set_translation(NULL, tablename, 0);
 }
 
@@ -139,7 +145,7 @@ static void write_table(const char *name, int rows, const char *line,
 {
 	FILE *fp = fopen(name, "w");
 	static char bad[sizeof row];
-	int r;
+	int r, closed;
 
 	assert(fp);
 	if (line)
@@ -149,7 +155,8 @@ static void write_table(const char *name, int rows, const char *line,
 		fputs(r == rows - 1 && line ? bad : good_row(r, 8), fp);
 		fputs(r < rows - 1 ? "\n" : end, fp);
 	}
-	assert(!fclose(fp));
+	closed = fclose(fp);
+	assert(closed == 0);
 }
 
 static void loaded(const char *name)
@@ -167,6 +174,16 @@ static void refused(const char *name)
 	assert(matches(good));
 }
 
+/* A name that is not a file in the table directory. */
+static void invalid(const char *name)
+{
+	load_table(name);
+	assert(matches(good));
+	assert(!opened);
+	assert(strstr(said, "Invalid translation table name"));
+	assert(cleared == 1);
+}
+
 /* The last row with its last value replaced by "value". */
 static char *last_value(const char *value)
 {
@@ -178,7 +195,7 @@ static char *last_value(const char *value)
 int main(int argc, char **argv)
 {
 	unsigned char expect[512];
-	int i;
+	int i, status;
 
 	assert(argc > 2);
 	global[UPPER] = (Function_ptr)test_upper;
@@ -187,7 +204,8 @@ int main(int argc, char **argv)
 	global[NEW_FREE] = (Function_ptr)test_new_free;
 	global[UZFOPEN] = (Function_ptr)test_uzfopen;
 	global[SET_STRING_VAR] = (Function_ptr)test_set_string_var;
-	assert(!chdir(argv[1]));
+	status = chdir(argv[1]);
+	assert(status == 0);
 
 	/* Every table in the tree loads, value for value. */
 	for (i = 2; i < argc; i++)
@@ -252,5 +270,42 @@ int main(int argc, char **argv)
 	refused("longline");
 
 	puts("malformed translation tables refused, old table kept: PASS");
+
+	/*
+	 * Readable, well-formed tables other than the loaded one, outside
+	 * the table directory ("." here), in a directory below it and in
+	 * it, reached by names that contain a "/".  The current directory
+	 * is a temporary one made for the run.  Here "\" is not a
+	 * separator, so the names with one are files of that name in the
+	 * directory; on Cygwin they would reach the same decoys as "/".
+	 */
+	for (i = 0; i < 512; i++)
+		good[i] ^= 0x5a;
+	write_table("../DECOY", 64, NULL, "\n");
+	status = mkdir("SUB", 0700);
+	assert(status == 0);
+	write_table("SUB/DECOY", 64, NULL, "\n");
+	write_table("DECOY", 64, NULL, "\n");
+	write_table("..\\DECOY", 64, NULL, "\n");
+	write_table("SUB\\DECOY", 64, NULL, "\n");
+	write_table("./\\DECOY", 64, NULL, "\n");
+	for (i = 0; i < 512; i++)
+		good[i] ^= 0x5a;
+	loaded("good");
+	invalid("../decoy");
+	invalid("sub/../../decoy");
+	invalid("sub/decoy");
+	invalid("/decoy");
+	invalid("decoy/");
+	invalid("..\\decoy");
+	invalid("sub\\decoy");
+	invalid("\\decoy");
+	invalid("..");
+	invalid(".");
+	invalid("");
+	/* Names with dots that are not "." or ".." are still file names. */
+	write_table("..DOTS.", 64, NULL, "\n");
+	loaded("..dots.");
+	puts("table names with a \"/\" or \"\\\", \"\", \".\" or \"..\" refused: PASS");
 	return 0;
 }

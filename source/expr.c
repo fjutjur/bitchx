@@ -1786,22 +1786,40 @@ static	void	TruncateAndQuote(char **buff, const char *add, int length, const cha
 	 *	If quote_em is NULL, then the value of "add" is
 	 *	appended to "buff"
 	 */
+	char *padded = NULL, *quoted = NULL;
+
 	if (length)
 	{
-		char *buffer = NULL;
-		buffer = alloca(abs(length)+1);
-		strformat(buffer, add, length, pad_char ? pad_char:get_int_var(PAD_CHAR_VAR));
-		add = buffer;
+		/*
+		 * The width comes from the script, maybe from remote text:
+		 * pad on the heap, not the stack.  -INT_MIN is not an int.
+		 */
+		if (length == INT_MIN)
+			length = -INT_MAX;
+		padded = new_malloc((size_t)abs(length) + 1);
+		strformat(padded, add, length, pad_char ? pad_char:get_int_var(PAD_CHAR_VAR));
+		add = padded;
 	}
 	if (quote_em && add)
 	{
-		char *ptr = alloca(strlen(add) * 2 + 2);
-		add = double_quote(add, quote_em, ptr);
+		size_t len = strlen(add);
+
+		/*
+		 * Quoting may double the padded text: on the heap as well.
+		 * A size that does not fit size_t is asked for as (size_t)-1,
+		 * which new_malloc() refuses, rather than wrapped to a small
+		 * buffer (a 32-bit build with a width near INT_MAX).
+		 */
+		quoted = new_malloc(len > ((size_t)-1 - 2) / 2 ?
+					(size_t)-1 : len * 2 + 2);
+		add = double_quote(add, quote_em, quoted);
 	}
 	
 	if (buff)
 		malloc_strcat(buff, add);
 
+	new_free(&quoted);
+	new_free(&padded);
 	return;
 }
 
