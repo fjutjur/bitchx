@@ -4617,11 +4617,13 @@ BUILT_IN_FUNCTION(function_glob, word)
 		{
 			if (strchr(globbers.gl_pathv[i], ' '))
 			{
-				int len = strlen(globbers.gl_pathv[i])+4;
-				char *b = alloca(len+1);
-				*b = 0;
-				strmopencat(b, len, "\"", globbers.gl_pathv[i], "\"", NULL);
+				/*
+				 * On the heap: an alloca here is not released until
+				 * return, so the stack grew with every quoted match.
+				 */
+				char *b = m_3dup("\"", globbers.gl_pathv[i], "\"");
 				m_s3cat(&retval, space, b);
+				new_free(&b);
 			}
 			else
 				m_s3cat(&retval, space, globbers.gl_pathv[i]);
