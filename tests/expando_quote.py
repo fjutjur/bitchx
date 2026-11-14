@@ -10,8 +10,10 @@ alias.c had defined as the character '"': the call went to another
 function, which did not quote and read outside the value.  Each case
 here checks the exact text the client shows, with and without a $[N]
 width, also for values of several MB with the stack limited to 8 MiB.
-$^c($name) quotes its value twice, inside and outside the parentheses;
-that is not checked here.
+$^c($name) quoted its value twice, once inside the parentheses and once
+outside, so that the text parsed once more found each c unquoted; each
+form that expands a value inside another is checked to quote it once.
+$^c@name and $^c#name count the characters or words of the quoted value.
 
 The last test preprocesses the client sources and checks that every call
 through the module table uses an index name, not a macro that replaced it.
@@ -64,6 +66,9 @@ VALUES = (
     '/assign c {x} [y] (z)',
     '/assign k a^b',
     '/assign v a;echo QUOTE-INJECTED',
+    '/assign ref v',
+    '/assign ref2 ref',
+    '/assign refb b',
     '/assign p a$Nb',
     '/assign w 10',
     '/@ e = chr(97 233 34 255)',
@@ -174,13 +179,50 @@ class ExpandoQuote(unittest.TestCase):
         for shown in (b"P1 ", b"P2 ", b"P3 ", b"P4 ", b"P5<>"):
             self.assertIn(b"\n" + shown + b"\n", output)
 
+    def test_nested_values(self):
+        # A value expanded inside another form is quoted once, on the
+        # way out.  Positional arguments are quoted one by one.
+        self.check((
+            ("D1", "$^;($ref)", rb"a\;echo QUOTE-INJECTED"),
+            ("D2", "$^;($($ref2))", rb"a\;echo QUOTE-INJECTED"),
+            ("D3", r"$^\($refb)", rb"a\\b"),
+            ("D4", "$^;[30]($ref)", rb"a\;echo QUOTE-INJECTED         "),
+            ("D5", "$^;[-30]($ref)", rb"         a\;echo QUOTE-INJECTED"),
+            ("D6", "$^;([5]v)", rb"a\;ech"),
+            ("D7", "$^;(ref)", rb"v"),
+            ("D8", "$^;{v}", rb"a\;echo QUOTE-INJECTED"),
+            ("D9", "$^;[$w]v", rb"a\;echo QUO"),
+            ("D10", "$^;left(3 $v)", rb"a\;e"),
+        ))
+        output = self.run_commands(
+            "/alias pq echo D11<$^;0><$^;1-><$^;~><$^;-1><$^;*><$^;[4]0>",
+            "/pq a;b c;d e;f")
+        self.assertIn(rb"D11<a\;b><c\;d e\;f><e\;f><a\;b c\;d>"
+                      rb"<a\;b c\;d e\;f><a\;b >" + b"\n", output)
+
+    def test_counts(self):
+        # $^c@ and $^c# count the quoted value; the count is quoted
+        # like any other text.
+        self.check((
+            ("N1", "$^;@v", b"22"),
+            ("N2", "$@v", b"21"),
+            ("N3", "$^;#v", b"2"),
+            ("N4", '$^"@d', b"14"),
+            ("N5", "$^1@d", rb"\12"),
+        ))
+
     def test_parsed_again(self):
         # What the quoting is for: text parsed once more stays text.
         output = self.run_commands(
             "/eval eval echo R1<$^;v>",
             "/eval eval echo R2<$^$p>",
-            "/eval eval echo R3<$p>")
+            "/eval eval echo R3<$p>",
+            "/eval eval echo R4<$^;($ref)>",
+            "/eval eval echo R5<$^;($($ref2))>")
         self.assertIn(b"\nR1<a;echo QUOTE-INJECTED>\n", output)
+        self.assertIn(b"\nR4<a;echo QUOTE-INJECTED>\n", output)
+        self.assertIn(b"\nR5<a;echo QUOTE-INJECTED>\n", output)
+        # The second command did not run.
         self.assertNotIn(b"\nQUOTE-INJECTED", output)
         self.assertIn(b"\nR2<a$Nb>\n", output)
         # Unquoted, $N is expanded on the second parse.

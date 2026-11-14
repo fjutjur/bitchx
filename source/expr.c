@@ -1515,8 +1515,13 @@ register unsigned char	c;
 				tmpsav = tmp = tmp2;
 			}
 			while (*tmp == '$');
+			/*
+			 * Quote the value once, below.  Quoted here as well,
+			 * each quote would be quoted again, and the text parsed
+			 * once more would find the characters unquoted.
+			 */
 			alias_special_char(&sub_buffer, tmp, args, 
-						quote_em, args_flag);
+						NULL, args_flag);
 			if (sub_buffer ==  NULL)
 				sub_buffer = m_strdup(empty_string);
 
