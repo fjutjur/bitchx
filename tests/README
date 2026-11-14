@@ -126,8 +126,8 @@ conditions under which each test applies.
    range of long.
  - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
    client structures give their value and do not grow the client),
-   expando_width (the $[N] width of a variable expansion, with widths
-   too large for the stack).
+   expando_width (the $[N] width of a variable expansion, also with $^
+   quoting, with widths too large for the stack).
  - Server handling: no_server (startup with no server known, in a
    network namespace of its own; skipped where unshare -rn fails),
    server_hook_identity (hooks that delete or replace servers),
