@@ -112,7 +112,7 @@ run() {
     *) exit "$status" ;;
     esac
 }
-for test in private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw; do
+for test in private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw uzfopen_fd; do
     run sh "tests/$test.sh"
 done
 run sh tests/socks_io.sh
@@ -127,6 +127,7 @@ fi
 run python3 tests/exec_write_hook.py "$client"
 run python3 tests/botlink_args.py "$client"
 run python3 tests/format_args.py "$client"
+run python3 tests/translation_name.py "$client"
 run python3 tests/expando_width.py "$client"
 run python3 tests/expando_quote.py "$client"
 run python3 tests/struct_read.py "$client"
@@ -140,6 +141,7 @@ run python3 tests/dumb_eof.py "$client"
 run python3 tests/script_loops.py "$client"
 run python3 tests/no_server.py "$client"
 run python3 tests/uniq_stack.py "$client"
+run python3 tests/glob_stack.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.

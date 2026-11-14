@@ -1241,6 +1241,9 @@ FILE *open_compression (char *executable, char *filename, int hook)
 		{
 			if (hook)
 				yell("Cannot start decompression: %s\n", strerror(errno));
+			/* no child was made: close both ends, or each failure leaks two */
+			close (pipes[0]);
+			close (pipes[1]);
 			return NULL;
 		}
 		case 0:
@@ -1268,6 +1271,8 @@ FILE *open_compression (char *executable, char *filename, int hook)
 			{
 				if (hook)
 					yell("Cannot start decompression: %s\n", strerror(errno));
+				/* the read end is not wrapped in a FILE: close it, or it leaks */
+				close (pipes[0]);
 				return NULL;
 			}
 			break;

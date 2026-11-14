@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The width of a variable expansion, $[N]var, with a stack of 8 MiB.
+"""The width of a variable expansion, $[N]var, with a stack of at most 8 MiB.
 
 Usage: python3 tests/expando_width.py /absolute/path/to/BitchX
 Loopback server only.  A script may take N from remote text.  Widths too
@@ -14,11 +14,13 @@ test does not cover.
 The text $^ gives is not checked.  alias.c defines DOUBLE_QUOTE as a
 character constant, so the call that expr.c makes to double_quote()
 through the module table reaches another function, and what $^ gives is
-undefined until that is fixed.  The test checks that the client survives
-$^, that the expansion ends where it should, and that the result is no
-longer than quoting could make it.  Each quoted case follows the same
-expansion unquoted, in the same client, whose length shows that the
-padding was made at full width.
+undefined until that is fixed.  The quoted cases therefore show one
+thing only: the client survives $^ at that width.  An empty result
+passes, so they cannot tell a quoted expansion that ran from one that
+was dropped.  The variable cases follow the same expansion unquoted, in
+the same client; its length shows that padding of that width is made,
+not that the quoted expansion made it.  The positional case (/qt) has no
+such control.
 """
 import re
 import resource
@@ -124,10 +126,10 @@ class ExpandoWidth(unittest.TestCase):
 
         A case is (quote characters, $[N] and name, value, N, pad).  The
         unquoted result, between < and >, must be the value padded to N,
-        so that the padding was made at full width just before the
-        quoted expansion of the same text.  The quoted result is checked
-        only for its < and > and for a length that quoting the padded
-        value could give: see the module docstring.
+        which shows that padding of that width is made in this client.
+        The quoted result is checked only for the < and > around it and
+        for an upper bound on its length; an empty result passes.  See
+        the module docstring.
         """
         commands = list(setup)
         for i, (quote, spec, value, width, pad) in enumerate(cases, 1):
