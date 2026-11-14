@@ -406,6 +406,18 @@ class TableIndexes(unittest.TestCase):
             if "-o" in args:
                 j = args.index("-o")
                 del args[j:j + 2]
+            # Dependency flags from the configured CFLAGS would write
+            # .d files into the build tree: drop them.
+            kept = []
+            skip = False
+            for word in args:
+                if skip:
+                    skip = False
+                elif word in ("-MF", "-MT", "-MQ"):
+                    skip = True
+                elif not re.fullmatch(r"-M[DPGM]*|-M[FTQ].+", word):
+                    kept.append(word)
+            args = kept
             with self.subTest(source=source):
                 done = subprocess.run(
                     args, cwd=build / "source", stdout=subprocess.PIPE,
