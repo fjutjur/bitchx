@@ -9,7 +9,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-─── FJUTJUR-2.3.1 (2026-11-13) ────────────────────────────── ── ─ ─
+─── FJUTJUR-2.3.1 (2026-11-14) ────────────────────────────── ── ─ ─
  Fixed
 
  - A translation table (/SET TRANSLATION) with more than 64 rows
