@@ -118,8 +118,9 @@ conditions under which each test applies.
    dumb_output (control characters from the network in -d output),
    dumb_eof (end of input in -d mode) and display_c1 (C1 controls on a
    full-screen terminal).
- - Script functions: uniq_stack ($uniq() on long word lists, with the
-   client's stack limited to 8 MiB).
+ - Script functions: uniq_stack ($uniq() on long word lists) and
+   glob_stack ($glob() with many long matches that contain spaces), with
+   the client's stack limited to 8 MiB.
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.  ltoa covers number formatting over the whole
