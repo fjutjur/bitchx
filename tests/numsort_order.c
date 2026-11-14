@@ -69,9 +69,12 @@ static int sign(int x)
 	return (x > 0) - (x < 0);
 }
 
+/* As qsort() calls it: with pointers to char pointers. */
 static int compare(const char *one, const char *two)
 {
-	return sign(num_sort_it(&one, &two));
+	char *first = (char *)one, *second = (char *)two;
+
+	return sign(num_sort_it(&first, &second));
 }
 
 /*

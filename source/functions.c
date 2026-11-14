@@ -4565,9 +4565,8 @@ static int num_sort_number (const unsigned char **ptr, int *neg, const unsigned 
 	while (*s == '0')
 		s++;
 	*digits = s;
-	while (isdigit(*s))
-		s++;
-	*len = s - *digits;
+	for (*len = 0; isdigit(*s); s++)
+		(*len)++;
 	*ptr = s;
 	return 1;
 }
@@ -4580,16 +4579,20 @@ static int num_sort_number (const unsigned char **ptr, int *neg, const unsigned 
  * whatever it is compared with: numbers as above, every other byte as
  * itself.  Two numbers compare by value, except that two negative ones
  * compare by their digits, as they always have here ("-1" before "-5",
- * "a-1" before "a-5"), and "-0" counts as negative.  Against a number, a byte that is not part of one
- * counts as zero: a negative number comes first, a positive one last,
- * and a zero is passed over on its side alone ("0" before "a", "0b"
- * after "a").  Two bytes compare as unsigned values.  A word that ends
- * first comes first.  Every step moves on in at least one word.
+ * "a-1" before "a-5"), and "-0" counts as negative.  Against a number,
+ * a byte that is not part of one counts as zero: a negative number comes
+ * first, a positive one last, and a zero is passed over on its side
+ * alone ("0" before "a", "0b" after "a").  Two bytes compare as unsigned
+ * values.  A word that ends first comes first.  Every step moves on in
+ * at least one word.
+ *
+ * The elements are char pointers; each is loaded as one and only then
+ * converted.
  */
 static int num_sort_it (const void *one, const void *two)
 {
-	const unsigned char *oneptr = *(const unsigned char **)one;
-	const unsigned char *twoptr = *(const unsigned char **)two;
+	const unsigned char *oneptr = (const unsigned char *)*(char * const *)one;
+	const unsigned char *twoptr = (const unsigned char *)*(char * const *)two;
 	const unsigned char *digits1, *digits2;
 	size_t len1, len2;
 	int num1, num2, neg1, neg2, cmp;
