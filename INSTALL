@@ -34,6 +34,14 @@ that matter:
                         hardening flags; see doc/fjutjur.txt.
  --prefix=DIR           installation prefix, default /usr/local.
 
+configure can also be run in a separate build directory, from a source
+tree that has not been configured:
+
+     mkdir obj && cd obj && ../configure --with-ssl
+
+make and make check then work in that directory, and make install and
+make install_local install the same files as an in-tree build does.
+
 ─── Run from the build tree ───────────────────────────────── ── ─ ─
      ./source/BitchX
 

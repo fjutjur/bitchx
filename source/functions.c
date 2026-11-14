@@ -5041,12 +5041,13 @@ BUILT_IN_FUNCTION(function_uniq, word)
 	booya = m_strdup(list[0]);
         for (listi = 1; listi < listc; listi++)
         {
-		input = alloca(strlen(list[listi]) + strlen(booya) + 2);
-		strcpy(input, list[listi]);
-		strcat(input, space);
-		strcat(input, booya);
-
+		/*
+		 * On the heap: an alloca here is not released until return,
+		 * so the stack grew with every word times the result so far.
+		 */
+		input = m_3dup(list[listi], space, booya);
 		tval = function_findw(NULL, input);
+		new_free(&input);
 		if (my_atol(tval) == -1)
 			m_s3cat(&booya, space, list[listi]);
 		new_free(&tval);

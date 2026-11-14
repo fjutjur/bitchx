@@ -99,6 +99,10 @@ extern Function_ptr *global;
  *
  * Should also think about standardising types (eg Screen instead of struct ScreenStru, get rid of u_char).
  */
+/*
+ * The printf-like entries keep _printf_() in their casts, so the compiler
+ * still checks the format and arguments of every call made through the table.
+ */
 /* ircaux.c */
 #define new_malloc(x) ((void * (*)(size_t, const char *, const char *, int))global[NEW_MALLOC])((x),MODULENAME, __FILE__,__LINE__)
 #define new_free(x) (*(x) = ((void * (*)(void *, const char *, const char *, int))global[NEW_FREE])(*(x),MODULENAME, __FILE__,__LINE__))
@@ -141,7 +145,7 @@ extern Function_ptr *global;
 #define rfgets (*(char * (*)(char *, int , FILE *))global[RFGETS])
 #define path_search (*(char * (*)(char *, char *))global[PATH_SEARCH])
 #define double_quote (*(char   * (*)(const char *, const char *, char *))global[DOUBLE_QUOTE])
-#define ircpanic (*(void (*)(char *, ...))global[IRCPANIC])
+#define ircpanic (*(void (_printf_(1) *)(char *, ...))global[IRCPANIC])
 #define end_strcmp (*(int (*)(const char *, const char *, int))global[END_STRCMP])
 #define beep_em (*(void (*)(int))global[BEEP_EM])
 #define uzfopen (*(FILE * (*)(char **, char *, int))global[UZFOPEN])
@@ -170,7 +174,7 @@ extern Function_ptr *global;
 #define mask_digits (*(void (*)(char **))global[MASK_DIGITS])
 #define ccscpan (*(size_t (*)(const char *, int))global[CCSPAN])
 #define charcount (*(int (*)(const char *, char ))global[CHARCOUNT])
-#define strpcat (*(char *(*)(char *, const char *, ...))global[STRPCAT])
+#define strpcat (*(char *(_printf_(2) *)(char *, const char *, ...))global[STRPCAT])
 #define strcpy_nocolorcodes (*(char *(*)(char *, const char *))global[STRCPY_NOCOLORCODES])
 #define cryptit (*(char *(*)(const char *))global[CRYPTIT])
 #define stripdev (*(char *(*)(char *))global[STRIPDEV])
@@ -178,8 +182,8 @@ extern Function_ptr *global;
 #define m_strdup(x) (*(char *(*)(const char *, const char *, const char *, const int ))global[M_STRDUP])((x), MODULENAME, __FILE__, __LINE__)
 #define m_strcat_ues(x, y, z) (*(char *(*)(char **, char *, int , const char *, const char *, const int ))global[M_STRCAT_UES])((x), (y), (z), MODULENAME, __FILE__, __LINE__)
 #define m_strndup(x, y) (*(char *(*)(const char *, size_t, const char *, const char *, const int ))global[M_STRNDUP])((x), (y), MODULENAME, __FILE__, __LINE__)
-#define malloc_sprintf (*(char *(*)(char **, const char *, ...))global[MALLOC_SPRINTF])
-#define m_sprintf (*(char *(*)(const char *, ...))global[M_SPRINTF])
+#define malloc_sprintf (*(char *(_printf_(2) *)(char **, const char *, ...))global[MALLOC_SPRINTF])
+#define m_sprintf (*(char *(_printf_(1) *)(const char *, ...))global[M_SPRINTF])
 #define next_arg (*(char *(*)(char *, char **))global[NEXT_ARG])
 #define new_next_arg (*(char *(*)(char *, char **))global[NEW_NEXT_ARG])
 #define new_new_next_arg (*(char *(*)(char *, char **, char *))global[NEW_NEW_NEXT_ARG])
@@ -230,9 +234,9 @@ extern Function_ptr *global;
 #define find_fixed_array_item (*(void *(*)(void *, size_t, int, const char *, int *, int *))global[FIND_FIXED_ARRAY_ITEM])
 
 /* output.c */
-#define put_it (*(void (*)(const char *, ...))global[PUT_IT])
-#define bitchsay (*(void (*)(const char *, ...))global[BITCHSAY])
-#define yell (*(void (*)(const char *, ...))global[YELL])
+#define put_it (*(void (_printf_(1) *)(const char *, ...))global[PUT_IT])
+#define bitchsay (*(void (_printf_(1) *)(const char *, ...))global[BITCHSAY])
+#define yell (*(void (_printf_(1) *)(const char *, ...))global[YELL])
 #define add_to_log (*(void (*)(FILE *, time_t, const char *, int ))global[ADD_TO_LOG])
 
 #define bsd_glob (*(int (*)(const char *, int, int (*)(const char *, int), glob_t *))global[BSD_GLOB])
@@ -254,7 +258,7 @@ extern Function_ptr *global;
 #define set_lastlog_msg_level (*(unsigned long (*)(unsigned long ))global[SET_LASTLOG_MSG_LEVEL])
 #define split_CTCP (*(void (*)(char *, char *, char *))global[SPLIT_CTCP])
 #define random_str (*(char *(*)(int , int ))global[RANDOM_STR])
-#define dcc_printf (*(int (*)(int, char *, ...))global[DCC_PRINTF])
+#define dcc_printf (*(int (_printf_(2) *)(int, char *, ...))global[DCC_PRINTF])
 
 /* screen.c */
 #define prepare_display (*(char **(*)(const char *, int , int *, int ))global[PREPARE_DISPLAY])
@@ -377,7 +381,7 @@ extern Function_ptr *global;
 
 
 
-#define do_hook (*(int (*)(int, char *, ...))global[HOOK])
+#define do_hook (*(int (_printf_(2) *)(int, char *, ...))global[HOOK])
 
 /* input.c */
 #define update_input (*(void (*)(int ))global[FUNC_UPDATE_INPUT])
@@ -474,9 +478,9 @@ extern Function_ptr *global;
 
 
 /* server.c */
-#define send_to_server (*(void (*)(const char *, ...))global[SEND_TO_SERVER])
-#define queue_send_to_server (*(void (*)(int, const char *, ...))global[QUEUE_SEND_TO_SERVER])
-#define my_send_to_server (*(void (*)(int, const char *, ...))global[MY_SEND_TO_SERVER])
+#define send_to_server (*(void (_printf_(1) *)(const char *, ...))global[SEND_TO_SERVER])
+#define queue_send_to_server (*(void (_printf_(2) *)(int, const char *, ...))global[QUEUE_SEND_TO_SERVER])
+#define my_send_to_server (*(void (_printf_(2) *)(int, const char *, ...))global[MY_SEND_TO_SERVER])
 #define get_connected (*(void (*)(int , int ))global[GET_CONNECTED])
 #define connect_to_server_by_refnum (*(int (*)(int , int ))global[CONNECT_TO_SERVER_BY_REFNUM])
 #define close_server (*(void (*)(int , char *))global[CLOSE_SERVER])
@@ -593,7 +597,7 @@ extern Function_ptr *global;
 /* dcc.c */
 #define dcc_create (*(DCC_int *(*)(char *, char *, char *, unsigned long, int, int, unsigned long, void (*)(int)))global[DCC_CREATE_FUNC])
 #define find_dcc (*(SocketList *(*)(const char *, const char *, const char *, int, int, int, int))global[FIND_DCC_FUNC])
-#define erase_dcc_info (*(void (*)(int, int, char *, ...))global[ERASE_DCC_INFO])
+#define erase_dcc_info (*(void (_printf_(3) *)(int, int, char *, ...))global[ERASE_DCC_INFO])
 #define add_dcc_bind (*(int (*)(char *, char *, const struct dcc_ops *))global[ADD_DCC_BIND])
 #define remove_dcc_bind (*(int (*)(char *, int ))global[REMOVE_DCC_BIND])
 #define remove_all_dcc_binds (*(int (*)(const char *))global[REMOVE_ALL_DCC_BINDS])
@@ -606,7 +610,7 @@ extern Function_ptr *global;
 #define dcc_send_socketread (*(void (*)(int))global[DCC_SEND_SOCKETREAD])
 
 /* irc.c */
-#define irc_exit (*(void (*)(int, char *, char *, ...))global[IRC_EXIT_FUNC])
+#define irc_exit (*(void (_printf_(3) *)(int, char *, char *, ...))global[IRC_EXIT_FUNC])
 #define io (*(void (*)(const char *))global[IRC_IO_FUNC])
 
 /* commands.c */
@@ -616,9 +620,9 @@ extern Function_ptr *global;
 #define unlock_stack_frame (*(void (*)(void ))global[UNLOCK_STACK_FRAME])
 
 /* who.c */
-#define userhostbase (*(void (*)(char *, void (*)(UserhostItem *, char *, char *), int, char *, ...))global[USERHOSTBASE])
+#define userhostbase (*(void (_printf_(4) *)(char *, void (*)(UserhostItem *, char *, char *), int, char *, ...))global[USERHOSTBASE])
 #define isonbase (*(void (*)(char *, void (*)(char *, char *)))global[ISONBASE])
-#define whobase (*(void (*)(char *, void (*)(WhoEntry *, char *, char **), void (*)(WhoEntry *, char *, char **), char *, ...))global[WHOBASE])
+#define whobase (*(void (_printf_(4) *)(char *, void (*)(WhoEntry *, char *, char **), void (*)(WhoEntry *, char *, char **), char *, ...))global[WHOBASE])
 
 #define add_to_window_list (*(Window *(*)(struct ScreenStru *, Window *))global[ADD_TO_WINDOW_LIST])
 

@@ -551,7 +551,7 @@ void create_fsets(Window *win, int ansi)
 
 	if (sizeof fset_array / sizeof fset_array[0] != NUMBER_OF_FSET + 1)
 		ircpanic("Inconsistent fset_array - %d != %d", 
-			sizeof fset_array / sizeof fset_array[0], NUMBER_OF_FSET + 1);
+			(int)(sizeof fset_array / sizeof fset_array[0]), NUMBER_OF_FSET + 1);
 	
 	add_numeric_fset("381", 0, DEFAULT_FORMAT_381_FSET, 0);
 	add_numeric_fset("391", 0, DEFAULT_FORMAT_391_FSET, 0);

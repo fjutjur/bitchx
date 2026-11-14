@@ -1161,7 +1161,7 @@ void	op (expr_info *cx, int what)
  */
 static	int	dummy = 1;
 
-int	lexerr (expr_info *c, char *format, ...)
+int	_printf_(2) lexerr (expr_info *c, char *format, ...)
 {
 	char 	buffer[BIG_BUFFER_SIZE + 1];
 	va_list	a;

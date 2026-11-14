@@ -15,10 +15,10 @@ extern DCC_dllcommands *dcc_dllcommands;
 	 * these are all used in the bot_link layer. the dcc_printf is used in
 	 * a few other places as well. ie dcc.c
 	 */
-	int	BX_dcc_printf (int, char *, ...);
+	int	BX_dcc_printf (int, char *, ...) _printf_(2);
 	int	dcc_write (int, const char *, int);
-	void	tandout_but (int, char *, ...);
-	void	chanout_but (int, char *, ...);
+	void	tandout_but (int, char *, ...) _printf_(2);
+	void	chanout_but (int, char *, ...) _printf_(2);
 	int	handle_tcl_chan (int, char *, char *, char *);
 	int	tand_chan (int, char *);
 	int	tand_zapf (int, char *);

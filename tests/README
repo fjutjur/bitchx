@@ -95,7 +95,8 @@ conditions under which each test applies.
    files and DCC download targets), dcc_downloads, dcc_receive_integrity
    and dcc_erase_hook (DCC GET, resume, rename, short and failed writes).
    network_regression also checks that the message log, /LASTLOG -FILE
-   and /URL SAVE are private files.
+   and /URL SAVE are private files.  translation_table loads every table
+   in data/translation and refuses malformed ones (/SET TRANSLATION).
  - Write errors: dcc_receive_integrity.sh runs dcc_receive_integrity.py
    (DCC GET), ftp_get_integrity.py (FTP downloads) and dcc_chat_write.py
    (DCC CHAT lines) with write faults injected; exec_write_hook.py covers
@@ -104,7 +105,10 @@ conditions under which each test applies.
    server lines, ANSI expansion), display-boundaries (screen and UTF-8
    width code), identd-request, test_sasl, ban_masks (ban masks
    made from hostile nicks, users and hosts), botlink_args (bot link
-   handlers), help_pager.py and help_show (/EHELP and show_help()).
+   handlers), help_pager.py and help_show (/EHELP and show_help()),
+   splitw and word_functions (the word splitter behind $sort(),
+   $uniq(), $common() and the like, with empty quoted words, tabs and
+   stray quotes).
  - Masks and passwords: userhost_ignore (the ignore commands against
    over-long and unusable USERHOST replies), cluster_masks (cluster()
    and the masks built from it), checkpass and checkpass_ctcp (password
@@ -114,9 +118,14 @@ conditions under which each test applies.
    dumb_output (control characters from the network in -d output),
    dumb_eof (end of input in -d mode) and display_c1 (C1 controls on a
    full-screen terminal).
+ - Script functions: uniq_stack ($uniq() on long word lists, with the
+   client's stack limited to 8 MiB).
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
-   password handling.
+   password handling.  ltoa covers number formatting over the whole
+   range of long.
+ - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
+   client structures give their value and do not grow the client).
  - Server handling: no_server (startup with no server known, in a
    network namespace of its own; skipped where unshare -rn fails),
    server_hook_identity (hooks that delete or replace servers),
@@ -175,8 +184,8 @@ the systems they are meant for:
 
  - Fixtures that link a single object of the client need a linker with
    --gc-sections.  Without it (macOS) display-boundaries, identd-request,
-   test_sasl, checkpass, help_show, nonblocking and test_tls_policy are
-   skipped.
+   test_sasl, checkpass, ltoa, help_show, translation_table, splitw,
+   nonblocking and test_tls_policy are skipped.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of

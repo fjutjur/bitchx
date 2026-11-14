@@ -877,7 +877,7 @@ int search_proc(char *which, char *str, char **unused)
 					queue_num;
 				send_num = get_active_count();
 				queue_num = get_num_queue();
-				if (do_hook(MODULE_LIST, "FS: Sending %s \"%s\" $lu", nick, fn->filename, fn->filesize))
+				if (do_hook(MODULE_LIST, "FS: Sending %s \"%s\" %lu", nick, fn->filename, fn->filesize))
 					put_it("%s sending %s \"%s\" %lu", FSstr, nick, fn->filename, fn->filesize);
 				sprintf(buffer, "%s \"%s\"", nick, fn->filename);
 				if (send_num > get_int_var(DCC_SEND_LIMIT_VAR))

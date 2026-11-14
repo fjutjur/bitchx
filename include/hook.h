@@ -172,7 +172,7 @@ enum HOOK_TYPES {
 
 #define NUMBER_OF_LISTS ZZZ_ALWAYS_COMES_LAST_IN_THIS_LIST
 
-	int	BX_do_hook 		(int, char *, ...);
+	int	BX_do_hook 		(int, char *, ...) _printf_(2);
 	void	flush_on_hooks 		(void);
 	void	unload_on_hooks		(char *);
 	BUILT_IN_COMMAND(shookcmd);

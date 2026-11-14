@@ -1491,7 +1491,7 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 	if (!(n = create_dcc_int(offer, server)))
 		return;
 
-	if (do_hook(DCC_REQUEST_LIST,"%s %s %s %lu", n->user, dcc_types[Ctype]->name, n->filename, n->filesize))
+	if (do_hook(DCC_REQUEST_LIST,"%s %s %s %lu", n->user, dcc_types[Ctype]->name, n->filename, (unsigned long)n->filesize))
 	{
 		show_dcc_fileoffer(n, dcc_types[Ctype]->name);
 	}
@@ -1589,7 +1589,7 @@ static void dcc_resend_offer(const struct dcc_offer *offer, int server)
 	if (!(n = create_dcc_int(offer, server)))
 		return;
 
-	if (do_hook(DCC_REQUEST_LIST,"%s %s %s %lu", n->user, dcc_types[Ctype]->name, n->filename, n->filesize))
+	if (do_hook(DCC_REQUEST_LIST,"%s %s %s %lu", n->user, dcc_types[Ctype]->name, n->filename, (unsigned long)n->filesize))
 	{
 		show_dcc_fileoffer(n, dcc_types[Ctype]->name);
 	}
