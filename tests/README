@@ -128,7 +128,10 @@ conditions under which each test applies.
    full-screen terminal).
  - Script functions: uniq_stack ($uniq() on long word lists) and
    glob_stack ($glob() with many long matches that contain spaces), with
-   the client's stack limited to 8 MiB.
+   the client's stack limited to 8 MiB; numsort_order (the order
+   $numsort() sorts by: consistent for every pair and triple of a
+   generated set of words, with signs, huge numbers and bytes above
+   0x7f; ordinary lists sorted as before).
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.  ltoa covers number formatting over the whole
@@ -198,8 +201,8 @@ the systems they are meant for:
  - Fixtures that link a single object of the client need a linker with
    --gc-sections.  Without it (macOS) display-boundaries, identd-request,
    test_sasl, checkpass, ltoa, help_show, translation_table, splitw,
-   uzfopen_fd, nonblocking and test_tls_policy are skipped.  uzfopen_fd
-   also needs the linker's --wrap option.
+   uzfopen_fd, numsort_order, nonblocking and test_tls_policy are
+   skipped.  uzfopen_fd also needs the linker's --wrap option.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of

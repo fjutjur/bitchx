@@ -4543,30 +4543,91 @@ BUILT_IN_FUNCTION(function_watch, words)
 	return ret ? ret : get_watch_nicks(showserver, showon, NULL, 0);
 }
 
+/*
+ * The number that starts at *ptr, if one does: a run of digits, or a '-'
+ * followed directly by one.  On success *ptr is moved past it, *digits
+ * and *len give its digits without leading zeros (none for a zero), and
+ * *neg says whether it had the '-'.  The digits are compared, never
+ * converted, so a run of any length keeps its value.
+ */
+static int num_sort_number (const unsigned char **ptr, int *neg, const unsigned char **digits, size_t *len)
+{
+	const unsigned char *s = *ptr;
+
+	*neg = 0;
+	if (*s == '-' && isdigit(s[1]))
+	{
+		*neg = 1;
+		s++;
+	}
+	else if (!isdigit(*s))
+		return 0;
+	while (*s == '0')
+		s++;
+	*digits = s;
+	for (*len = 0; isdigit(*s); s++)
+		(*len)++;
+	*ptr = s;
+	return 1;
+}
+
+/*
+ * The order of $numsort().  Its words come from scripts, and so from IRC
+ * text.  qsort() needs answers that never contradict each other: if they
+ * do, the result is unspecified and some qsort() implementations read
+ * outside the array.  So each word is read on its own, the same way
+ * whatever it is compared with: numbers as above, every other byte as
+ * itself.  Two numbers compare by value, except that two negative ones
+ * compare by their digits, as they always have here ("-1" before "-5",
+ * "a-1" before "a-5"), and "-0" counts as negative.  Against a number,
+ * a byte that is not part of one counts as zero: a negative number comes
+ * first, a positive one last, and a zero is passed over on its side
+ * alone ("0" before "a", "0b" after "a").  Two bytes compare as unsigned
+ * values.  A word that ends first comes first.  Every step moves on in
+ * at least one word.
+ *
+ * The elements are char pointers; each is loaded as one and only then
+ * converted.
+ */
 static int num_sort_it (const void *one, const void *two)
 {
-	char *oneptr = *(char **)one;
-	char *twoptr = *(char **)two;
-	long val1, val2;
+	const unsigned char *oneptr = (const unsigned char *)*(char * const *)one;
+	const unsigned char *twoptr = (const unsigned char *)*(char * const *)two;
+	const unsigned char *digits1, *digits2;
+	size_t len1, len2;
+	int num1, num2, neg1, neg2, cmp;
 
 	while (*oneptr && *twoptr)
 	{
-		while (*oneptr && *twoptr && !isdigit((unsigned char)*oneptr) && !isdigit((unsigned char)*twoptr))
+		num1 = num_sort_number(&oneptr, &neg1, &digits1, &len1);
+		num2 = num_sort_number(&twoptr, &neg2, &digits2, &len2);
+		if (num1 && num2)
+		{
+			if (neg1 != neg2)
+				return neg1 ? -1 : 1;
+			if (len1 != len2)
+				return len1 < len2 ? -1 : 1;
+			if ((cmp = memcmp(digits1, digits2, len1)))
+				return cmp < 0 ? -1 : 1;
+		}
+		else if (num1)
+		{
+			if (neg1 || len1)
+				return neg1 ? -1 : 1;
+		}
+		else if (num2)
+		{
+			if (neg2 || len2)
+				return neg2 ? 1 : -1;
+		}
+		else
 		{
 			if (*oneptr != *twoptr)
-				return (*oneptr - *twoptr);
+				return *oneptr < *twoptr ? -1 : 1;
 			oneptr++, twoptr++;
 		}
-
-		if (!*oneptr || !*twoptr)
-			break;
-
-		val1 = strtol(oneptr, (char **)&oneptr, 10);
-		val2 = strtol(twoptr, (char **)&twoptr, 10);
-		if (val1 != val2)
-			return val1 - val2;
 	}
-	return (*oneptr - *twoptr);
+	return (*oneptr > *twoptr) - (*oneptr < *twoptr);
 }
 
 BUILT_IN_FUNCTION(function_numsort, words)
