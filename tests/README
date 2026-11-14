@@ -114,6 +114,9 @@ conditions under which each test applies.
    width code), identd-request, test_sasl, ban_masks (ban masks
    made from hostile nicks, users and hosts), botlink_args (bot link
    handlers), help_pager.py and help_show (/EHELP and show_help()),
+   chelp_index (the /BHELP and $help() files with and without topics;
+   skipped where the build cannot detect a null array passed to
+   qsort() or WANT_CHELP is off),
    splitw and word_functions (the word splitter behind $sort(),
    $uniq(), $common() and the like, with empty quoted words, tabs and
    stray quotes), sort_words ($sort() and $numsort() on lists of no
@@ -200,8 +203,8 @@ The suite has been run on Linux (x86_64, glibc, gcc) only.  It avoids
 known Linux-only assumptions, but the paths below have not been run on
 the systems they are meant for:
 
- - Fixtures that link a single object of the client need a linker with
-   --gc-sections.  Without it (macOS) display-boundaries, identd-request,
+ - Fixtures that link one client object need the linker's --gc-sections.
+   Without it (macOS) chelp_index, display-boundaries, identd-request,
    test_sasl, checkpass, ltoa, help_show, translation_table, splitw,
    uzfopen_fd, numsort_order, sort_words, nonblocking and
    test_tls_policy are skipped.  uzfopen_fd also needs the linker's
