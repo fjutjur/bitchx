@@ -4451,7 +4451,9 @@ BUILT_IN_FUNCTION(function_sort, words)
 	char **wordl;
 
 	wordc = splitw(words, &wordl);
-	qsort((void *)wordl, wordc, sizeof(char *), sort_it);
+	/* No words gives no array, and qsort() must not be passed NULL. */
+	if (wordc)
+		qsort((void *)wordl, wordc, sizeof(char *), sort_it);
 	return unsplitw(&wordl, wordc);	/* DON'T USE RETURN_STR() HERE */
 }
 
@@ -4575,7 +4577,9 @@ BUILT_IN_FUNCTION(function_numsort, words)
 	char **wordl;
 
 	wordc = splitw(words, &wordl);
-	qsort((void *)wordl, wordc, sizeof(char *), num_sort_it);
+	/* No words gives no array, and qsort() must not be passed NULL. */
+	if (wordc)
+		qsort((void *)wordl, wordc, sizeof(char *), num_sort_it);
 
 	return unsplitw(&wordl, wordc);	/* DON'T USE RETURN_STR() HERE */
 }
