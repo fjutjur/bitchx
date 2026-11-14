@@ -201,7 +201,9 @@ int read_file(FILE *help_file, int helpfunc)
 
 	index->size = topic + 1;
 
-	qsort(index->entries, index->size, sizeof index->entries[0], compare_chelp);
+	/* No topic gives no array, and qsort() must not be passed NULL. */
+	if (index->size)
+		qsort(index->entries, index->size, sizeof index->entries[0], compare_chelp);
 
 	return 0;
 }

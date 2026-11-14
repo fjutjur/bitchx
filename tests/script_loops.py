@@ -7,7 +7,7 @@ onto the stack on every pass, so a loop of a few hundred thousand passes
 overflowed an 8 MiB stack and killed the client.  The client runs here
 with a stack of at most 8 MiB.  Break, continue and return inside loops,
 nested loops and loops whose condition is false at the start must work
-as before.
+as before.  /FOREACH catches break and continue like the other loops.
 """
 import resource
 import subprocess
@@ -122,6 +122,128 @@ class ScriptLoops(unittest.TestCase):
             "/eval alias lret {return 1};@ lcount = 0;@ lsum = 0;@ lafter = 0;"
             "while (lcount < 3) {@ lcount++;lret;@ lsum++};@ lafter = 1",
             "$lcount $lsum $lafter"), ["3", "3", "1"])
+
+    def test_foreach(self):
+        # /FOREACH did not catch break and continue: alone it said it
+        # could not, inside another loop they ended or continued that
+        # loop.  After a return the first statement of each remaining pass
+        # still ran.
+        self.client.command(
+            "/eval @ lst.1 = 1;@ lst.2 = 1;@ lst.3 = 1;@ lst.4 = 1;"
+            "@ lst.5 = 1")
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];@ lsum = 0;foreach lst lk {@ lseen #= lk;"
+            "@ lsum++}",
+            "$lseen $lsum"), ["12345", "5"])
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];@ lsum = 0;@ lafter = 0;foreach lst lk {"
+            "@ lseen #= lk;if (lk == 3) {break};@ lsum++};@ lafter = 1",
+            "$lseen $lsum $lafter"), ["123", "2", "1"])
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];foreach lst lk {if (lk == 3) {continue};"
+            "@ lseen #= lk}",
+            "$lseen"), ["1245"])
+        # Return leaves the loop and the alias.
+        self.assertEqual(self.result(
+            "/alias lfe {@ lseen = [];@ lsum = 0;@ lafter = 0;foreach lst lk {"
+            "@ lseen #= lk;if (lk == 3) {return $lk};@ lsum++};@ lafter = 1}",
+            "$lfe() $lseen $lsum $lafter"), ["3", "123", "2", "0"])
+        # A return in an alias called from the body ends that alias only:
+        # what precedes it runs, what follows it does not, the loop goes on.
+        self.assertEqual(self.result(
+            "/eval alias lret {@ lcalls++;return 1;@ lbad = 1};@ lcalls = 0;"
+            "@ lbad = 0;@ lsum = 0;foreach lst lk {lret;@ lsum++}",
+            "$lcalls $lbad $lsum"), ["5", "0", "5"])
+        # Break and continue in /FOREACH act on it, not on the outer loop.
+        self.assertEqual(self.result(
+            "/eval @ lo = 0;@ lseen = [];@ lafter = 0;while (lo < 3) {@ lo++;"
+            "foreach lst lk {@ lseen #= lk;if (lk == 2) {break}};@ lafter++}",
+            "$lo $lseen $lafter"), ["3", "121212", "3"])
+        self.assertEqual(self.result(
+            "/eval @ lo = 0;@ lseen = [];@ lafter = 0;while (lo < 3) {@ lo++;"
+            "foreach lst lk {if (lk == 2) {continue};@ lseen #= lk};"
+            "@ lafter++}",
+            "$lo $lseen $lafter"), ["3", "134513451345", "3"])
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];@ lafter = 0;for (@ lo = 0, lo < 3, @ lo++) {"
+            "foreach lst lk {@ lseen #= lk;if (lk == 2) {break}};@ lafter++}",
+            "$lo $lseen $lafter"), ["3", "121212", "3"])
+        self.assertEqual(self.result(
+            "/eval @ lsum = 0;@ lafter = 0;foreach lst lk {"
+            "foreach lst lj {@ lsum++;if (lj == 2) {break}};@ lafter++}",
+            "$lsum $lafter"), ["10", "5"])
+        # A break in a loop inside /FOREACH leaves that loop only.
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];@ lsum = 0;foreach lst lk {@ lseen #= lk;"
+            "@ li = 0;while (1) {@ li++;@ lsum++;if (li == 2) {break}}}",
+            "$lseen $lsum"), ["12345", "10"])
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];@ lsum = 0;foreach lst lk {@ lseen #= lk;"
+            "for (@ li = 0, li < 9, @ li++) {@ lsum++;"
+            "if (li == 1) {break}}}",
+            "$lseen $lsum"), ["12345", "10"])
+        self.assertNotIn(b"Cannot BREAK here", self.client.output)
+        self.assertNotIn(b"Cannot CONTINUE here", self.client.output)
+        self.assert_refused_outside()
+
+    def test_foreach_edges(self):
+        c = self.client
+        c.command(
+            "/eval @ lst.1 = 1;@ lst.2 = 1;@ lst.3 = 1;@ lst.4 = 1;"
+            "@ lst.5 = 1")
+        # Outside an alias /RETURN is refused as before: the rest of the
+        # body runs and every element is visited.
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];@ lsum = 0;foreach lst lk {@ lseen #= lk;"
+            "return;@ lsum++}",
+            "$lseen $lsum"), ["12345", "5"])
+        self.assertEqual(c.output.count(b"Cannot RETURN here"), 5)
+        # A structure with no members runs nothing; what follows does.
+        self.assertEqual(self.result(
+            "/eval @ lsum = 0;@ lafter = 0;foreach lnone lk {@ lsum++};"
+            "@ lafter = 1",
+            "$lsum $lafter"), ["0", "1"])
+        # Malformed commands are refused before the loop starts and leave
+        # the counters alone.
+        c.command("/foreach")
+        c.command("/foreach lst")
+        c.command("/foreach lst lk")
+        c.wait_output("malformed", timeout=10)
+        self.assertIn(b"FOREACH: missing structure expression", c.output)
+        self.assertIn(b"FOREACH: missing variable", c.output)
+        self.assertIn(b"FOREACH: missing statement", c.output)
+        self.assert_refused_outside()
+        # The names are read before the first pass: a member the body
+        # deletes is still visited, one it adds is not.
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];foreach lst lk {@ lseen #= lk;"
+            "if (lk == 1) {assign -lst.3}};@ lafter = [];"
+            "foreach lst lk {@ lafter #= lk};@ lst.3 = 1",
+            "$lseen $lafter"), ["12345", "1245"])
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];foreach lst lk {@ lseen #= lk;"
+            "if (lk == 1) {@ lst.6 = 1}};@ lafter = [];"
+            "foreach lst lk {@ lafter #= lk};assign -lst.6",
+            "$lseen $lafter"), ["12345", "123456"])
+        # Return leaves both of two nested loops and the alias.
+        self.assertEqual(self.result(
+            "/alias lfe2 {@ lseen = [];@ lafter = 0;foreach lst lk {"
+            "foreach lst lj {@ lseen #= lj;"
+            "if (lk == 2 && lj == 3) {return $lk$lj}};@ lafter++};"
+            "@ lafter = 9}",
+            "$lfe2() $lseen $lafter"), ["23", "12345123", "1"])
+        # -structure walks command aliases the same way.
+        for n in (1, 2, 3):
+            c.command(f"/alias lca.{n} {{@ lcalls++}}")
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];foreach -lca lk {@ lseen #= lk}",
+            "$lseen"), ["123"])
+        self.assertEqual(self.result(
+            "/eval @ lseen = [];@ lafter = 0;"
+            "foreach -lca lk {if (lk == 2) {break};"
+            "@ lseen #= lk};@ lafter = 1",
+            "$lseen $lafter"), ["1", "1"])
+        self.assert_refused_outside()
 
     def test_do_while(self):
         # /DO ... WHILE catches break and continue as /WHILE does.  The

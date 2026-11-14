@@ -114,9 +114,14 @@ conditions under which each test applies.
    width code), identd-request, test_sasl, ban_masks (ban masks
    made from hostile nicks, users and hosts), botlink_args (bot link
    handlers), help_pager.py and help_show (/EHELP and show_help()),
+   chelp_index (the /BHELP and $help() files with and without topics;
+   skipped where the build cannot detect a null array passed to
+   qsort() or WANT_CHELP is off),
    splitw and word_functions (the word splitter behind $sort(),
    $uniq(), $common() and the like, with empty quoted words, tabs and
-   stray quotes).
+   stray quotes), sort_words ($sort() and $numsort() on lists of no
+   words, one word and more; skipped where the build cannot detect a
+   null array passed to qsort()).
  - Masks and passwords: userhost_ignore (the ignore commands against
    over-long and unusable USERHOST replies), cluster_masks (cluster()
    and the masks built from it), checkpass and checkpass_ctcp (password
@@ -128,7 +133,10 @@ conditions under which each test applies.
    full-screen terminal).
  - Script functions: uniq_stack ($uniq() on long word lists) and
    glob_stack ($glob() with many long matches that contain spaces), with
-   the client's stack limited to 8 MiB.
+   the client's stack limited to 8 MiB; numsort_order (the order
+   $numsort() sorts by: consistent for every pair and triple of a
+   generated set of words, with signs, huge numbers and bytes above
+   0x7f; ordinary lists sorted as before).
  - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.  ltoa covers number formatting over the whole
@@ -165,7 +173,7 @@ conditions under which each test applies.
    passes with long conditions and an 8 MiB stack; break, continue and
    return in loops, /DO ... WHILE alone, nested in /WHILE, /FOR and /FE
    and in a called alias, and loops after it; /DO without WHILE and
-   malformed /DO).
+   malformed /DO; /FOREACH alone and nested with /WHILE and /FOR).
  - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
 
@@ -197,11 +205,12 @@ The suite has been run on Linux (x86_64, glibc, gcc) only.  It avoids
 known Linux-only assumptions, but the paths below have not been run on
 the systems they are meant for:
 
- - Fixtures that link a single object of the client need a linker with
-   --gc-sections.  Without it (macOS) display-boundaries, identd-request,
+ - Fixtures that link one client object need the linker's --gc-sections.
+   Without it (macOS) chelp_index, display-boundaries, identd-request,
    test_sasl, checkpass, ltoa, help_show, translation_table, splitw,
-   uzfopen_fd, nonblocking and test_tls_policy are skipped.  uzfopen_fd
-   also needs the linker's --wrap option.
+   uzfopen_fd, numsort_order, sort_words, nonblocking and
+   test_tls_policy are skipped.  uzfopen_fd also needs the linker's
+   --wrap option.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of
