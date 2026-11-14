@@ -99,8 +99,10 @@ FILE *__wrap_fdopen(int fd, const char *how)
 	return __real_fdopen(fd, how);
 }
 
-/* Every open descriptor: /proc/self/fd where there is one, else each
- * number below the descriptor limit. */
+/* Open descriptors: all of /proc/self/fd where there is one, else each
+ * number below the soft descriptor limit or 1 << 20, whichever is lower
+ * (1 << 20 also where the limit is unlimited or cannot be read).  The
+ * checks on the pipe ends in refused() do not depend on this count. */
 static long open_fds(void)
 {
 	struct rlimit rl;
@@ -288,6 +290,7 @@ int main(int argc, char **argv)
 	refused("prog", WORKS);
 	refused("absent", WORKS);
 	refused("packed.gz", FAIL_PIPE);
+	refused("packed", FAIL_PIPE);
 	refused("packed.gz", FAIL_FORK);
 	refused("packed", FAIL_FORK);
 	refused("packed.gz", FAIL_FDOPEN);
