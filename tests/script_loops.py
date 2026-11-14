@@ -188,9 +188,35 @@ class ScriptLoops(unittest.TestCase):
             self.assertIn(f"Cannot {word} here.".encode(),
                           self.client.output[start:])
 
-    # In the nested cases the inner loop breaks after 100 passes, the
-    # outer loop runs every pass, and its own continue on the first pass
-    # is taken.
+    def assert_balanced(self):
+        """A loop catches its continue; nothing outside loops catches."""
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;while (lcount < 5) {@ lcount++;"
+            "if (lcount == 1) {continue};@ lsum++}",
+            "$lcount $lsum"), ["5", "4"])
+        self.assert_refused_outside()
+
+    # In the nested cases the outer loop runs every pass and its own
+    # continue on the first pass is taken.  The inner loop ends at its
+    # second pass, by a break or by its condition; where it continues,
+    # it breaks after 100 passes so that a skipped condition shows as a
+    # count instead of a hang.
+    def test_do_while_in_while(self):
+        self.assertEqual(self.result(
+            "/eval @ louter = 0;@ ltotal = 0;@ lsum = 0;@ lafter = 0;"
+            "while (louter < 3) {@ louter++;@ linner = 0;"
+            "do {@ linner++;@ ltotal++;if (linner == 2) {break};@ lsum++} "
+            "while (linner < 5);if (louter == 1) {continue};@ lafter++}",
+            "$louter $ltotal $lsum $lafter"), ["3", "6", "3", "2"])
+        self.assertEqual(self.result(
+            "/eval @ louter = 0;@ ltotal = 0;@ lsum = 0;@ lafter = 0;"
+            "while (louter < 3) {@ louter++;@ linner = 0;"
+            "do {@ linner++;@ ltotal++;if (linner > 100) {break};continue;"
+            "@ lsum++} while (linner < 2);if (louter == 1) {continue};"
+            "@ lafter++}",
+            "$louter $ltotal $lsum $lafter"), ["3", "6", "0", "2"])
+        self.assert_refused_outside()
+
     def test_do_while_in_for(self):
         # A break leaves the inner loop only.
         self.assertEqual(self.result(
@@ -228,10 +254,11 @@ class ScriptLoops(unittest.TestCase):
     def test_do_while_return(self):
         # A return in an alias called from the body ends the alias only.
         self.assertEqual(self.result(
-            "/eval alias lret {return 1};@ lcount = 0;@ lsum = 0;"
-            "@ lafter = 0;do {@ lcount++;lret;@ lsum += lret()} "
-            "while (lcount < 3);@ lafter = 1",
-            "$lcount $lsum $lafter"), ["3", "3", "1"])
+            "/eval alias lret {return 1;@ lsentinel = 1};@ lsentinel = 0;"
+            "@ lcount = 0;@ lsum = 0;@ lafter = 0;"
+            "do {@ lcount++;lret;@ lsum += lret()} while (lcount < 3);"
+            "@ lafter = 1",
+            "$lcount $lsum $lafter $lsentinel"), ["3", "3", "1", "0"])
         # A return from a /DO ... WHILE nested in /FOR leaves both loops
         # and the alias.
         self.assertEqual(self.result(
@@ -272,6 +299,62 @@ class ScriptLoops(unittest.TestCase):
             "/eval @ lcount = 0;@ lsum = 0;@ lafter = 0;"
             "while (lcount < 3) {@ lcount++;@ lsum++};@ lafter = 1",
             "$lcount $lsum $lafter"), ["3", "3", "1"])
+
+    def test_do_while_in_called_alias(self):
+        # An alias that runs a /DO ... WHILE, called from a loop, leaves
+        # the caller's loop catching its continue.
+        self.client.command(
+            "/alias linner {@ lin = 0;"
+            "do {@ lin++;if (lin == 1) {continue}} while (lin < 2)}")
+        self.assertEqual(self.result(
+            "/alias lcaller {@ lcount = 0;@ lsum = 0;while (lcount < 4) {"
+            "@ lcount++;linner;if (lcount % 2) {continue};@ lsum++};"
+            "return $lcount $lsum}",
+            "$lcaller() $lin"), ["4", "2", "2"])
+        self.assertEqual(self.result(
+            "/eval @ lsum = 0;for (@ lcount = 0, lcount < 4, @ lcount++) {"
+            "linner;if (lcount == 0) {continue};@ lsum++}",
+            "$lcount $lsum $lin"), ["4", "3", "2"])
+        self.assert_balanced()
+
+    def test_plain_do(self):
+        # /DO without WHILE runs its commands once and catches nothing.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;do {@ lcount++;@ lcount++};do @ lcount++",
+            "$lcount"), ["3"])
+        for line, word in (("/do {break}", "BREAK"),
+                           ("/do continue", "CONTINUE"),
+                           ("/do {return}", "RETURN")):
+            start = len(self.client.output)
+            self.result(line, "done")
+            self.assertIn(f"Cannot {word} here.".encode(),
+                          self.client.output[start:])
+        # In a loop the break and continue reach the loop.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;while (lcount < 5) {@ lcount++;"
+            "do {if (lcount == 1) {continue}};"
+            "do if (lcount == 4) {break};@ lsum++}",
+            "$lcount $lsum"), ["4", "2"])
+        # In an alias the return reaches the alias.
+        self.assertEqual(self.result(
+            "/alias lplain {@ lafter = 0;do {return a};@ lafter = 1}",
+            "$lplain() $lafter"), ["a", "0"])
+        self.assertEqual(self.result(
+            "/alias lplain {@ lafter = 0;do return b;@ lafter = 1}",
+            "$lplain() $lafter"), ["b", "0"])
+        self.assert_balanced()
+
+    def test_malformed_do(self):
+        # Refused before the body runs or anything is caught.
+        self.result("/eval @ lcount = 0", "done")
+        for line, error in (("/do {@ lcount++", b"DO: unbalanced {"),
+                            ("/do {@ lcount++} while", b"DO: unbalanced ("),
+                            ("/do {@ lcount++} while (lcount < 3",
+                             b"DO: unbalanced (")):
+            start = len(self.client.output)
+            self.assertEqual(self.result(line, "$lcount"), ["0"])
+            self.assertIn(error, self.client.output[start:])
+        self.assert_balanced()
 
     def test_false_at_start(self):
         # The body never runs; what follows the loop does.
