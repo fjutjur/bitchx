@@ -112,7 +112,7 @@ run() {
     *) exit "$status" ;;
     esac
 }
-for test in private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw uzfopen_fd chelp_index; do
+for test in private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw uzfopen_fd; do
     run sh "tests/$test.sh"
 done
 run sh tests/socks_io.sh
@@ -120,6 +120,7 @@ run python3 tests/network_regression.py "$client"
 run python3 tests/server_hook_identity.py "$client"
 run python3 tests/server_high_fd.py "$client"
 run sh tests/resolver_bounds.sh
+run sh tests/chelp_index.sh
 # The reader of /proc/net/if_inet6 exists in IPv6 builds only.
 if grep -q '^#define IPV6 1' "$defs"; then
     run sh tests/proc_net_addresses.sh

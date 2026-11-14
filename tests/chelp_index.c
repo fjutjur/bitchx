@@ -1,5 +1,5 @@
 /*
- * read_file(), which loads the /CHELP and $help() files, on files with
+ * read_file(), which loads the /BHELP and $help() files, on files with
  * no topic: empty, comments or blank lines only, text before any topic.
  * The index then has no entries and no array, and qsort() must not be
  * passed that null array; run with UBSan, such a call is reported.  A
@@ -97,7 +97,7 @@ int main(int argc, char **argv)
 	global[MY_STRICMP] = (Function_ptr)BX_my_stricmp;
 	global[MY_STRNICMP] = (Function_ptr)BX_my_strnicmp;
 
-	/* /CHELP's index (0) and $help()'s (1). */
+	/* /BHELP's index (0) and $help()'s (1). */
 	for (helpfunc = 0; helpfunc <= 1; helpfunc++)
 	{
 		struct chelp_index *index = helpfunc ? &script_help : &bitchx_help;
