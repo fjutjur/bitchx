@@ -126,10 +126,10 @@ class ExpandoWidth(unittest.TestCase):
 
         A case is (quote characters, $[N] and name, value, N, pad).  The
         unquoted result, between < and >, must be the value padded to N,
-        so that the padding was made at full width just before the
-        quoted expansion of the same text.  The quoted result is checked
-        only for its < and > and for a length that quoting the padded
-        value could give: see the module docstring.
+        which shows that padding of that width is made in this client.
+        The quoted result is checked only for the < and > around it and
+        for an upper bound on its length; an empty result passes.  See
+        the module docstring.
         """
         commands = list(setup)
         for i, (quote, spec, value, width, pad) in enumerate(cases, 1):
