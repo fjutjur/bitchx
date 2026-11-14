@@ -1151,7 +1151,7 @@ char	*BX_path_search (char *name, char *path)
 char	*BX_double_quote (const char *str, const char *stuff, char *buffer)
 {
 	register char	c;
-	register int	pos;
+	register size_t	pos;	/* the result can be longer than INT_MAX */
 
 	*buffer = 0;
 	if (!stuff)
