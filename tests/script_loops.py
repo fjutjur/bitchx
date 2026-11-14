@@ -177,6 +177,102 @@ class ScriptLoops(unittest.TestCase):
             "while (0)};@ lafter = 1",
             "$louter $lcount $lafter"), ["2", "2", "1"])
 
+    def assert_refused_outside(self):
+        """BREAK, CONTINUE and RETURN are refused outside loops and aliases.
+
+        A loop that leaves a counter raised or lowered shows here.
+        """
+        for word in ("BREAK", "CONTINUE", "RETURN"):
+            start = len(self.client.output)
+            self.result(f"/{word.lower()}", "done")
+            self.assertIn(f"Cannot {word} here.".encode(),
+                          self.client.output[start:])
+
+    # In the nested cases the inner loop breaks after 100 passes, the
+    # outer loop runs every pass, and its own continue on the first pass
+    # is taken.
+    def test_do_while_in_for(self):
+        # A break leaves the inner loop only.
+        self.assertEqual(self.result(
+            "/eval @ ltotal = 0;@ lsum = 0;@ lafter = 0;"
+            "for (@ louter = 0, louter < 3, @ louter++) {@ linner = 0;"
+            "do {@ linner++;@ ltotal++;if (linner == 2) {break};@ lsum++} "
+            "while (linner < 5);if (louter == 0) {continue};@ lafter++}",
+            "$louter $ltotal $lsum $lafter"), ["3", "6", "3", "2"])
+        # A continue goes on to the inner condition.
+        self.assertEqual(self.result(
+            "/eval @ ltotal = 0;@ lsum = 0;@ lafter = 0;"
+            "for (@ louter = 0, louter < 3, @ louter++) {@ linner = 0;"
+            "do {@ linner++;@ ltotal++;if (linner > 100) {break};continue;"
+            "@ lsum++} while (linner < 2);if (louter == 0) {continue};"
+            "@ lafter++}",
+            "$louter $ltotal $lsum $lafter"), ["3", "6", "0", "2"])
+        self.assert_refused_outside()
+
+    def test_do_while_in_fe(self):
+        self.assertEqual(self.result(
+            "/eval @ louter = 0;@ ltotal = 0;@ lsum = 0;@ lafter = 0;"
+            "fe (a b c) lw {@ louter++;@ linner = 0;"
+            "do {@ linner++;@ ltotal++;if (linner == 2) {break};@ lsum++} "
+            "while (linner < 5);if (louter == 1) {continue};@ lafter++}",
+            "$louter $ltotal $lsum $lafter"), ["3", "6", "3", "2"])
+        self.assertEqual(self.result(
+            "/eval @ louter = 0;@ ltotal = 0;@ lsum = 0;@ lafter = 0;"
+            "fe (a b c) lw {@ louter++;@ linner = 0;"
+            "do {@ linner++;@ ltotal++;if (linner > 100) {break};continue;"
+            "@ lsum++} while (linner < 2);if (louter == 1) {continue};"
+            "@ lafter++}",
+            "$louter $ltotal $lsum $lafter"), ["3", "6", "0", "2"])
+        self.assert_refused_outside()
+
+    def test_do_while_return(self):
+        # A return in an alias called from the body ends the alias only.
+        self.assertEqual(self.result(
+            "/eval alias lret {return 1};@ lcount = 0;@ lsum = 0;"
+            "@ lafter = 0;do {@ lcount++;lret;@ lsum += lret()} "
+            "while (lcount < 3);@ lafter = 1",
+            "$lcount $lsum $lafter"), ["3", "3", "1"])
+        # A return from a /DO ... WHILE nested in /FOR leaves both loops
+        # and the alias.
+        self.assertEqual(self.result(
+            "/alias ldofor {@ lafter = 0;"
+            "for (@ louter = 0, louter < 3, @ louter++) {@ linner = 0;"
+            "do {@ linner++;if (louter == 1 && linner == 2) {return ok}} "
+            "while (linner < 3)};@ lafter = 1}",
+            "$ldofor() $louter $linner $lafter"), ["ok", "1", "2", "0"])
+        # Outside an alias the return is refused and the loop goes on.
+        start = len(self.client.output)
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;@ lafter = 0;"
+            "do {@ lcount++;return;@ lsum++} while (lcount < 3);@ lafter = 1",
+            "$lcount $lsum $lafter"), ["3", "3", "1"])
+        self.assertIn(b"Cannot RETURN here.", self.client.output[start:])
+        self.assert_refused_outside()
+
+    def test_loops_after_do_while(self):
+        # Loops after a finished /DO ... WHILE run as they would without it.
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;do {@ lcount++} while (lcount < 3)",
+            "$lcount"), ["3"])
+        self.assertEqual(self.result(
+            "/eval @ lsum = 0;for (@ lcount = 0, lcount < 5, @ lcount++) {"
+            "if (lcount == 1) {continue};@ lsum++}",
+            "$lcount $lsum"), ["5", "4"])
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;while (lcount < 5) {@ lcount++;"
+            "if (lcount == 1) {continue};@ lsum++}",
+            "$lcount $lsum"), ["5", "4"])
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;fe (a b c d e) lw {@ lcount++;"
+            "if (lcount == 1) {continue};@ lsum++}",
+            "$lcount $lsum"), ["5", "4"])
+        # A /RETURN here must not stop later command lines and loops.
+        self.result("/return", "done")
+        self.assertEqual(self.result(
+            "/eval @ lcount = 0;@ lsum = 0;@ lafter = 0;"
+            "while (lcount < 3) {@ lcount++;@ lsum++};@ lafter = 1",
+            "$lcount $lsum $lafter"), ["3", "3", "1"])
+
     def test_false_at_start(self):
         # The body never runs; what follows the loop does.
         self.assertEqual(self.result(
