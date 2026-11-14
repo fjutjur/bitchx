@@ -6,9 +6,18 @@
  * included here and linked with the production ircaux.o; the rest of
  * the client is reached through the function table.  Each input is an
  * exact-size heap copy, so that a read past its end is reported.
+ * Results are checked with CHECK(), not assert(), so that a build with
+ * NDEBUG still checks them.
  */
 #include "../source/functions.c"
-#include <assert.h>
+
+#define CHECK(x) do { \
+	if (!(x)) \
+	{ \
+		fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #x); \
+		exit(1); \
+	} \
+} while (0)
 
 void *n_malloc(size_t, const char *, const char *, const int);
 void *n_free(void *, const char *, const char *, const int);
@@ -30,11 +39,12 @@ static void check(char *(*func)(char *, char *), const char *words, const char *
 {
 	char *copy = strdup(words), *got;
 
+	CHECK(copy);
 	got = func("TEST", copy);
 	if (want)
-		assert(got && !strcmp(got, want));
+		CHECK(got && !strcmp(got, want));
 	else
-		assert(!got);
+		CHECK(!got);
 	n_free(got, "", "", 0);
 	free(copy);
 }
