@@ -187,7 +187,7 @@ BUILT_IN_COMMAND(docmd)
 				return;
 			}
 			will_catch_break_exceptions++;
-			will_catch_return_exceptions++;
+			will_catch_continue_exceptions++;
 
 			while (1)
 			{
@@ -197,11 +197,9 @@ BUILT_IN_COMMAND(docmd)
 					break_exception = 0;
 					break;
 				}
+				/* Test the condition: skipping it could loop forever. */
 				if (continue_exception)
-				{
 					continue_exception = 0;
-					continue;
-				}
 
 				if (return_exception)
 					break;
