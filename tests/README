@@ -96,7 +96,11 @@ conditions under which each test applies.
    and dcc_erase_hook (DCC GET, resume, rename, short and failed writes).
    network_regression also checks that the message log, /LASTLOG -FILE
    and /URL SAVE are private files.  translation_table loads every table
-   in data/translation and refuses malformed ones (/SET TRANSLATION).
+   in data/translation and refuses malformed ones and table names that
+   are path expressions ("/" or "\", "", "." and ".."), with decoy
+   tables where such names would lead (/SET TRANSLATION);
+   translation_name checks the refusal through /SET and /LOAD, and that
+   LATIN_1 and the installed CP437 table are still accepted.
    uzfopen_fd opens plain and compressed files the way /LOAD does and
    checks that no descriptor is left open when a directory, an
    executable or a name not found is refused, or when pipe(), fork() or
@@ -202,6 +206,9 @@ the systems they are meant for:
    test_tls_connections are skipped.
  - xterm_title reports a skip for each translation table (CP437, SWEDISH)
    that is not installed at the client's compiled-in install path.
+   translation_name skips its CP437 case where no CP437 file is in the
+   TRANSLATION_PATH named in the build tree's source/Makefile; where one
+   is, the client must load it.
  - CPU time of the client is read from /proc on Linux and from ps
    elsewhere.  detach_removed compares listening sockets only where Linux
    /proc exists.
