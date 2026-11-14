@@ -239,7 +239,8 @@ class ScriptLoops(unittest.TestCase):
             "/eval @ lseen = [];foreach -lca lk {@ lseen #= lk}",
             "$lseen"), ["123"])
         self.assertEqual(self.result(
-            "/eval @ lseen = [];foreach -lca lk {if (lk == 2) {break};"
+            "/eval @ lseen = [];@ lafter = 0;"
+            "foreach -lca lk {if (lk == 2) {break};"
             "@ lseen #= lk};@ lafter = 1",
             "$lseen $lafter"), ["1", "1"])
         self.assert_refused_outside()
