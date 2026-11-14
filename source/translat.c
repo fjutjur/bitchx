@@ -180,12 +180,14 @@ void set_translation(Window *win, char *tablename, int unused)
 
 	/*
 	 * The name is a file in TRANSLATION_PATH, and may come from a
-	 * script or a saved settings file.  A "/" in it, or a name of "",
-	 * "." or "..", would open a file outside that directory or the
-	 * directory itself, so such a name is refused and nothing is
-	 * opened.  The shipped tables are plain file names.
+	 * script or a saved settings file.  A name that is a path
+	 * expression is refused before anything is opened, so that it
+	 * cannot name a file outside that directory or the directory
+	 * itself: one with a "/" or "\" (a separator on Cygwin), and "",
+	 * "." and "..".  The shipped tables are plain file names.
 	 */
-	if (!*tablename || strchr(tablename, '/') ||
+	if (!*tablename ||
+	    strchr(tablename, '/') || strchr(tablename, '\\') ||
 	    !strcmp(tablename, ".") || !strcmp(tablename, ".."))
 	{
 		say("Invalid translation table name \"%s\" !", tablename);

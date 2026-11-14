@@ -5,10 +5,10 @@
  * short row, a value that is not a byte, signed, or too large for
  * unsigned long, and an overlong line.  Each malformed
  * table must be refused, nothing written past the loader's buffer, and
- * the table loaded before it left in place.  A name with a "/", or "",
- * "." or "..", must be refused before anything is opened, so that a
- * table outside the directory is not loaded.  The rest of the client is
- * reached through the function table.
+ * the table loaded before it left in place.  A name with a "/" or "\",
+ * and "", "." and "..", must be refused before anything is opened, so
+ * that a table outside the directory is not loaded.  The rest of the
+ * client is reached through the function table.
  */
 #define TRANSLATION_PATH "."
 #include "../source/translat.c"
@@ -192,7 +192,7 @@ static char *last_value(const char *value)
 int main(int argc, char **argv)
 {
 	unsigned char expect[512];
-	int i;
+	int i, made;
 
 	assert(argc > 2);
 	global[UPPER] = (Function_ptr)test_upper;
@@ -271,14 +271,20 @@ int main(int argc, char **argv)
 	 * Readable, well-formed tables other than the loaded one, outside
 	 * the table directory ("." here), in a directory below it and in
 	 * it, reached by names that contain a "/".  The current directory
-	 * is a temporary one made for the run.
+	 * is a temporary one made for the run.  Here "\" is not a
+	 * separator, so the names with one are files of that name in the
+	 * directory; on Cygwin they would reach the same decoys as "/".
 	 */
 	for (i = 0; i < 512; i++)
 		good[i] ^= 0x5a;
 	write_table("../DECOY", 64, NULL, "\n");
-	assert(!mkdir("SUB", 0700));
+	made = mkdir("SUB", 0700);
+	assert(made == 0);
 	write_table("SUB/DECOY", 64, NULL, "\n");
 	write_table("DECOY", 64, NULL, "\n");
+	write_table("..\\DECOY", 64, NULL, "\n");
+	write_table("SUB\\DECOY", 64, NULL, "\n");
+	write_table("\\DECOY", 64, NULL, "\n");
 	for (i = 0; i < 512; i++)
 		good[i] ^= 0x5a;
 	loaded("good");
@@ -287,12 +293,15 @@ int main(int argc, char **argv)
 	invalid("sub/decoy");
 	invalid("/decoy");
 	invalid("decoy/");
+	invalid("..\\decoy");
+	invalid("sub\\decoy");
+	invalid("\\decoy");
 	invalid("..");
 	invalid(".");
 	invalid("");
 	/* Names with dots that are not "." or ".." are still file names. */
 	write_table("..DOTS.", 64, NULL, "\n");
 	loaded("..dots.");
-	puts("table names with a \"/\", \"\", \".\" or \"..\" refused: PASS");
+	puts("table names with a \"/\" or \"\\\", \"\", \".\" or \"..\" refused: PASS");
 	return 0;
 }
