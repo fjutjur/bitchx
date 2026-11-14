@@ -112,7 +112,7 @@ run() {
     *) exit "$status" ;;
     esac
 }
-for test in private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw; do
+for test in private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw uzfopen_fd; do
     run sh "tests/$test.sh"
 done
 run sh tests/socks_io.sh
