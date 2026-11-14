@@ -110,6 +110,8 @@ conditions under which each test applies.
    width code), identd-request, test_sasl, ban_masks (ban masks
    made from hostile nicks, users and hosts), botlink_args (bot link
    handlers), help_pager.py and help_show (/EHELP and show_help()),
+   chelp_index (the /CHELP and $help() files with and without topics;
+   skipped where the compiler has no UBSan or WANT_CHELP is off),
    splitw and word_functions (the word splitter behind $sort(),
    $uniq(), $common() and the like, with empty quoted words, tabs and
    stray quotes).
@@ -190,9 +192,9 @@ the systems they are meant for:
 
  - Fixtures that link a single object of the client need a linker with
    --gc-sections.  Without it (macOS) display-boundaries, identd-request,
-   test_sasl, checkpass, ltoa, help_show, translation_table, splitw,
-   uzfopen_fd, nonblocking and test_tls_policy are skipped.  uzfopen_fd
-   also needs the linker's --wrap option.
+   test_sasl, checkpass, ltoa, help_show, chelp_index, translation_table,
+   splitw, uzfopen_fd, nonblocking and test_tls_policy are skipped.
+   uzfopen_fd also needs the linker's --wrap option.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of
