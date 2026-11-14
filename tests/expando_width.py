@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The width of a variable expansion, $[N]var, with a stack of 8 MiB.
+"""The width of a variable expansion, $[N]var, with a stack of at most 8 MiB.
 
 Usage: python3 tests/expando_width.py /absolute/path/to/BitchX
 Loopback server only.  A script may take N from remote text.  Widths too
@@ -14,11 +14,13 @@ test does not cover.
 The text $^ gives is not checked.  alias.c defines DOUBLE_QUOTE as a
 character constant, so the call that expr.c makes to double_quote()
 through the module table reaches another function, and what $^ gives is
-undefined until that is fixed.  The test checks that the client survives
-$^, that the expansion ends where it should, and that the result is no
-longer than quoting could make it.  Each quoted case follows the same
-expansion unquoted, in the same client, whose length shows that the
-padding was made at full width.
+undefined until that is fixed.  The quoted cases therefore show one
+thing only: the client survives $^ at that width.  An empty result
+passes, so they cannot tell a quoted expansion that ran from one that
+was dropped.  The variable cases follow the same expansion unquoted, in
+the same client; its length shows that padding of that width is made,
+not that the quoted expansion made it.  The positional case (/qt) has no
+such control.
 """
 import re
 import resource
