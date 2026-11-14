@@ -178,6 +178,21 @@ void set_translation(Window *win, char *tablename, int unused)
 		return;
 	}
 
+	/*
+	 * The name is a file in TRANSLATION_PATH, and may come from a
+	 * script or a saved settings file.  A "/" in it, or a name of "",
+	 * "." or "..", would open a file outside that directory or the
+	 * directory itself, so such a name is refused and nothing is
+	 * opened.  The shipped tables are plain file names.
+	 */
+	if (!*tablename || strchr(tablename, '/') ||
+	    !strcmp(tablename, ".") || !strcmp(tablename, ".."))
+	{
+		say("Invalid translation table name \"%s\" !", tablename);
+		set_string_var(TRANSLATION_VAR, NULL);
+		return;
+	}
+
 	/* Else try loading the translation table from disk. */
 	malloc_strcpy(&filename, TRANSLATION_PATH "/");
 	malloc_strcat(&filename, tablename);

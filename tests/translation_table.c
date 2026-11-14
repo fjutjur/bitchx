@@ -5,18 +5,21 @@
  * short row, a value that is not a byte, signed, or too large for
  * unsigned long, and an overlong line.  Each malformed
  * table must be refused, nothing written past the loader's buffer, and
- * the table loaded before it left in place.  The rest of the client is
+ * the table loaded before it left in place.  A name with a "/", or "",
+ * "." or "..", must be refused before anything is opened, so that a
+ * table outside the directory is not loaded.  The rest of the client is
  * reached through the function table.
  */
 #define TRANSLATION_PATH "."
 #include "../source/translat.c"
 #include <assert.h>
+#include <sys/stat.h>
 
 char *_modname_ = "test";
 static Function_ptr test_functions[NUMBER_OF_GLOBAL_FUNCTIONS];
 Function_ptr *global = test_functions;
 static char said[BIG_BUFFER_SIZE];
-static int cleared;
+static int cleared, opened;
 
 void say(const char *format, ...)
 {
@@ -64,6 +67,7 @@ static FILE *test_uzfopen(char **name, char *path, int hook)
 {
 	FILE *fp = fopen(*name, "r");
 
+	opened++;
 	if (!fp)
 	{
 		free(*name);
@@ -111,7 +115,7 @@ static void load_table(const char *name)
 
 	snprintf(tablename, sizeof tablename, "%s", name);
 	*said = 0;
-	cleared = 0;
+	cleared = opened = 0;
 	set_translation(NULL, tablename, 0);
 }
 
@@ -165,6 +169,16 @@ static void refused(const char *name)
 	assert(strstr(said, "Error loading translation table"));
 	assert(cleared == 1);
 	assert(matches(good));
+}
+
+/* A name that is not a file in the table directory. */
+static void invalid(const char *name)
+{
+	load_table(name);
+	assert(matches(good));
+	assert(!opened);
+	assert(strstr(said, "Invalid translation table name"));
+	assert(cleared == 1);
 }
 
 /* The last row with its last value replaced by "value". */
@@ -252,5 +266,33 @@ int main(int argc, char **argv)
 	refused("longline");
 
 	puts("malformed translation tables refused, old table kept: PASS");
+
+	/*
+	 * Readable, well-formed tables other than the loaded one, outside
+	 * the table directory ("." here), in a directory below it and in
+	 * it, reached by names that contain a "/".  The current directory
+	 * is a temporary one made for the run.
+	 */
+	for (i = 0; i < 512; i++)
+		good[i] ^= 0x5a;
+	write_table("../DECOY", 64, NULL, "\n");
+	assert(!mkdir("SUB", 0700));
+	write_table("SUB/DECOY", 64, NULL, "\n");
+	write_table("DECOY", 64, NULL, "\n");
+	for (i = 0; i < 512; i++)
+		good[i] ^= 0x5a;
+	loaded("good");
+	invalid("../decoy");
+	invalid("sub/../../decoy");
+	invalid("sub/decoy");
+	invalid("/decoy");
+	invalid("decoy/");
+	invalid("..");
+	invalid(".");
+	invalid("");
+	/* Names with dots that are not "." or ".." are still file names. */
+	write_table("..DOTS.", 64, NULL, "\n");
+	loaded("..dots.");
+	puts("table names with a \"/\", \"\", \".\" or \"..\" refused: PASS");
 	return 0;
 }

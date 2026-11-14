@@ -96,7 +96,9 @@ conditions under which each test applies.
    and dcc_erase_hook (DCC GET, resume, rename, short and failed writes).
    network_regression also checks that the message log, /LASTLOG -FILE
    and /URL SAVE are private files.  translation_table loads every table
-   in data/translation and refuses malformed ones (/SET TRANSLATION).
+   in data/translation and refuses malformed ones and table names that
+   would open a file outside the table directory (/SET TRANSLATION);
+   translation_name checks those names through /SET and /LOAD.
  - Write errors: dcc_receive_integrity.sh runs dcc_receive_integrity.py
    (DCC GET), ftp_get_integrity.py (FTP downloads) and dcc_chat_write.py
    (DCC CHAT lines) with write faults injected; exec_write_hook.py covers
@@ -191,7 +193,8 @@ the systems they are meant for:
    (with the FTP and DCC CHAT write tests) and three cases of
    test_tls_connections are skipped.
  - xterm_title reports a skip for each translation table (CP437, SWEDISH)
-   that is not installed at the client's compiled-in install path.
+   that is not installed at the client's compiled-in install path, and
+   translation_name for CP437.
  - CPU time of the client is read from /proc on Linux and from ps
    elsewhere.  detach_removed compares listening sockets only where Linux
    /proc exists.
