@@ -97,6 +97,9 @@ conditions under which each test applies.
    network_regression also checks that the message log, /LASTLOG -FILE
    and /URL SAVE are private files.  translation_table loads every table
    in data/translation and refuses malformed ones (/SET TRANSLATION).
+   uzfopen_fd opens plain and compressed files the way /LOAD does and
+   checks that no descriptor is left open when the file is refused or
+   pipe(), fork() or fdopen() fails for the decompressor.
  - Write errors: dcc_receive_integrity.sh runs dcc_receive_integrity.py
    (DCC GET), ftp_get_integrity.py (FTP downloads) and dcc_chat_write.py
    (DCC CHAT lines) with write faults injected; exec_write_hook.py covers
@@ -185,7 +188,8 @@ the systems they are meant for:
  - Fixtures that link a single object of the client need a linker with
    --gc-sections.  Without it (macOS) display-boundaries, identd-request,
    test_sasl, checkpass, ltoa, help_show, translation_table, splitw,
-   nonblocking and test_tls_policy are skipped.
+   uzfopen_fd, nonblocking and test_tls_policy are skipped.  uzfopen_fd
+   also needs the linker's --wrap option.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of
