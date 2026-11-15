@@ -3,18 +3,19 @@
    $numsort(<list>)
 
 Technical:
-   These functions sort the given list in ascending order.  The $sort()
+   These functions sort the given list.  The $sort()
    function sorts the list based on character value, while $numsort()
-   sorts by numeric value.
+   compares runs of digits by their numeric value and other characters by
+   byte value.
 
 Practical:
    The $sort() function is used primarily for alphabetizing the list.  It
    ignores case, so uppercase and lowercase letters sort together.  The
    $numsort() function is used for sorting a list
-   of numbers.  It understands negative numbers, and any non-number is
-   treated as 0 (zero).  A negative number sorts before zero and positive
-   numbers.  Two negative numbers are ordered by their size without the
-   minus sign, so -6 comes before -96.
+   of numbers.  It understands negative numbers.  Compared with a run of
+   digits, any other character counts as zero.  A negative number sorts
+   before zero and positive numbers.  Two negative numbers are ordered by
+   their size without the minus sign, so -6 comes before -96.
 
 Returns:
    the given list, sorted
@@ -24,4 +25,5 @@
    $sort(foo Bar blah Erf booya)       returns "Bar blah booya Erf foo"
    $numsort(4 -6 34 -96 0)             returns "-6 -96 0 4 34"
    $numsort(4 -6 34 -96 0Erf blah)     returns "-6 -96 0Erf blah 4 34"
+   $numsort(a10 a2 a1)                 returns "a1 a2 a10"
 
