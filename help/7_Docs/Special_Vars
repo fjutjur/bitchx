@@ -25,6 +25,20 @@ variable modifiers available.
    ${expression}     Expands to the return value of the expression.  In
                      | addition, ${} permits the value to be embedded in
                      | another string unambiguously.
+   $^cvariable       Expands to the value of 'variable' with a backslash put
+                     | before each character 'c' in it, as in $^;variable.
+                     | To quote several characters, repeat the prefix:
+                     | $^\^;variable quotes the backslash and the semicolon.
+                     | A '$' in the list is doubled instead, so '$' becomes
+                     | '$$'.  With a width, as in $^;[num]variable, the
+                     | value is padded or truncated first and quoted
+                     | afterwards, so the result can be longer than 'num'.
+                     | Only the listed characters are quoted.  Before
+                     | evaluating the result again, list the backslash and
+                     | every character that is special in that context.
+                     | If $u holds a\;echo Y, then $^;u gives a\\;echo Y,
+                     | which still splits at the ; when evaluated, while
+                     | $^\^;u gives a\\\;echo Y, which does not.
    $!history!        Expands to a matching entry in the client's command
                      | history, wildcards allowed.
    $"some text"      Uses 'text' as an input prompt, and returns whatever
