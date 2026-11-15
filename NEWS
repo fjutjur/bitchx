@@ -9,6 +9,101 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.3.2 (unreleased) ────────────────────────────── ── ─ ─
+ Fixed
+
+ - $^c called the wrong function, which read outside the value and
+   returned nothing or other memory.  It now puts a backslash before
+   each listed character, except that a listed $ becomes $$.  A width
+   pads or truncates the value before quoting, so the result can be
+   longer than the width.  $^c($var) quotes the value once.
+   $^c@name and $^c#name count the quoted value; $^c(@name) and
+   $^c(#name) count it before quoting.  Only listed characters are
+   quoted: before evaluating the result again, list the backslash and
+   every character special there ($^\^;var for \ and ;).
+ - With an 8 MiB stack, a width such as $[9000000]var crashed the
+   client.  Padding and $^ quoting buffers now use heap storage,
+   including quoting without a width.  Widths that worked before
+   pad and truncate as before.
+ - $glob() used stack for every match whose path holds a space; with
+   an 8 MiB stack, about 3,000 matches with paths of 3.3 KB crashed the
+   client.  Each quoted copy is now freed after it is appended, and
+   the result is unchanged.
+ - $numsort() subtracted two longs and returned the result as an int.
+   The subtraction could overflow, and conversion to int could give
+   the wrong order.  Signs and leading spaces were read as part of a
+   number or as characters depending on the other word, so comparisons
+   could contradict each other.  Digit runs are now compared without
+   conversion, including runs too large for a long.  Two negative
+   numbers still sort by their digits, so -6 comes before -96.
+   A "-" followed by a digit is now a negative number at each position
+   in a word: -5 sorts before #chan and a-5 before a-.  -0 sorts before
+   0.  A "+" and spaces inside quoted words are ordinary characters:
+   +5 sorts before 3, and so does " 5".  Non-numeric bytes now compare
+   unsigned; bytes above 0x7f follow ASCII non-numeric bytes and the
+   end of a word.
+ - $sort() and $numsort() passed a NULL list to qsort() for an empty
+   or all-space argument, and $help() and /BHELP did the same for a
+   help file without topics.  These calls are now skipped; empty
+   lists still give an empty result.
+ - /DO ... WHILE left the continue counter too low and the return
+   counter too high.  /CONTINUE in a later /FOR, /WHILE or /FE could
+   be refused.  A /RETURN outside an alias could be accepted and make
+   later command lines stop after their first statement, until an
+   alias call cleared it.  The counters are now balanced.
+   /CONTINUE in /DO ... WHILE is now accepted without an enclosing
+   loop and goes to the condition.  Inside another loop it used to
+   skip the condition and could loop without end.  /RETURN outside
+   an alias is now refused, including in the /DO ... WHILE body.
+ - /FOREACH did not handle /BREAK, /CONTINUE or /RETURN after each
+   pass.  On its own, /BREAK and /CONTINUE were refused; inside
+   another loop they acted on that loop after the first statement of
+   each remaining pass had run.  Now /BREAK leaves the /FOREACH and
+   /CONTINUE goes to its next element, also when issued by an alias
+   called from the body.  A /RETURN from the body leaves the loop and
+   its containing alias without running further passes.  A /RETURN
+   in a called alias still leaves only that alias; outside an alias
+   it is still refused.  Scripts that used /BREAK or /CONTINUE in a
+   /FOREACH to act on an enclosing loop now act on the /FOREACH.
+ - /SET TRANSLATION could read a table outside the translation
+   directory through a name with "../".  An empty name, "." or "..",
+   or a name holding "/" or "\", is now refused before any file is
+   opened.  The refusal prints a message and clears $TRANSLATION;
+   the previously loaded table stays active.  /SET -TRANSLATION still
+   turns translation off.
+ - Startup looked for a translation table named LATIN1 and cleared
+   TRANSLATION if none was installed.  The default is now LATIN_1,
+   the name for no translation, as the help says.  With no
+   TRANSLATION line in the settings, $TRANSLATION now reads LATIN_1
+   where it was empty.  An installed LATIN1 table is no longer loaded
+   by default.  An explicit SET TRANSLATION LATIN1 still looks for
+   that table; SET -TRANSLATION still leaves the setting empty.
+ - The help index reader ($help() with SCRIPT_HELP, /BHELP with
+   BITCHX_HELP) read and could write before its line buffer for a
+   line starting with NUL.  Such lines are now skipped.  It took
+   "-RELATE" for "-RELATED" and could copy stale bytes from beyond
+   the line's terminator; "-RELATE" is now a topic.  Repeated
+   -RELATED lines still keep the last value, but no longer leak.
+   Lines longer than 2048 bytes are now cut there and the rest of
+   the physical line skipped, instead of parsed as more lines.
+   A trailing CR is stripped from the text read for each line, so
+   CRLF files no longer have CR in titles or blank lines as topics.
+   A read error now keeps the previous index instead of replacing
+   it with a partial one.  The shipped BitchX.help is read as before.
+ - Opening a compressed file, including through /LOAD and help,
+   leaked both pipe descriptors when fork() failed, or the read
+   descriptor when fdopen() failed.  These are now closed.
+
+ Documentation
+
+ - help/6_Functions/sort says how $numsort() compares words and orders
+   negative numbers (-6 before -96), and that $sort() ignores case; its
+   examples show what the client returns.
+ - help/7_Docs/Special_Vars describes the $^ prefix.
+ - doc/threat-model.txt says that loaded scripts can read the server
+   password and cookie through $SERVER().
+
+
 ─── FJUTJUR-2.3.1 (2026-11-14) ────────────────────────────── ── ─ ─
  Fixed
 
