@@ -1515,8 +1515,13 @@ register unsigned char	c;
 				tmpsav = tmp = tmp2;
 			}
 			while (*tmp == '$');
+			/*
+			 * Quote the value once, below.  Quoted here as well,
+			 * each quote would be quoted again, and the text parsed
+			 * once more would find the characters unquoted.
+			 */
 			alias_special_char(&sub_buffer, tmp, args, 
-						quote_em, args_flag);
+						NULL, args_flag);
 			if (sub_buffer ==  NULL)
 				sub_buffer = m_strdup(empty_string);
 
@@ -1558,7 +1563,7 @@ register unsigned char	c;
 			}
 			return (ptr);
 		}
-		case DOUBLE_QUOTE:
+		case '"':
 		case '\'':
 		{
 			if ((ptr = strchr(tmp, c)))
@@ -1566,7 +1571,7 @@ register unsigned char	c;
 
 			alias_string = NULL;
 			add_wait_prompt(tmp, do_alias_string, NULL, 
-				(c == DOUBLE_QUOTE) ? WAIT_PROMPT_LINE
+				(c == '"') ? WAIT_PROMPT_LINE
 						    : WAIT_PROMPT_KEY, 1);
 			while (!alias_string)
 				io("Input Prompt");
@@ -1769,6 +1774,15 @@ register unsigned char	c;
 	}
 	return NULL;
 }
+
+/*
+ * double_quote() is called through the module table at index DOUBLE_QUOTE.
+ * A macro of that name would send the call to another function, which
+ * then does not quote and reads outside the value.
+ */
+#ifdef DOUBLE_QUOTE
+#error DOUBLE_QUOTE must be the function table index, not a macro
+#endif
 
 /*
  * TruncateAndQuote: This handles string width formatting and quoting for irc 

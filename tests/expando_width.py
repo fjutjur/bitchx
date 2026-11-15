@@ -11,18 +11,13 @@ The huge widths are expanded in expressions (/@): a command line holding
 the padded text is itself copied to the stack when it is run, which this
 test does not cover.
 
-The text $^ gives is not checked.  alias.c defines DOUBLE_QUOTE as a
-character constant, so the call that expr.c makes to double_quote()
-through the module table reaches another function, and what $^ gives is
-undefined until that is fixed.  The quoted cases therefore show one
-thing only: the client survives $^ at that width.  An empty result
-passes, so they cannot tell a quoted expansion that ran from one that
-was dropped.  The variable cases follow the same expansion unquoted, in
-the same client; its length shows that padding of that width is made,
-not that the quoted expansion made it.  The positional case (/qt) has no
-such control.
+The quoted cases check what $^ gives: the whole text for small widths,
+the length and both ends for huge ones.  Each variable case first runs
+the same expansion unquoted, in the same client, and checks it the same
+way, so the padding is known to be made at full width before it is
+quoted.  The positional case (/qt) is checked exactly.  $^ itself, apart
+from widths, is covered by tests/expando_quote.py.
 """
-import re
 import resource
 import subprocess
 import unittest
@@ -38,6 +33,12 @@ HUGE = 9000000
 # code fail sooner.
 QUOTED = 5000000
 assert QUOTED < STACK < 2 * QUOTED
+
+
+def quote(text, chars):
+    """What $^ makes of text: \\ before each of chars, and $$ for $."""
+    return text.translate({ord(c): ("$$" if c == "$" else "\\" + c)
+                           for c in chars})
 
 
 def limit_stack():
@@ -126,29 +127,34 @@ class ExpandoWidth(unittest.TestCase):
 
         A case is (quote characters, $[N] and name, value, N, pad).  The
         unquoted result, between < and >, must be the value padded to N,
-        which shows that padding of that width is made in this client.
-        The quoted result is checked only for the < and > around it and
-        for an upper bound on its length; an empty result passes.  See
-        the module docstring.
+        so the padding is made at full width just before the quoted
+        expansion of the same text.  The quoted result must be that
+        padded text with $^ applied: compared whole when it is short,
+        by its length and its first and last four bytes when not.
         """
         commands = list(setup)
-        for i, (quote, spec, value, width, pad) in enumerate(cases, 1):
+        for i, (chars, spec, value, width, pad) in enumerate(cases, 1):
             commands += [
                 f"/@ big = [<${spec}>]",
                 f"/eval echo U{i}=$strlen($big)<$left(4 $big)><$right(4 $big)>",
-                f"/@ big = [<$^{quote}{spec}>]",
-                f"/eval echo Q{i}=$strlen($big)<$left(1 $big)><$right(1 $big)>"]
+                f"/@ big = [<$^{chars}{spec}>]",
+                f"/eval echo Q{i}=$strlen($big)<$left(4 $big)><$right(4 $big)>"]
+            if abs(width) <= 64:
+                commands.append(f"/eval echo F{i}=$big")
         commands.append("/@ big = []")
-        output = self.run_commands(*commands)
-        for i, (quote, spec, value, width, pad) in enumerate(cases, 1):
+        output = b"\n" + self.run_commands(*commands)
+        for i, (chars, spec, value, width, pad) in enumerate(cases, 1):
             n = abs(width)
             text = value[:n]
-            text = "<" + (text.ljust(n, pad) if width > 0 else text.rjust(n, pad)) + ">"
-            self.assertIn(b"U%d=%d<%s><%s>\n" % (i, len(text), text[:4].encode(),
-                                                 text[-4:].encode()), output)
-            shown = re.search(rb"\nQ%d=(\d+)<<><>>\n" % i, output)
-            self.assertIsNotNone(shown, f"quoted case {i}: {spec}")
-            self.assertLessEqual(int(shown.group(1)), 2 * (len(text) - 2) + 2)
+            text = text.ljust(n, pad) if width > 0 else text.rjust(n, pad)
+            for tag, shown in (("U", "<" + text + ">"),
+                               ("Q", "<" + quote(text, chars) + ">")):
+                self.assertIn(b"\n%s%d=%d<%s><%s>\n" % (
+                    tag.encode(), i, len(shown), shown[:4].encode(),
+                    shown[-4:].encode()), output, f"case {i}: {spec}")
+            if n <= 64:
+                self.assertIn(b"\nF%d=<%s>\n" % (
+                    i, quote(text, chars).encode()), output)
 
     def test_quoted_widths(self):
         self.run_quoted(
@@ -160,7 +166,7 @@ class ExpandoWidth(unittest.TestCase):
         output = self.run_commands(
             "/alias qt echo Q<$^.[6]1><$^.[-6]*>",
             "/qt a.b cd.e")
-        self.assertIn(b"\nQ<", output)
+        self.assertIn(rb"Q<cd\.e  ><a\.b cd>" + b"\n", output)
 
     def test_huge_widths(self):
         output = self.run_commands(
@@ -195,14 +201,14 @@ class ExpandoWidth(unittest.TestCase):
             f"/@ big = [$[{HUGE}_]v]",
             "/eval echo P1=$strlen($big)<$left(4 $big)><$right(4 $big)>",
             "/@ q = [<$^_big>]",
-            "/eval echo P2=$strlen($q)<$left(1 $q)><$right(1 $q)>",
+            "/eval echo P2=$strlen($q)<$left(5 $q)><$right(5 $q)>",
             "/eval echo P3=$strlen($big)",
             "/@ big = []",
             "/@ q = []")
         self.assertIn(b"P1=%d<abc_><____>\n" % HUGE, output)
-        shown = re.search(rb"\nP2=(\d+)<<><>>\n", output)
-        self.assertIsNotNone(shown)
-        self.assertLessEqual(int(shown.group(1)), 2 * HUGE + 2)
+        # abc, then each of the HUGE - 3 pad characters quoted.
+        self.assertIn(b"\nP2=%d<<abc\\><\\_\\_>>\n" % (2 + 3 + 2 * (HUGE - 3)),
+                      output)
         self.assertIn(b"P3=%d\n" % HUGE, output)
 
 

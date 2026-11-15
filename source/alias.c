@@ -51,7 +51,10 @@ CVS_REVISION(alias_c)
 #define RIGHT_BRACKET ']'
 #define LEFT_PAREN '('
 #define RIGHT_PAREN ')'
-#define DOUBLE_QUOTE '"'
+/*
+ * No DOUBLE_QUOTE for '"' here: modval.h's double_quote() calls through
+ * the function table at index DOUBLE_QUOTE, and expr.c is included below.
+ */
 
 #ifdef WANT_DLL
 #ifdef dll_functions
