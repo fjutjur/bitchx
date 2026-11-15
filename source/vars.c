@@ -712,10 +712,10 @@ void init_variables()
 #ifdef TRANSLATE
 	/*
 	 * The default is no translation, which set_translation() knows by
-	 * the name LATIN_1 and loads no file for; any other name is looked
-	 * up as a table file and, when there is none, clears the setting.
-	 * It is given the variable's own copy, as /SET does, because it
-	 * changes the name in place.
+	 * the name LATIN_1 and loads no file for; any other name it does
+	 * not refuse outright is looked up as a table file and, when there
+	 * is none, clears the setting.  It is given the variable's own
+	 * copy, as /SET does, because it changes the name in place.
 	 */
 	set_string_var(TRANSLATION_VAR, "LATIN_1");
 	set_translation(current_window, get_string_var(TRANSLATION_VAR), 0);
