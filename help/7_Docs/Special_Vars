@@ -33,8 +33,9 @@ variable modifiers available.
                      | '$$'.  With a width, as in $^;[num]variable, the
                      | value is padded or truncated first and quoted
                      | afterwards, so the result can be longer than 'num'.
-                     | Only the listed characters are quoted.  To make a
-                     | value safe to evaluate again, list the backslash too.
+                     | Only the listed characters are quoted.  Before
+                     | evaluating the result again, list the backslash and
+                     | every character that is special in that context.
                      | If $u holds a\;echo Y, then $^;u gives a\\;echo Y,
                      | which still splits at the ; when evaluated, while
                      | $^\^;u gives a\\\;echo Y, which does not.
