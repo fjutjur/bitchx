@@ -177,9 +177,9 @@ int read_file(FILE *help_file, int helpfunc)
 				;
 
 		/*
-		 * A line that starts with a NUL byte has length 0.  A CR
-		 * before the LF is part of the line end, so that a CRLF file
-		 * gives the same topics as an LF one.
+		 * A line that starts with a NUL byte has length 0.  One CR
+		 * at the end of the text read is dropped with the LF, so that
+		 * a CRLF file gives the same topics as an LF one.
 		 */
 		len = strlen(line);
 		if (len && line[len - 1] == '\n')
