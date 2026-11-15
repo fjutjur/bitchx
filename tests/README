@@ -99,8 +99,10 @@ conditions under which each test applies.
    in data/translation and refuses malformed ones and table names that
    are path expressions ("/" or "\", "", "." and ".."), with decoy
    tables where such names would lead (/SET TRANSLATION);
-   translation_name checks the refusal through /SET and /LOAD, and that
-   LATIN_1 and the installed CP437 table are still accepted.
+   translation_name checks the refusal through /SET and /LOAD, that
+   LATIN_1 and the installed CP437 table are still accepted, that the
+   setting reads LATIN_1 (no table) after startup, and that settings
+   files saved with or without it load without an error.
    uzfopen_fd opens plain and compressed files the way /LOAD does and
    checks that no descriptor is left open when a directory, an
    executable or a name not found is refused, or when pipe(), fork() or

@@ -9,7 +9,11 @@ now be refused with a message, before anything is opened, whether it is
 typed or comes from a loaded settings file, and the setting is then
 empty, as after any table that cannot be loaded.  LATIN_1 (no table)
 must still be accepted, and a shipped table must still load by its name,
-in any case.  That a readable table outside the directory is not opened
+in any case.  LATIN_1 is also the default: the client set LATIN1, looked
+for a table of that name at every start and emptied the setting.  A
+settings file with "SET TRANSLATION LATIN_1", "SET -TRANSLATION" or no
+such line, as /SAVEIRC writes them, must load over the default without
+an error.  That a readable table outside the directory is not opened
 is checked by translation_table.c, which can place one there; this test
 cannot write next to the compiled-in directory.
 
@@ -104,6 +108,61 @@ class TranslationName(unittest.TestCase):
         self.assertNotIn(INVALID, printed, printed)
         self.assertNotIn(CANNOT, printed, printed)
         self.assertEqual(value, b"[LATIN_1]")
+
+    def test_default_is_transparent_mode(self):
+        # The default was set as LATIN1, a name looked up as a table file;
+        # none is installed, so every start cleared the setting.  A
+        # lookup that finds nothing always clears it, so the value shows
+        # that none was made.
+        c = self.client
+        printed, value = self.run_set("/set TRANSLATION")
+        self.assertEqual(value, b"[LATIN_1]")
+        shown = re.sub(rb"\x1b\[[0-9;]*m", b"", printed)
+        self.assertIn(b"TRANSLATION LATIN_1", shown, printed)
+        self.assertNotIn(b"has no value", shown, printed)
+        self.assertNotIn(CANNOT, c.output)
+        self.assertNotIn(INVALID, c.output)
+
+    def load_saved(self, line):
+        """/LOAD a settings file over the default, as at startup."""
+        c = self.client
+        _, value = self.run_set("/eval echo default")
+        self.assertEqual(value, b"[LATIN_1]")
+        # /SAVEIRC -SET writes "SET TRANSLATION <name>" for a changed
+        # setting and "SET -TRANSLATION" for an emptied one; /LOAD hides
+        # what the lines print, a change of DISPLAY shows it again.
+        (c.path / "saved").write_bytes(b"SET DISPLAY OFF\nSET DISPLAY ON\n"
+                                       + line + b"\n")
+        return self.run_set(f"/load {c.path / 'saved'}")
+
+    def test_saved_transparent_mode_loads(self):
+        printed, value = self.load_saved(b"SET TRANSLATION LATIN_1")
+        self.assertNotIn(INVALID, printed, printed)
+        self.assertNotIn(CANNOT, printed, printed)
+        self.assertEqual(value, b"[LATIN_1]")
+
+    def test_saved_empty_setting_loads(self):
+        printed, value = self.load_saved(b"SET -TRANSLATION")
+        self.assertNotIn(INVALID, printed, printed)
+        self.assertNotIn(CANNOT, printed, printed)
+        self.assertEqual(value, b"[]")
+
+    def test_saved_file_without_setting_keeps_default(self):
+        printed, value = self.load_saved(b"SET TAB_MAX 8")
+        self.assertNotIn(CANNOT, printed, printed)
+        self.assertEqual(value, b"[LATIN_1]")
+
+    def test_saved_latin1_is_a_table_name(self):
+        # Only the old built-in default used this name; no SAVE writes
+        # it.  It is still the name of a table file, which is not there.
+        directory = translation_path()
+        if any((directory / ("LATIN1" + suffix)).exists()
+               for suffix in ("", ".gz", ".Z", ".z", ".bz2")):
+            report("SKIP", f"a table named LATIN1 is installed in {directory}")
+            return
+        printed, value = self.load_saved(b"SET TRANSLATION LATIN1")
+        self.assertIn(CANNOT + b' "LATIN1" !', printed, printed)
+        self.assertEqual(value, b"[]")
 
     def test_shipped_table_loads(self):
         directory = translation_path()
