@@ -8,19 +8,27 @@
  *
  * A script can point the reader at any file, so the lines themselves are
  * hostile too: a line that starts with a NUL byte must not make the
- * reader look before its buffer; CRLF line ends must not leave a CR in
- * titles or make topics of blank lines; a line is a -RELATED directive
- * only if all eight characters match, a shorter prefix such as -RELATE
- * is a topic, and nothing is copied from past the end of the line; a
- * second -RELATED for a topic replaces the first without leaking it; a
- * line longer than the buffer is cut at the buffer's size and its rest
+ * reader look before its buffer, and the text after a NUL inside a line
+ * is neither a line nor a topic; a CR at the end of the text read for a
+ * line is stripped, so CRLF line ends do not leave a CR in titles or make
+ * topics of blank lines, also where the buffer's edge falls between the
+ * CR and the LF; a line is a -RELATED directive only if all eight
+ * characters match, a shorter prefix such as -RELATE is a topic, and
+ * nothing is copied from past the end of the line; a second -RELATED for
+ * a topic replaces the first without leaking it; a line longer than the
+ * buffer is cut at the buffer's size and its rest
  * skipped, so that the rest of a comment or body line does not become a
- * topic; a read error keeps the index from the last complete read and
- * frees the partial one.
+ * topic, with lines of exactly the buffer's size at the end of the file
+ * with and without LF, a NUL as the last byte that fits, and files of
+ * overlong lines only; a read error, at once, after a topic with body
+ * and -RELATED text, or while the rest of an overlong line is skipped,
+ * keeps the index from the last complete read and frees the partial one.
  * Every allocation the reader makes is counted, and freeing the indexes
  * must bring the count back to zero.  The shipped data/BitchX.help must
- * give the numbers of topics, body lines and bytes that the script
- * counts with awk, sorted by title.
+ * give the numbers of topics and body lines and the total of their bytes
+ * that the script counts with awk, sorted by title; it is not compared
+ * byte for byte.  A null qsort() base and a read before the buffer are
+ * seen only with the sanitizers; the other checks do not need them.
  *
  * The production functions are reached by including chelp.c, linked
  * with the production ircaux.o; the rest of the client is reached
@@ -205,6 +213,9 @@ static void check_line_ends(struct chelp_index *index, int helpfunc)
 	static const char nul_lines[] = "\0leading NUL\nalpha\n one\n\0\n two\n\0";
 	static const char crlf[] = "alpha\r\n one\r\n\r\n#comment\r\n"
 		"beta\r\n two\r\n-RELATED see\r\n\r\ngamma\r";
+	static const char mid_nul[] = "alpha\n one\0 hidden\n two\0\n"
+		"beta\0gamma\n";
+	static const char cr_nul[] = "alpha\n one\r\0 hidden\n";
 	static const char *const one_two[] = { " one", " two", NULL };
 	static const char *const one[] = { " one", NULL };
 	static const char *const two[] = { " two", NULL };
@@ -219,6 +230,20 @@ static void check_line_ends(struct chelp_index *index, int helpfunc)
 	check_topic(index, 0, "alpha", one, NULL);
 	check_topic(index, 1, "beta", two, " see");
 	check_topic(index, 2, "gamma", none, NULL);
+
+	/* The text after a NUL in a line is neither a line nor a topic. */
+	load_bytes(mid_nul, sizeof mid_nul - 1, helpfunc);
+	CHECK(index->size == 2);
+	check_topic(index, 0, "alpha", one_two, NULL);
+	check_topic(index, 1, "beta", none, NULL);
+
+	/*
+	 * A CR is stripped at the end of the text read for the line, also
+	 * when that end is a NUL in the line rather than the LF.
+	 */
+	load_bytes(cr_nul, sizeof cr_nul - 1, helpfunc);
+	CHECK(index->size == 1);
+	check_topic(index, 0, "alpha", one, NULL);
 }
 
 /* -RELATED: all eight characters, nothing from past the line, no leak. */
@@ -317,10 +342,184 @@ static void check_long_lines(struct chelp_index *index, int helpfunc)
 	free(last_cut);
 }
 
+/* A help file built up in memory, which may hold NUL bytes. */
+static char fbuf[8 * BIG_BUFFER_SIZE];
+static size_t flen;
+
+static void add(const char *s, size_t n)
+{
+	CHECK(n <= sizeof fbuf - flen);
+	memcpy(fbuf + flen, s, n);
+	flen += n;
+}
+
+static void add_str(const char *s)
+{
+	add(s, strlen(s));
+}
+
+static void add_rep(int c, size_t n)
+{
+	CHECK(n <= sizeof fbuf - flen);
+	memset(fbuf + flen, c, n);
+	flen += n;
+}
+
+/* Expected lines: lead and n times c, in one of a few fixed slots. */
+static char expect[4][BIG_BUFFER_SIZE + 1];
+
+static const char *rep(int slot, const char *lead, int c, size_t n)
+{
+	size_t llen = strlen(lead);
+
+	CHECK(llen + n < sizeof expect[slot]);
+	memcpy(expect[slot], lead, llen);
+	memset(expect[slot] + llen, c, n);
+	expect[slot][llen + n] = '\0';
+	return expect[slot];
+}
+
+/*
+ * Lines that end at or across the buffer's edge: the line read is the
+ * first BIG_BUFFER_SIZE bytes of the physical line, whatever follows.
+ */
+static void check_buffer_edges(struct chelp_index *index, int helpfunc)
+{
+	const char *alpha[4];
+
+	/*
+	 * CRLF split by the edge: the CR is the last byte that fits, and
+	 * the LF is skipped as the rest of the line; with one byte more,
+	 * both are.
+	 */
+	flen = 0;
+	add_str("alpha\n ");
+	add_rep('g', BIG_BUFFER_SIZE - 2);
+	add_str("\r\n ");
+	add_rep('h', BIG_BUFFER_SIZE - 1);
+	add_str("\r\n next\r\n");
+	load_bytes(fbuf, flen, helpfunc);
+	alpha[0] = rep(0, " ", 'g', BIG_BUFFER_SIZE - 2);
+	alpha[1] = rep(1, " ", 'h', BIG_BUFFER_SIZE - 1);
+	alpha[2] = " next";
+	alpha[3] = NULL;
+	CHECK(index->size == 1);
+	check_topic(index, 0, "alpha", alpha, NULL);
+
+	/* A line of exactly the buffer's size last, without and with LF. */
+	alpha[0] = rep(0, " ", 'i', BIG_BUFFER_SIZE - 1);
+	alpha[1] = NULL;
+	flen = 0;
+	add_str("alpha\n ");
+	add_rep('i', BIG_BUFFER_SIZE - 1);
+	load_bytes(fbuf, flen, helpfunc);
+	CHECK(index->size == 1);
+	check_topic(index, 0, "alpha", alpha, NULL);
+	add_str("\n");
+	load_bytes(fbuf, flen, helpfunc);
+	CHECK(index->size == 1);
+	check_topic(index, 0, "alpha", alpha, NULL);
+
+	/* One byte shorter, the LF fits and ends the file. */
+	alpha[0] = rep(0, " ", 'i', BIG_BUFFER_SIZE - 2);
+	flen = 0;
+	add_str("alpha\n ");
+	add_rep('i', BIG_BUFFER_SIZE - 2);
+	add_str("\n");
+	load_bytes(fbuf, flen, helpfunc);
+	CHECK(index->size == 1);
+	check_topic(index, 0, "alpha", alpha, NULL);
+
+	/*
+	 * A NUL early in an overlong line, and a NUL as the last byte that
+	 * fits: the rest of the line is still skipped.
+	 */
+	alpha[0] = " a";
+	alpha[1] = rep(0, " ", 'j', BIG_BUFFER_SIZE - 2);
+	alpha[2] = NULL;
+	flen = 0;
+	add_str("alpha\n a");
+	add("", 1);
+	add_rep('x', BIG_BUFFER_SIZE + 10);
+	add_str("bogus\n ");
+	add_rep('j', BIG_BUFFER_SIZE - 2);
+	add("", 1);
+	add_str("fake\n");
+	load_bytes(fbuf, flen, helpfunc);
+	CHECK(index->size == 1);
+	check_topic(index, 0, "alpha", alpha, NULL);
+
+	/* Nothing but overlong lines: a comment, a topic and body lines. */
+	alpha[0] = rep(1, " ", 'z', BIG_BUFFER_SIZE - 1);
+	alpha[1] = rep(2, " ", 'w', BIG_BUFFER_SIZE - 1);
+	alpha[2] = NULL;
+	flen = 0;
+	add_str("#");
+	add_rep('x', BIG_BUFFER_SIZE + 10);
+	add_str("\nT");
+	add_rep('y', BIG_BUFFER_SIZE + 10);
+	add_str("\n ");
+	add_rep('z', BIG_BUFFER_SIZE + 10);
+	add_str("\n ");
+	add_rep('w', BIG_BUFFER_SIZE + 10);
+	load_bytes(fbuf, flen, helpfunc);
+	CHECK(index->size == 1);
+	check_topic(index, 0, rep(0, "T", 'y', BIG_BUFFER_SIZE - 1), alpha, NULL);
+
+	/* Only overlong comment and body lines: no topic. */
+	flen = 0;
+	add_str("#");
+	add_rep('x', BIG_BUFFER_SIZE + 10);
+	add_str("\n ");
+	add_rep('z', 3 * BIG_BUFFER_SIZE);
+	add_str("\n");
+	load_bytes(fbuf, flen, helpfunc);
+	check_empty(index);
+}
+
+/*
+ * Write len bytes of contents to the help file and load it, with the
+ * descriptor made write-only when the title fail_at is read.  The stream
+ * is unbuffered, or with bufsize fully buffered in a buffer of that many
+ * bytes, so that the reads after the change fail where the case needs.
+ * The read must fail; read_file()'s status is returned.
+ */
+static int load_failing(const char *contents, size_t len, int helpfunc,
+			const char *fail_at, size_t bufsize)
+{
+	static char iobuf[2 * BIG_BUFFER_SIZE];
+	FILE *fp;
+	int status;
+
+	write_help(contents, len);
+	fp = fopen(path, "r");
+	CHECK(fp);
+	if (bufsize)
+	{
+		CHECK(bufsize <= sizeof iobuf);
+		status = setvbuf(fp, iobuf, _IOFBF, bufsize);
+	}
+	else
+		status = setvbuf(fp, NULL, _IONBF, 0);
+	CHECK(!status);
+	fail_fd = open(path, O_WRONLY);
+	CHECK(fail_fd != -1);
+	fail_fp = fp;
+	fail_title = fail_at;
+	status = read_file(fp, helpfunc);
+	CHECK(ferror(fp));
+	fail_fp = NULL;
+	close(fail_fd);
+	fail_fd = -1;
+	fclose(fp);
+	return status;
+}
+
 /* A read error, at once or after part of the file, keeps the index. */
 static void check_read_error(struct chelp_index *index, int helpfunc, const char *full)
 {
 	static const char partial[] = "omega\n one\n two\nzz\n";
+	static const char related[] = "omega\n one\n two\n-RELATED see\nzz\n more\n";
 	FILE *fp;
 	int status;
 
@@ -334,23 +533,28 @@ static void check_read_error(struct chelp_index *index, int helpfunc, const char
 	fclose(fp);
 	check_full(index);
 
-	write_help(partial, sizeof partial - 1);
-	fp = fopen(path, "r");
-	CHECK(fp);
-	/* Unbuffered, so that the lines after the failure are not read. */
-	status = setvbuf(fp, NULL, _IONBF, 0);
-	CHECK(!status);
-	fail_fd = open(path, O_WRONLY);
-	CHECK(fail_fd != -1);
-	fail_fp = fp;
-	fail_title = "omega";
-	status = read_file(fp, helpfunc);
-	CHECK(ferror(fp));
+	/* After the first title, unbuffered: the rest is not read. */
+	status = load_failing(partial, sizeof partial - 1, helpfunc, "omega", 0);
 	CHECK(status == -1);
-	fail_fp = NULL;
-	close(fail_fd);
-	fail_fd = -1;
-	fclose(fp);
+	check_full(index);
+
+	/* After a topic with body lines and -RELATED text. */
+	status = load_failing(related, sizeof related - 1, helpfunc, "zz", 0);
+	CHECK(status == -1);
+	check_full(index);
+
+	/*
+	 * While the rest of an overlong line is skipped: the first fill of
+	 * the buffer holds "omega\n", the part of the next line that fits
+	 * and ten bytes of its rest, so that the read which fails is the
+	 * one the skipping makes after those ten bytes.
+	 */
+	flen = 0;
+	add_str("omega\n ");
+	add_rep('k', BIG_BUFFER_SIZE + 500);
+	add_str("\nzz\n");
+	status = load_failing(fbuf, flen, helpfunc, "omega", strlen("omega\n") + BIG_BUFFER_SIZE + 10);
+	CHECK(status == -1);
 	check_full(index);
 
 	load_help(partial, helpfunc);
@@ -435,6 +639,7 @@ int main(int argc, char **argv)
 		check_line_ends(index, helpfunc);
 		check_related(index, helpfunc);
 		check_long_lines(index, helpfunc);
+		check_buffer_edges(index, helpfunc);
 		check_read_error(index, helpfunc, full);
 		check_released();
 	}

@@ -133,14 +133,14 @@ bx_utf8_locale() {
     return 1
 }
 
-# bx_need_null_qsort_check WORKDIR FLAGS...
+# bx_null_qsort_stopped WORKDIR FLAGS...
 # A fixture that tests for a null array passed to qsort() is only useful
 # where that call is stopped.  Build a program with FLAGS that passes
 # qsort() a null base and a count of 0, run it with UBSan's halt_on_error,
-# and skip unless a sanitizer report stops it.  The flags are judged by
-# what they do, not by their text: a later -fno-sanitize= can switch off
-# what an earlier -fsanitize= switched on.
-bx_need_null_qsort_check() {
+# and return true if a sanitizer report stops it, false if it runs to the
+# end.  The flags are judged by what they do, not by their text: a later
+# -fno-sanitize= can switch off what an earlier -fsanitize= switched on.
+bx_null_qsort_stopped() {
     bx_canary_dir=$1
     shift
     cat > "$bx_canary_dir/bx-null-qsort.c" <<'EOF'
@@ -165,11 +165,18 @@ EOF
     }
     if ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 \
         "$bx_canary_dir/bx-null-qsort" 2> "$bx_canary_dir/bx-null-qsort.err"; then
-        bx_skip 'this build cannot detect a null qsort() base (no UBSan report for it)'
+        return 1
     fi
     grep -q 'runtime error' "$bx_canary_dir/bx-null-qsort.err" || {
         echo 'The null qsort() canary stopped without a sanitizer report:' >&2
         cat "$bx_canary_dir/bx-null-qsort.err" >&2
         exit 1
     }
+}
+
+# bx_need_null_qsort_check WORKDIR FLAGS...
+# Skip the whole script unless bx_null_qsort_stopped.
+bx_need_null_qsort_check() {
+    bx_null_qsort_stopped "$@" ||
+        bx_skip 'this build cannot detect a null qsort() base (no UBSan report for it)'
 }

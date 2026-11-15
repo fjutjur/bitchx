@@ -4,9 +4,12 @@
 # the run's sanitizer flags (see test_sasl.sh).  The client itself is
 # normally not instrumented, so a script cannot see qsort() given a null
 # array; this can, but only where the flags make such a call stop the
-# program, so the test is skipped where a canary built with the same
-# flags is not stopped.  Run on its own, the script probes for the
-# sanitizers itself.
+# program.  The fixture always runs, and a failure of any case fails the
+# test.  Where a canary built with the same flags is not stopped, a
+# passing run is reported as a skip of the empty-index part, the files
+# without topics, whose null qsort() would not have been seen; the
+# parsing cases need no sanitizer.  Run on its own, the script probes for
+# the sanitizers itself.
 set -eu
 src=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build=$(mktemp -d)
@@ -19,7 +22,8 @@ ${CC:-cc} -DHAVE_CONFIG_H -I"$bx_build_dir/include" -I"$src/include" -dM -E -inc
 grep -q '^#define WANT_CHELP ' "$build/macros" || bx_skip 'WANT_CHELP is off in include/config.h'
 bx_sanitizers "$build"
 flags="${CFLAGS:--O1 -g -fno-omit-frame-pointer} $BX_SAN_CFLAGS $BX_SAN_GLOBALS_OFF"
-bx_need_null_qsort_check "$build" $flags
+qsort_checked=yes
+bx_null_qsort_stopped "$build" $flags || qsort_checked=no
 ${CC:-cc} $flags -DHAVE_CONFIG_H -I"$bx_build_dir/include" -I"$src/include" -ffunction-sections -fdata-sections \
     -c "$src/source/ircaux.c" -o "$build/ircaux.o"
 ${CC:-cc} $flags -DHAVE_CONFIG_H -I"$bx_build_dir/include" -I"$src/include" -ffunction-sections -fdata-sections \
@@ -39,3 +43,6 @@ counts=$(LC_ALL=C awk '
 # A UBSan report must stop the fixture, also when run outside run.sh.
 ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
     "$build/chelp_index" "$build/help" "$shipped" $counts
+if [ "$qsort_checked" = no ]; then
+    bx_skip 'all cases passed, but this build cannot detect a null qsort() base (no UBSan report for it), so the files without topics are not checked for one'
+fi
