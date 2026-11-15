@@ -155,26 +155,53 @@ int read_file(FILE *help_file, int helpfunc)
 	char line[BIG_BUFFER_SIZE + 1];
 	int item_number = 0;
 	int topic = -1;
-	struct chelp_index *index = helpfunc ? &script_help : &bitchx_help;
+	struct chelp_index *current = helpfunc ? &script_help : &bitchx_help;
+	struct chelp_index loaded = { 0, NULL }, *index = &loaded;
 
-	free_index(index);
-
-	while (fgets(line, sizeof line, help_file))
+	for (;;)
 	{
-		size_t len = strlen(line);
-		if (line[len - 1] == '\n')
-			line[len - 1] = '\0';
+		size_t len;
+		int c;
+
+		/*
+		 * fgets() writes the last byte of the buffer only when it
+		 * fills it.  The rest of a line that does not fit is skipped,
+		 * so that it is not read as a line of its own: the rest of a
+		 * comment or body line would become a topic.
+		 */
+		line[sizeof line - 1] = '\n';
+		if (!fgets(line, sizeof line, help_file))
+			break;
+		if (!line[sizeof line - 1] && line[sizeof line - 2] != '\n')
+			while ((c = getc(help_file)) != EOF && c != '\n')
+				;
+
+		/*
+		 * A line that starts with a NUL byte has length 0.  One CR
+		 * at the end of the text read is dropped with the LF, so that
+		 * a CRLF file gives the same topics as an LF one.
+		 */
+		len = strlen(line);
+		if (len && line[len - 1] == '\n')
+			line[--len] = '\0';
+		if (len && line[len - 1] == '\r')
+			line[--len] = '\0';
 
 		if (!*line || *line == '#')
 			continue;
 
 		if (*line != ' ') /* we got a topic copy to topic */
 		{
-			if (!my_strnicmp(line, "-RELATED", 7))
+			/*
+			 * All eight characters of -RELATED must match, so that
+			 * the text after them is within the line.  A second
+			 * -RELATED for the same topic replaces the first.
+			 */
+			if (!my_strnicmp(line, "-RELATED", 8))
 			{
 				if (topic > -1)
 				{
-					index->entries[topic].relates = m_strdup(line+8);
+					malloc_strcpy(&index->entries[topic].relates, line + 8);
 				}
 			}
 			else
@@ -200,6 +227,19 @@ int read_file(FILE *help_file, int helpfunc)
 	}
 
 	index->size = topic + 1;
+
+	/*
+	 * A read error ends the loop like the end of the file.  The partial
+	 * index is dropped and the one from the last complete read kept.
+	 */
+	if (ferror(help_file))
+	{
+		free_index(index);
+		return -1;
+	}
+	free_index(current);
+	*current = loaded;
+	index = current;
 
 	/* No topic gives no array, and qsort() must not be passed NULL. */
 	if (index->size)

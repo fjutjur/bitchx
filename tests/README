@@ -116,9 +116,16 @@ conditions under which each test applies.
    width code), identd-request, test_sasl, ban_masks (ban masks
    made from hostile nicks, users and hosts), botlink_args (bot link
    handlers), help_pager.py and help_show (/EHELP and show_help()),
-   chelp_index (the /BHELP and $help() files with and without topics;
-   skipped where the build cannot detect a null array passed to
-   qsort() or WANT_CHELP is off),
+   chelp_index (the /BHELP and $help() files with and without topics,
+   NUL bytes at the start of and inside lines, CRLF line ends, also
+   split by the buffer's edge, -RELATED and shorter prefixes of it,
+   repeated -RELATED, lines of and beyond the reader's buffer size,
+   read errors at once, after part of the file and while the rest of
+   an overlong line is skipped, with every allocation counted;
+   data/BitchX.help against topic, line and byte counts made with awk;
+   skipped where WANT_CHELP is off.  Where the build cannot detect a
+   null array passed to qsort(), all cases still run and must pass, and
+   the test then reports a skip for that check alone),
    splitw and word_functions (the word splitter behind $sort(),
    $uniq(), $common() and the like, with empty quoted words, tabs and
    stray quotes), sort_words ($sort() and $numsort() on lists of no
