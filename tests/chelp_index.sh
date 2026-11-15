@@ -24,6 +24,18 @@ ${CC:-cc} $flags -DHAVE_CONFIG_H -I"$bx_build_dir/include" -I"$src/include" -ffu
     -c "$src/source/ircaux.c" -o "$build/ircaux.o"
 ${CC:-cc} $flags -DHAVE_CONFIG_H -I"$bx_build_dir/include" -I"$src/include" -ffunction-sections -fdata-sections \
     "$src/tests/chelp_index.c" "$build/ircaux.o" -Wl,--gc-sections -o "$build/chelp_index"
+# The shipped help file, counted the plain way: a topic is a line that is
+# not empty and starts with neither a space, # nor -RELATED; a body line
+# starts with a space and follows a topic.  Bytes are those of titles,
+# body lines and -RELATED text without the line end.
+shipped="$src/data/BitchX.help"
+counts=$(LC_ALL=C awk '
+    { sub(/\r$/, "") }
+    $0 == "" || /^#/ { next }
+    /^ / { if (t) { n++; b += length($0) } next }
+    toupper(substr($0, 1, 8)) == "-RELATED" { if (t) b += length($0) - 8; next }
+    { t++; b += length($0) }
+    END { print t + 0, n + 0, b + 0 }' "$shipped")
 # A UBSan report must stop the fixture, also when run outside run.sh.
 ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
-    "$build/chelp_index" "$build/help"
+    "$build/chelp_index" "$build/help" "$shipped" $counts
