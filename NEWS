@@ -9,7 +9,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-─── FJUTJUR-2.3.2 (unreleased) ────────────────────────────── ── ─ ─
+─── FJUTJUR-2.3.2 (2026-11-16) ────────────────────────────── ── ─ ─
  Fixed
 
  - $^c called the wrong function, which read outside the value and
