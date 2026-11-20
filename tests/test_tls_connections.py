@@ -352,7 +352,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         p = Peer(ctx)
         c = Client(home)
         c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
-        c.wait(b"certificate verification failed")
+        c.wait(f"TLS: refusing 127.0.0.1:{p.port}: ".encode())
         c.stop()
         p.close()
         assert not p.data, p.data
@@ -400,13 +400,14 @@ commonName=supplied
         subprocess.run(["openssl", "ca", "-batch", "-config", str(config), "-in", str(csr),
                         "-out", str(expired), "-startdate", "20000101000000Z", "-enddate",
                         "20000102000000Z"], check=True, capture_output=True)
-        for invalid, trust in ((wrong, wrong), (expired, cert)):
+        for invalid, trust, reason in ((wrong, wrong, b"IP address mismatch"),
+                                       (expired, cert, b"certificate has expired")):
             bad_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             bad_ctx.load_cert_chain(invalid, key)
             p = Peer(bad_ctx)
             c = Client(home, cert=trust)
             c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
-            c.wait(b"certificate verification failed")
+            c.wait(f"TLS: refusing 127.0.0.1:{p.port}: ".encode() + reason)
             c.stop()
             p.close()
             assert not p.data, p.data
@@ -518,20 +519,45 @@ commonName=supplied
         print("PASS ACCEPT cannot bypass corrupt or unreadable trust storage")
 
         # Expiry is not an unknown identity. Even -ADD cannot quick-accept it.
+        # The refusal names the pin command instead, and a pin of the expired
+        # certificate is honoured, whether its issuer is trusted or unknown.
         expired_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         expired_ctx.load_cert_chain(expired, key)
-        for trust in (cert, None):
+        # openssl ca puts a text dump before the PEM block
+        expired_pem = expired.read_text()
+        expired_pem = expired_pem[expired_pem.index("-----BEGIN CERTIFICATE-----"):]
+        expired_fp = hashlib.sha256(ssl.PEM_cert_to_DER_cert(expired_pem)).hexdigest()
+        shown_fp = ":".join(expired_fp[i:i + 2] for i in range(0, 64, 2)).upper()
+        for trust, reason in ((cert, b": certificate has expired"), (None, b" (also expired)")):
             p = Peer(expired_ctx)
+            port = p.port
             c = Client(home, cert=trust)
-            c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
-            c.wait(b"certificate verification failed")
+            c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
+            c.wait(b"TLS: a pin trusts this exact certificate, expired or not;")
+            c.send("/echo expired-refusal-done")
+            c.wait(b"expired-refusal-done")
+            refusal = bytes(c.output)
+            assert reason in refusal, refusal
+            assert f"TLS: fingerprint {shown_fp}".encode() in refusal, refusal
+            assert f"TLS: to connect anyway, pin it: /TLS PIN 127.0.0.1:{port} <fingerprint>".encode() \
+                in refusal, refusal
+            assert b"/TLS ACCEPT" not in refusal, refusal
             assert p.done.wait(6) and not p.data
-            c.send(f"/TLS ACCEPT 127.0.0.1:{p.port} -ADD")
+            p.close()
+            c.send(f"/TLS ACCEPT 127.0.0.1:{port} -ADD")
             c.wait(b"this failure cannot use /TLS ACCEPT")
             assert not pins.exists()
+            c.send(f"/TLS PIN 127.0.0.1:{port} {expired_fp}")
+            c.wait(b"TLS: pinned: added")
+            p = Peer(expired_ctx, port=port)
+            c.send(f"/server 127.0.0.1:+{port}:expired-secret")
+            assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+            assert b"PASS expired-secret\r\n" in p.data
+            c.wait(b"certificate matches the pinned fingerprint")
             c.stop()
             p.close()
-        print("PASS expired certificates cannot use first-use acceptance")
+            pins.unlink()
+        print("PASS expired certificates cannot use first-use acceptance; their refusal names /TLS PIN, which connects")
 
         # Two pending requests for the same host must not select each other.
         # Keep fingerprint PIN coverage too; it shares the editor with ACCEPT.
@@ -587,7 +613,7 @@ commonName=supplied
             ("*certificate verified*", "disconnect 1", True),
             ("*certificate verified*", "disconnect 1;server -delete 1", True),
             ("*connected using*", "disconnect 1;server -delete 1", True),
-            ("*certificate verification failed*", "disconnect 1;server -delete 1", False),
+            ("*TLS: refusing*", "disconnect 1;server -delete 1", False),
             ("*certificate verified*", "disconnect 1;server -delete 1;server -add 127.0.0.1:+1", True),
         ]
         for pattern, action, trusted in cases:

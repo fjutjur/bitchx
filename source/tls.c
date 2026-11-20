@@ -1149,7 +1149,9 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 	char *path;
 	X509 *cert;
 	long vr;
-	int pin, acceptable, ok = 0;
+	int pin, acceptable, ok = 0, nb, na;
+	int dated = 0;	/* 1 expired, 2 not yet valid or unreadable dates */
+	const char *also = "";
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
 	cert = SSL_get1_peer_certificate(ssl);
@@ -1168,13 +1170,41 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 		return 0;
 	}
 	vr = SSL_get_verify_result(ssl);
+	/* each date is compared once, so ACCEPT and the message agree */
+	nb = X509_cmp_current_time(X509_get0_notBefore(cert));
+	na = X509_cmp_current_time(X509_get0_notAfter(cert));
 	/* ACCEPT is for unknown identities, not every possible TLS failure. */
 	acceptable = (vr == X509_V_OK || vr == X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT ||
 		vr == X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN || vr == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT ||
 		vr == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY || vr == X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE ||
 		vr == X509_V_ERR_HOSTNAME_MISMATCH || vr == X509_V_ERR_IP_ADDRESS_MISMATCH) &&
-		X509_cmp_current_time(X509_get0_notBefore(cert)) < 0 &&
-		X509_cmp_current_time(X509_get0_notAfter(cert)) > 0;
+		nb < 0 && na > 0;
+	/*
+	 * For the message only.  OpenSSL reports one verification error; for
+	 * a self-signed or unknown-issuer certificate that has also expired
+	 * that can be the issuer error alone, and the user must see why ACCEPT
+	 * is not offered.
+	 */
+	if (vr == X509_V_ERR_CERT_HAS_EXPIRED)
+		dated = 1;
+	else if (vr == X509_V_ERR_CERT_NOT_YET_VALID || vr == X509_V_ERR_ERROR_IN_CERT_NOT_BEFORE_FIELD ||
+		 vr == X509_V_ERR_ERROR_IN_CERT_NOT_AFTER_FIELD)
+		dated = 2;
+	else if (vr != X509_V_OK && na < 0)
+	{
+		dated = 1;
+		also = " (also expired)";
+	}
+	else if (vr != X509_V_OK && nb > 0)
+	{
+		dated = 2;
+		also = " (also not yet valid)";
+	}
+	else if (vr != X509_V_OK && (!na || !nb))
+	{
+		dated = 2;
+		also = " (also unreadable validity dates)";
+	}
 	X509_free(cert);
 	tls_format_fingerprint(fp, fps);
 	tls_hostport(hp, sizeof hp, host, port);
@@ -1190,7 +1220,7 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 			break;
 		case -1:
 			say("TLS: refusing %s:%d: the certificate does not match the pinned fingerprint in %s", host, port, path);
-			say("TLS: the server's certificate fingerprint is %s", fps);
+			say("TLS: fingerprint %s", fps);
 			say("TLS: the server may have changed its certificate, or someone may be intercepting the connection");
 			say("TLS: check the new fingerprint with a source you trust before you change the pin:");
 			say("TLS: /TLS PIN %s <fingerprint> adds it, /TLS UNPIN %s <old fingerprint> removes the old one", hp, hp);
@@ -1205,19 +1235,22 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 				ok = 1;
 				break;
 			}
-			say("TLS: refusing %s:%d: certificate verification failed: %s", host, port, X509_verify_cert_error_string(vr));
+			say("TLS: refusing %s:%d: %s%s", host, port, X509_verify_cert_error_string(vr), also);
 			if (vr == X509_V_ERR_HOSTNAME_MISMATCH)
 				say("TLS: %s may be a round-robin name: connect to one server by its own name", host);
-			say("TLS: the server's certificate fingerprint is %s", fps);
-			say("TLS: this identity is not verified; checking the fingerprint with its operators is safer than first-use trust");
-			say("TLS: pin an independently checked fingerprint with /TLS PIN %s <fingerprint>", hp);
+			say("TLS: fingerprint %s", fps);
+			say("TLS: to connect anyway, pin it: /TLS PIN %s <fingerprint>", hp);
+			/* case 1 above: a matching pin is accepted whatever vr says */
+			say("TLS: a pin trusts this exact certificate%s; check it with the operators if you can",
+				acceptable ? "" : !dated ? " despite this error" :
+				dated == 1 ? ", expired or not" : ", whatever its dates");
 			break;
 	}
 	if (!ok && pin != -2)
 	{
 		if (acceptable)
-			say("TLS: to trust and remember %s: /TLS ACCEPT %s%s",
-				pin == -1 ? "this additional certificate (keeping existing pins)" : "this certificate", hp, pin == -1 ? " -ADD" : "");
+			say("TLS: to trust and remember it %s: /TLS ACCEPT %s%s",
+				pin == -1 ? "as well, keeping the old pins" : "without checking", hp, pin == -1 ? " -ADD" : "");
 		tls_note_refusal(host, port, fp, acceptable);
 	}
 	new_free(&path);
