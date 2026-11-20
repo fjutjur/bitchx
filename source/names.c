@@ -1327,6 +1327,7 @@ void BX_rename_nick(char *old_nick, char *new_nick, int server)
 {
 	register ChannelList *chan;
 	register NickList *tmp;
+	NickList *stale;
 	int t = 0;
 		
 	
@@ -1355,6 +1356,21 @@ void BX_rename_nick(char *old_nick, char *new_nick, int server)
 				check_orig_nick(new_nick);
 				xterm_settitle();
 				malloc_strcpy(&tmp->nick, new_nick);
+				/*
+				 * A server may rename a user onto a nick already listed
+				 * here, which would leave two entries for it and count
+				 * both.  The sender of the NICK is the one the server now
+				 * knows by that name: drop the entry it replaces.
+				 */
+				if ((stale = find_nicklist_in_channellist(new_nick, chan, REMOVE_FROM_LIST)))
+				{
+					new_free(&stale->nick);
+					new_free(&stale->host);
+					new_free(&stale->ip);
+					new_free(&stale->server);
+					new_free((char **)&stale);
+					chan->totalnicks--;
+				}
 				add_nicklist_to_channellist(tmp, chan);
 			}
 		}

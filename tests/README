@@ -112,7 +112,8 @@ conditions under which each test applies.
    (DCC CHAT lines) with write faults injected; exec_write_hook.py covers
    the write to an /EXEC process.
  - Parsing of hostile input: network_regression (malformed and overlong
-   server lines, ANSI expansion), display-boundaries (screen and UTF-8
+   server lines, ANSI expansion), channel_state_duplicates (a NICK onto
+   a listed nick, a mask repeated in 367 or 348 replies), display-boundaries (screen and UTF-8
    width code), identd-request, test_sasl, ban_masks (ban masks
    made from hostile nicks, users and hosts), botlink_args (bot link
    handlers), help_pager.py and help_show (/EHELP and show_help()),

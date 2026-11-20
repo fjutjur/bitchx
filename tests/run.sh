@@ -117,6 +117,7 @@ for test in private_file download_file display-boundaries identd-request test_sa
 done
 run sh tests/socks_io.sh
 run python3 tests/network_regression.py "$client"
+run python3 tests/channel_state_duplicates.py "$client"
 run python3 tests/server_hook_identity.py "$client"
 run python3 tests/server_high_fd.py "$client"
 run sh tests/resolver_bounds.sh
