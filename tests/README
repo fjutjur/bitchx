@@ -153,7 +153,8 @@ conditions under which each test applies.
    range of long.
  - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
    client structures give their value and do not grow the client),
-   expando_width (the $[N] width of a variable expansion, also with $^
+   window_levels (/WINDOW LEVEL with DEBUG across two windows, on a
+   full-screen client on a pseudo-terminal), expando_width (the $[N] width of a variable expansion, also with $^
    quoting, with widths too large for the stack), expando_quote (what
    $^c quoting gives, with and without a width, on values of several
    MB; every call through the module table uses a table index).

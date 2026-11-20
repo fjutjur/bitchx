@@ -267,9 +267,7 @@ BUILT_IN_COMMAND(lastlog)
 {
 	int	cnt,
 		from = 0,
-		p,
 		i,
-		level = 0,
 		msg_level,
 		len,
 		mask = 0,
@@ -278,6 +276,14 @@ BUILT_IN_COMMAND(lastlog)
 		reverse = 0,
 		time_log = 1,
 		remove = 0;
+	/*
+	 * Counts the numeric arguments, then holds the window's lastlog
+	 * level until it is put back.  It keeps the low 32 bits, as the
+	 * int it was did, but does not sign-extend DEBUG (bit 31).
+	 */
+	unsigned int	level = 0;
+	/* doubled up to DEBUG (bit 31): signed, that overflowed */
+	unsigned int	p;
 
 	Lastlog *start_pos;
 	char	*match = NULL,
