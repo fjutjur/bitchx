@@ -2270,7 +2270,7 @@ BUILT_IN_FUNCTION(function_common, word)
  * given two sets of words, separated by a forward-slash '/', returns
  * all words that are not found in both sets
  * EX: $diff(one two three / buckle my two shoe)
- * returns "one two three buckle my shoe"
+ * returns "one three buckle my shoe"
  */
 BUILT_IN_FUNCTION(function_diff, word)
 {
