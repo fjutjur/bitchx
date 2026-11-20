@@ -7,10 +7,12 @@ or a whole structure, must give its value and must not leave the string
 it was built in allocated: a script that polls a field would otherwise
 grow the client without bound.
 """
+import re
+import socket
 import subprocess
 import unittest
 
-from compat import resident_kb
+from compat import long_bits, resident_kb
 import network_regression
 from network_regression import Client  # consumes binary path from argv
 
@@ -91,6 +93,57 @@ class StructRead(unittest.TestCase):
         self.assertEqual(self.echoed("CHANNELS", "$SERVER(0)->CHANNEL"), "#x")
         self.assertEqual(self.echoed("SET", "$WINDOW()->PROMPT[bx]"), "bx")
         self.assertEqual(self.echoed("GET", "$WINDOW()->PROMPT"), "bx")
+
+    def test_unsigned_int_fields(self):
+        # Fields over unsigned int members were read as int: bit 31 read
+        # negative.  A value read can be written back: 0 to 4294967295 in
+        # its positive spelling, also where long is 32 bits.
+        for n, value in enumerate(("7", "2147483648", "4294967295")):
+            self.assertEqual(self.echoed(f"POS{n}", f"$NICK(peer)->FLOODCOUNT[{value}]"), value)
+        self.assertEqual(self.echoed("PUB", "$NICK(peer)->STAT_PUB[2147483648]"), "2147483648")
+        self.assertIn("4294967295", self.echoed("NICK", "$NICK(peer)->").split(","))
+        # Every other write gives what it gave as an int row: my_atol()
+        # (strtol, base 0) saturating at the bounds of long, then the low
+        # 32 bits.  An empty write leaves the field alone.
+        bits = long_bits(network_regression.BINARY)
+        long_max, long_min = 2 ** (bits - 1) - 1, -2 ** (bits - 1)
+
+        def as_int_row(n):
+            return str(min(max(n, long_min), long_max) % 2 ** 32)
+
+        writes = {"-1": "4294967295", "-2147483648": "2147483648", "0x10": "16", "010": "8",
+                  "12abc": "12", "abc": "0",
+                  "-3000000000": as_int_row(-3000000000), "-4294967295": as_int_row(-4294967295),
+                  "4294967296": as_int_row(4294967296),
+                  "99999999999999999999": as_int_row(99999999999999999999),
+                  "-99999999999999999999": as_int_row(-99999999999999999999)}
+        for n, (value, want) in enumerate(writes.items()):
+            self.assertEqual(self.echoed(f"OTHER{n}", f"$NICK(peer)->KICKCOUNT[{value}]"), want, value)
+        self.assertEqual(self.echoed("KEEP", "$NICK(peer)->KICKCOUNT[5]"), "5")
+        self.assertEqual(self.echoed("EMPTY", "$NICK(peer)->KICKCOUNT[]"), "5")
+        # A peer's DCC SEND offer of a file between 2 and 4 GiB, being
+        # fetched; nothing is sent.  It is closed after: /QUIT with a DCC
+        # open asks first.
+        c = self.client
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+        c.send(f":peer!pu@ph PRIVMSG bxreview :\x01DCC SEND big.bin 2130706433 {port} 3000000000\x01\r\n"
+               .encode())
+        c.barrier("offered")
+        c.command("/dcc get peer big.bin")
+        try:
+            conn, _ = listener.accept()
+            self.addCleanup(conn.close)
+            item = self.echoed("ITEM", "$dccitem(1)")
+            fd = re.search(r" #(\d+) ", item).group(1)
+            self.assertEqual(self.echoed("SIZE", f"$DCC({fd})->FILESIZE"), "3000000000")
+            self.assertIn("3000000000", self.echoed("DCC", f"$DCC({fd})->").split(","))
+        finally:
+            c.command("/dcc close get peer")
 
     def read_loop(self, tag):
         c = self.client

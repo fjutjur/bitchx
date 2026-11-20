@@ -28,6 +28,7 @@ extern char *after_expando(char *, int, int *);
 #define CHARNUM_TYPE_VAR	7	/* a char used as a number, read only */
 #define TIME_TYPE_VAR		8	/* time_t: as int, only its low half */
 #define ULONG_TYPE_VAR		9	/* unsigned long: as int, only its low half */
+#define UINT_TYPE_VAR		10	/* unsigned int: as int, bit 31 read negative */
 
 #define VAR_READ_WRITE		0
 #define VAR_READ_ONLY		1
@@ -192,22 +193,22 @@ static LookupStruct dcc_struct[] = {
 	{ "ENCRYPT",		0,				EMPTY_TYPE_VAR , VAR_READ_ONLY },
 	{ "FILENAME",		offsetof(DCC_int, filename),	STR_TYPE_VAR , VAR_READ_ONLY },
 	{ "OTHERNAME",		offsetof(DCC_int, othername),	STR_TYPE_VAR , VAR_READ_ONLY },
-	{ "BYTES_READ",		offsetof(DCC_int, bytes_read),	INT_TYPE_VAR , VAR_READ_ONLY },
-	{ "BYTES_SENT",		offsetof(DCC_int, bytes_sent),	INT_TYPE_VAR , VAR_READ_ONLY },
-	{ "START_OFFSET",	offsetof(DCC_int, transfer_orders.byteoffset), INT_TYPE_VAR , VAR_READ_ONLY },
-	{ "FILESIZE",		offsetof(DCC_int, filesize),	INT_TYPE_VAR , VAR_READ_ONLY },
-	{ "PACKETS",		offsetof(DCC_int, packets),	INT_TYPE_VAR , VAR_READ_ONLY },
+	{ "BYTES_READ",		offsetof(DCC_int, bytes_read),	UINT_TYPE_VAR , VAR_READ_ONLY },
+	{ "BYTES_SENT",		offsetof(DCC_int, bytes_sent),	UINT_TYPE_VAR , VAR_READ_ONLY },
+	{ "START_OFFSET",	offsetof(DCC_int, transfer_orders.byteoffset), UINT_TYPE_VAR , VAR_READ_ONLY },
+	{ "FILESIZE",		offsetof(DCC_int, filesize),	UINT_TYPE_VAR , VAR_READ_ONLY },
+	{ "PACKETS",		offsetof(DCC_int, packets),	UINT_TYPE_VAR , VAR_READ_ONLY },
 	{ "BLOCKSIZE",		offsetof(DCC_int, blocksize),	INT_TYPE_VAR , VAR_READ_ONLY },
 	{ "DCC_FAST",		offsetof(DCC_int, dcc_fast),	INT_TYPE_VAR , VAR_READ_ONLY },
 	{ "REMPORT",		offsetof(DCC_int, remport),	USHORT_TYPE_VAR , VAR_READ_ONLY },
 	{ "LOCALPORT",		offsetof(DCC_int, localport),	USHORT_TYPE_VAR , VAR_READ_ONLY },
-	{ "DCCNUM",		offsetof(DCC_int, dccnum),	INT_TYPE_VAR , VAR_READ_ONLY },
+	{ "DCCNUM",		offsetof(DCC_int, dccnum),	UINT_TYPE_VAR , VAR_READ_ONLY },
 	{ NULL,			0, 				0, 0}
 };
 
 static LookupStruct win_struct[] = {
 	{ "NAME",		offsetof(Window, name),		STR_TYPE_VAR , VAR_READ_ONLY },
-	{ "REFNUM",		offsetof(Window, refnum),	INT_TYPE_VAR , VAR_READ_ONLY },
+	{ "REFNUM",		offsetof(Window, refnum),	UINT_TYPE_VAR , VAR_READ_ONLY },
 	{ "SERVER",		offsetof(Window, server),	INT_TYPE_VAR , VAR_READ_ONLY },
 	{ "TOP",		offsetof(Window, top),		INT_TYPE_VAR , VAR_READ_ONLY },
 	{ "BOTTOM",		offsetof(Window, bottom),	INT_TYPE_VAR , VAR_READ_ONLY },
@@ -240,57 +241,57 @@ static LookupStruct nicklist_struct[] = {
 	{ "HOST",		offsetof(NickList, host),	STR_TYPE_VAR , VAR_READ_ONLY }, 
 	{ "IP",			offsetof(NickList, ip),		STR_TYPE_VAR , VAR_READ_WRITE }, 
 	{ "SERVER",		offsetof(NickList, server),	STR_TYPE_VAR , VAR_READ_ONLY }, 
-	{ "IP_COUNT",		offsetof(NickList, ip_count),	INT_TYPE_VAR , VAR_READ_ONLY },
+	{ "IP_COUNT",		offsetof(NickList, ip_count),	UINT_TYPE_VAR , VAR_READ_ONLY },
 
 	{ "USERLIST",		offsetof(NickList, userlist),	SPECIAL_TYPE_VAR , VAR_READ_ONLY },
 	{ "SHITLIST",		offsetof(NickList, shitlist),	SPECIAL_TYPE_VAR , VAR_READ_ONLY },
 
-	{ "FLAGS",		offsetof(NickList, flags),	INT_TYPE_VAR , VAR_READ_ONLY },
+	{ "FLAGS",		offsetof(NickList, flags),	UINT_TYPE_VAR , VAR_READ_ONLY },
 
 	{ "IDLE_TIME",		offsetof(NickList, idle_time),	TIME_TYPE_VAR , VAR_READ_WRITE },
 
-	{ "FLOODCOUNT",		offsetof(NickList, floodcount),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "FLOODCOUNT",		offsetof(NickList, floodcount),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "FLOODTIME",		offsetof(NickList, floodtime),	TIME_TYPE_VAR , VAR_READ_WRITE },
 
-	{ "NICKCOUNT",		offsetof(NickList, nickcount),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "NICKCOUNT",		offsetof(NickList, nickcount),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "NICKTIME",		offsetof(NickList, nicktime),	TIME_TYPE_VAR , VAR_READ_WRITE },
 
-	{ "KICKCOUNT",		offsetof(NickList, kickcount),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "KICKCOUNT",		offsetof(NickList, kickcount),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "KICKTIME",		offsetof(NickList, kicktime),	TIME_TYPE_VAR , VAR_READ_WRITE },
 
-	{ "JOINCOUNT",		offsetof(NickList, joincount),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "JOINCOUNT",		offsetof(NickList, joincount),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "JOINTIME",		offsetof(NickList, jointime),	TIME_TYPE_VAR , VAR_READ_WRITE },
 
 
-	{ "DOPCOUNT",		offsetof(NickList, dopcount),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "DOPCOUNT",		offsetof(NickList, dopcount),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "DOPTIME",		offsetof(NickList, doptime),	TIME_TYPE_VAR , VAR_READ_WRITE },
 
-	{ "BANCOUNT",		offsetof(NickList, bancount),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "BANCOUNT",		offsetof(NickList, bancount),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "BANTIME",		offsetof(NickList, bantime),	TIME_TYPE_VAR , VAR_READ_WRITE },
 
 	{ "CREATED",		offsetof(NickList, created),	TIME_TYPE_VAR , VAR_READ_ONLY },
 
 
-	{ "STAT_KICKS", 	offsetof(NickList, stat_kicks),INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_DOPS",		offsetof(NickList, stat_dops),	INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_OPS",		offsetof(NickList, stat_ops),	INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_HOPS",		offsetof(NickList, stat_hops),	INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_DHOPS",		offsetof(NickList, stat_dhops),INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_EBAN",		offsetof(NickList, stat_eban),	INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_UNEBAN",	offsetof(NickList, stat_uneban),INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_BANS",		offsetof(NickList, stat_bans),	INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_UNBANS",	offsetof(NickList, stat_unbans),INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_NICKS",		offsetof(NickList, stat_nicks),INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_PUB",		offsetof(NickList, stat_pub),	INT_TYPE_VAR , VAR_READ_WRITE },
-	{ "STAT_TOPICS",	offsetof(NickList, stat_topics),INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_KICKS", 	offsetof(NickList, stat_kicks),UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_DOPS",		offsetof(NickList, stat_dops),	UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_OPS",		offsetof(NickList, stat_ops),	UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_HOPS",		offsetof(NickList, stat_hops),	UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_DHOPS",		offsetof(NickList, stat_dhops),UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_EBAN",		offsetof(NickList, stat_eban),	UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_UNEBAN",	offsetof(NickList, stat_uneban),UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_BANS",		offsetof(NickList, stat_bans),	UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_UNBANS",	offsetof(NickList, stat_unbans),UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_NICKS",		offsetof(NickList, stat_nicks),UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_PUB",		offsetof(NickList, stat_pub),	UINT_TYPE_VAR , VAR_READ_WRITE },
+	{ "STAT_TOPICS",	offsetof(NickList, stat_topics),UINT_TYPE_VAR , VAR_READ_WRITE },
 
-	{ "SENT_REOP",		offsetof(NickList, sent_reop),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "SENT_REOP",		offsetof(NickList, sent_reop),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "SENT_REOP_TIME",	offsetof(NickList, sent_reop_time),TIME_TYPE_VAR , VAR_READ_WRITE },
-	{ "SENT_VOICE",		offsetof(NickList, sent_voice),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "SENT_VOICE",		offsetof(NickList, sent_voice),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "SENT_VOICE_TIME",	offsetof(NickList, sent_voice_time),TIME_TYPE_VAR , VAR_READ_WRITE },
-	{ "SENT_DEOP",		offsetof(NickList, sent_deop),	INT_TYPE_VAR , VAR_READ_WRITE },
+	{ "SENT_DEOP",		offsetof(NickList, sent_deop),	UINT_TYPE_VAR , VAR_READ_WRITE },
 	{ "SENT_DEOP_TIME",	offsetof(NickList, sent_deop_time),TIME_TYPE_VAR , VAR_READ_WRITE },
-	{ "NEED_USERHOST",	offsetof(NickList, need_userhost), INT_TYPE_VAR , VAR_READ_ONLY },
+	{ "NEED_USERHOST",	offsetof(NickList, need_userhost), UINT_TYPE_VAR , VAR_READ_ONLY },
 	{ NULL,			0, 				0, 0}
 };
 
@@ -441,6 +442,28 @@ static inline void set_offset_int(void *tmp, int offset, int val)
 	*ptr = val;
 }
 
+/*
+ * A value for an unsigned int field, parsed as the int rows these were
+ * with my_atol().  Where long is 32 bits that stops at LONG_MAX, below
+ * UINT_MAX, so a value read from the field could not be written back:
+ * a positive value up to UINT_MAX is then taken whole.  Every other
+ * input (negative, out of range, not a number) gives what it gave.
+ */
+static unsigned int parse_uint(const char *arg)
+{
+	long l = my_atol(arg);
+	unsigned long ul;
+
+	if (l == LONG_MAX)
+	{
+		errno = 0;
+		ul = strtoul(arg, NULL, 0);
+		if (!errno && ul <= UINT_MAX)
+			return (unsigned int)ul;
+	}
+	return (unsigned int)l;
+}
+
 static inline void set_offset_str(void *tmp, int offset, const char *val)
 {
 	char **ptr = (char **)((char *)tmp + offset);
@@ -506,6 +529,12 @@ char *s;
 			snprintf(buf, sizeof buf, "%lu", *(unsigned long *)((char *)user + name[j].offset));
 			m_s3cat(&ret, ",", buf);
 		}
+		else if (name[j].type == UINT_TYPE_VAR)
+		{
+			char buf[24];
+			snprintf(buf, sizeof buf, "%u", *(unsigned int *)((char *)user + name[j].offset));
+			m_s3cat(&ret, ",", buf);
+		}
 		else if (name[j].type == SPECIAL_TYPE_VAR)
 		{
 			s = LOCAL_COPY(name[j].code);
@@ -553,6 +582,13 @@ char *lookup_structure_item(int idx, LookupStruct *name, void *user, char *arg)
 			if (arg && *arg && !name[idx].readwrite)
 				*l = strtoul(arg, NULL, 0);
 			return m_sprintf("%lu", *l);
+		}
+		case UINT_TYPE_VAR:
+		{
+			unsigned int *u = (unsigned int *)((char *)user + name[idx].offset);
+			if (arg && *arg && !name[idx].readwrite)
+				*u = parse_uint(arg);
+			return m_sprintf("%u", *u);
 		}
 		case BOOL_TYPE_VAR:
 			if (arg && *arg && !name[idx].readwrite)
@@ -628,6 +664,7 @@ int code = -1;
 		case CHARNUM_TYPE_VAR:
 		case TIME_TYPE_VAR:
 		case ULONG_TYPE_VAR:
+		case UINT_TYPE_VAR:
 		case STR_TYPE_VAR:
 		case BOOL_TYPE_VAR:
 		case CHAR_TYPE_VAR:
