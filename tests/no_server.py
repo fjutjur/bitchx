@@ -10,6 +10,8 @@ the loopback server named with /SERVER and exit cleanly on /QUIT.
 for that server; clearing them clears them.  /SERVER -DELETE refuses to
 delete that only entry.  /QUIT with no reason before any server has
 accepted a nick names the nick given with -n, as a connected client does.
+$N, /IRCNAME and $getreason() use that nick while a server is
+connecting; the last two also with no server, where $N stays empty.
 
 A client that still had a compiled-in server list would dial it at
 startup, so the test runs in a network namespace of its own with only
@@ -200,6 +202,89 @@ def retained_nick_quit():
     return quits, text
 
 
+# $1 of an ircname or reason is the user's nick; a placeholder with
+# spaces in it would split there.
+NICK_FILES = {"BitchX.ircnames": "RN[$0][$1]\n", "BitchX.kick": "GR[$0][$1]\n"}
+NICK_COMMANDS = b"/eval echo N=[$N]\n/ircname\n/eval echo GR=[$getreason(them)]\n"
+
+
+def nick_lines(text):
+    lines = []
+    for line in text.split(b"\n"):
+        line = line.rstrip(b"\r")
+        if re.match(rb"N=\[|GR=\[", line):
+            lines.append(line)
+        elif b"Randomly chose a new ircname: " in line:
+            lines.append(line.split(b"ircname: ", 1)[1])
+    return lines
+
+
+def nick_expected(n, nick):
+    return [b"N=[%s]" % n, b"RN[%s][%s]" % (nick, nick),
+            b"GR=[GR[them][%s]]" % nick]
+
+
+def unregistered_nick(server=()):
+    # The nick in $N, /IRCNAME and $getreason() with no server connected.
+    with tempfile.TemporaryDirectory(prefix="bitchx-nick-") as temp:
+        env = client_env(temp)
+        for name, text in NICK_FILES.items():
+            (Path(temp) / name).write_text(text)
+        process = subprocess.Popen(
+            [network_regression.BINARY, "-d", "-A", "-q", "-N", "-n", "bxreview"]
+            + list(server), cwd=temp, env=env, stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out = process.communicate(NICK_COMMANDS + b"/quit\n", timeout=10)[0]
+    text = SGR.sub(b"", out)
+    assert process.returncode == 0, text[-3000:]
+    assert b"ERROR: AddressSanitizer" not in text
+    assert b"runtime error:" not in text
+    return nick_lines(text)
+
+
+def connecting_nick():
+    # The same while the server has not yet sent 001, and after it has.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(10)
+    conn = None
+    with tempfile.TemporaryDirectory(prefix="bitchx-nick-") as temp:
+        env = client_env(temp)
+        for name, text in NICK_FILES.items():
+            (Path(temp) / name).write_text(text)
+        process = subprocess.Popen(
+            [network_regression.BINARY, "-d", "-A", "-q", "-n", "bxreview",
+             "127.0.0.1:%d" % listener.getsockname()[1]], cwd=temp, env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            conn = listener.accept()[0]
+            conn.settimeout(0.2)
+            wire_until(conn, b"USER ")
+            # Commands run in order: the PING on the wire says the ones
+            # before it have run.
+            process.stdin.write(NICK_COMMANDS + b"/quote PING :unregistered\n")
+            process.stdin.flush()
+            wire_until(conn, b"PING :unregistered")
+            conn.sendall(b":s 001 bxnew :hi\r\n:s 376 bxnew :end\r\nPING :bxnew\r\n")
+            wire_until(conn, b"PONG")
+            out = process.communicate(b"/eval echo $toupper(now-registered)\n"
+                                      + NICK_COMMANDS + b"/quit\n", timeout=10)[0]
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+            if conn:
+                conn.close()
+            listener.close()
+    text = SGR.sub(b"", out)
+    assert process.returncode == 0, text[-3000:]
+    assert b"ERROR: AddressSanitizer" not in text
+    assert b"runtime error:" not in text
+    before, _, after = text.partition(b"NOW-REGISTERED")
+    return nick_lines(before), nick_lines(after)
+
+
 DEFAULT_SIGNOFF = b"SignOff: bxreview (bxreview has no reason)"
 signoff = unconnected_quit()
 assert len(signoff) == 1 and signoff[0].endswith(DEFAULT_SIGNOFF), signoff
@@ -212,6 +297,13 @@ quits, text = retained_nick_quit()
 for wire in quits:
     assert b"QUIT :bob has no reason\r\n" in wire, quits
 assert b"SignOff: bob (bob has no reason)" in text, text[-3000:]
+lines = unregistered_nick()
+assert lines == nick_expected(b"", b"bxreview"), lines
+lines = unregistered_nick(server=["127.0.0.1:1"])
+assert lines == nick_expected(b"", b"bxreview"), lines
+lines, registered = connecting_nick()
+assert lines == nick_expected(b"bxreview", b"bxreview"), lines
+assert registered == nick_expected(b"bxnew", b"bxnew"), registered
 
 c = NoServerClient()
 try:

@@ -303,6 +303,7 @@ extern	SGroup	*server_group_list;
 	void	BX_fudge_nickname			(int);
 	char	*BX_get_pending_nickname		(int);
 	void	accept_server_nickname		(int, char *);
+	char	*own_server_nickname		(int);
 	void	BX_reset_nickname			(int);
 	void	nick_command_is_pending		(int, int);
 	void	orignick_is_pending		(int, int);
