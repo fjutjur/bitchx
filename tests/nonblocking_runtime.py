@@ -642,7 +642,7 @@ def case_plus_tls_refusal_keeps_plain(root):
             c.wait(b"built without TLS")
             assert not rejected.accepted.is_set()
         else:
-            c.wait(b"certificate verification failed")
+            c.wait(f"TLS: refusing 127.0.0.1:{rejected.port}: ".encode())
             assert rejected.accepted.wait(6)
             assert not rejected.data, rejected.data
         assert not plain.done.is_set(), "TLS refusal closed the existing plaintext server"
@@ -780,7 +780,7 @@ def case_tls(root):
                 assert p.registered.wait(6), (p.error, c.output[-6000:])
                 assert b"PASS secret" in p.data
             else:
-                c.wait(b"certificate verification failed")
+                c.wait(f"TLS: refusing 127.0.0.1:{p.port}: ".encode())
                 assert not p.data
         finally:
             c.close()

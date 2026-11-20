@@ -425,7 +425,10 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
         c = Client(root / "tls-wrong", preload, cert)
         c.send(f"/server fallback.test:+{peer.port}")
         assert peer.accepted.wait(8), c.text()
-        c.wait(f"TLS: refusing fallback.test:{peer.port}: certificate verification failed")
+        c.wait(f"TLS: refusing fallback.test:{peer.port}: ")
+        # the reason's spelling depends on the OpenSSL version; this hint
+        # follows a hostname mismatch only
+        c.wait("TLS: fallback.test may be a round-robin name")
         c.echo("tls-wrong-done")
         assert not peer.registered.is_set() and b"USER " not in peer.data, c.text()
         assert b"SSL server fallback.test connected" not in c.output, c.text()

@@ -81,8 +81,27 @@ BitchX shows the reason and SHA-256 fingerprint when it refuses a certificate.
 For an unknown issuer, a self-signed certificate, or a name mismatch, you can
 choose to trust the displayed certificate on first use, as with SSH:
 
+    TLS: refusing irc.example.net:6697: self-signed certificate
+    TLS: fingerprint 3F:E7:64:07:7B:D0:CD:53:34:57:55:A2:55:5A:F5:64:4B:4B:A3:D9:20:80:74:C4:1C:3D:BE:62:AF:73:14:E7
+    TLS: to connect anyway, pin it: /TLS PIN irc.example.net:6697 <fingerprint>
+    TLS: a pin trusts this exact certificate; check it with the operators if you can
+    TLS: to trust and remember it without checking: /TLS ACCEPT irc.example.net:6697
+    TLS: not reconnecting to irc.example.net automatically after the refusal; use /server to try again
+
     /TLS ACCEPT irc.example.net:6697
     /server -SSL irc.example.net:6697
+
+The reason after the host and port is the verification error OpenSSL
+reports, in OpenSSL's words, so its text depends on the OpenSSL version:
+OpenSSL 3 says "self-signed certificate", 1.1.1 "self signed certificate".
+For a hostname mismatch, a line follows the first one:
+
+    TLS: irc.example.net may be a round-robin name: connect to one server by its own name
+
+The last line, the retry notice, is printed when BitchX blocks an automatic
+retry of this server, at most once per refusal.  BitchX never retries a
+refused server on its own, so without that line it does not reconnect
+either.
 
 This remembers the certificate; it does not prove who operates the server.
 An attacker present on that first connection could be remembered instead.
@@ -110,8 +129,43 @@ IRC server name. A direct connection to that other name is checked separately.
 ACCEPT is not a general bypass: handshake and trust-file errors cannot be
 accepted. Expired/not-yet-valid leaf certificates and other reported
 certificate errors require resolving the problem or independently verifying
-a fingerprint for explicit PIN. A saved pin retains the existing pin policy:
-an exact match takes precedence over CA/name/expiry checks on later connections.
+a fingerprint for explicit PIN.  First-use trust is for an identity BitchX
+cannot check.  A certificate that is out of date or not valid for its use is
+a different problem: it may be an oversight, or something worse.  Pasting
+its fingerprint into /TLS PIN is the deliberate extra step.  For example:
+
+    TLS: refusing irc.example.net:6697: certificate has expired
+    TLS: fingerprint 3F:E7:64:07:7B:D0:CD:53:34:57:55:A2:55:5A:F5:64:4B:4B:A3:D9:20:80:74:C4:1C:3D:BE:62:AF:73:14:E7
+    TLS: to connect anyway, pin it: /TLS PIN irc.example.net:6697 <fingerprint>
+    TLS: a pin trusts this exact certificate, expired or not; check it with the operators if you can
+
+When OpenSSL reports an error other than a date error, BitchX also checks
+the server certificate's own dates, and if they fail the first line ends in
+one of:
+
+    (also expired)
+    (also not yet valid)
+    (also unreadable validity dates)
+
+OpenSSL 3, for example, reports a self-signed certificate that has also
+expired as self-signed; the first line then ends in "(also expired)", and
+ACCEPT is not offered.
+
+The line after the /TLS PIN command has no qualifier when ACCEPT is
+available, as in the first example.  Otherwise it says:
+
+    expired or not        OpenSSL reports an expired certificate, or the
+                          first line ends in "(also expired)"
+    whatever its dates    OpenSSL reports a certificate that is not yet
+                          valid or a malformed date, or the first line ends
+                          in "(also not yet valid)" or "(also unreadable
+                          validity dates)"
+    despite this error    any other error
+
+A pin is honoured even when the certificate has expired or fails
+verification in any other way: an exact fingerprint match takes precedence
+over the CA, name and date checks.  If this host and port have saved pins,
+the certificate must match one of them (see below).
 
 ─── Pins from inside BitchX ───────────────────────────────── ── ─ ─
 
