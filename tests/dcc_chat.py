@@ -510,7 +510,8 @@ def struct_fields():
     unsigned long fields are read and written at their full width; as int
     they kept the low 32 bits.  unsigned long fields are parsed and
     printed unsigned.  $CHANNEL()->NICK and ->NICK->nick read a copy of
-    the nick list; a nick or ban listed twice gives its last match."""
+    the nick list; a rename onto a listed nick and a ban the server
+    lists twice leave one entry each."""
     probe = socket.socket()
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
@@ -585,7 +586,7 @@ def struct_fields():
 
         # ->NICK walks a sorted copy of the nick list and frees it after.
         # A rename onto a nick already there, and the ban listed twice
-        # above, give two matches for one name: the last one is returned.
+        # above, leave one entry each: the renamed user and the first ban.
         c.send(b":third!u@h JOIN :#fields\r\n"
                b":fourth!f@fourth.host JOIN :#fields\r\n"
                b":fourth!f@fourth.host NICK :third\r\n")
@@ -598,14 +599,12 @@ def struct_fields():
         c.barrier("lists")
         got = {tag: re.search(rb"LIST-" + tag.encode() + rb" ([^\n]*)", bytes(c.output)).group(1).strip()
                for tag in lists}
-        assert sorted(got["NICKS"].split(b",")) == [b"other", b"third", b"third"], got
+        assert sorted(got["NICKS"].split(b",")) == [b"other", b"third"], got
         assert got["OTHER"].split(b",")[:2] == [b"other", b"u@h"], got
-        # Both share a hash bucket; the renamed one went in at its head and
-        # comes first, so the last match is the original third.
         third = got["THIRD"].split(b",")
-        assert third[:2] == [b"third", b"u@h"], got
-        assert got["BANS"] == b"twice,twice,wide", got
-        assert got["TWICE"].split(b",")[:5] == [b"twice", b"second", b"0", b"0", b"2000"], got
+        assert third[:2] == [b"third", b"f@fourth.host"], got
+        assert got["BANS"] == b"twice,wide", got
+        assert got["TWICE"].split(b",")[:5] == [b"twice", b"first", b"0", b"0", b"1000"], got
         print(f"PASS $DCC(fd)-> ports LOCALPORT {int(local)} REMPORT {int(rem)}; $CHANNEL()-> {flags}; "
               f"$NICK()-> BANCOUNT, BANTIME; 64-bit time and level fields", flush=True)
     finally:

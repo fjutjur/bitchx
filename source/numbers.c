@@ -109,6 +109,9 @@ int in_join = 0;
 		{
 			if (tmp)
 			{
+				/* a mask repeated in the replies is stored once; the first entry stays */
+				if (find_in_list((List **)&tmp->bans, nick, 0))
+					break;
 				new = (BanList *)new_malloc(sizeof(BanList));
 				malloc_strcpy(&new->ban, nick);
 				if (bantime)
@@ -125,6 +128,9 @@ int in_join = 0;
 		{
 		        if (tmp)
 			{
+				/* as for 367 */
+				if (find_in_list((List **)&tmp->exemptbans, nick, 0))
+					break;
 			        new = (BanList *)new_malloc(sizeof(BanList));
 				malloc_strcpy(&new->ban, nick);
 				if (bantime)
