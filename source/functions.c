@@ -1033,7 +1033,7 @@ static	char	*alias_buffer 		(void) { return m_strdup(cut_buffer); }
 static	char	*alias_time 		(void) { return m_strdup(update_clock(GET_TIME)); }
 static	char	*alias_dollar 		(void) { return m_strdup("$"); }
 static	char	*alias_detected 	(void) { return m_strdup(last_notify_nick); }
-static	char	*alias_nick 		(void) { return m_strdup((current_window->server != -1? get_server_nickname(current_window->server) : empty_string)); }
+static	char	*alias_nick 		(void) { return m_strdup((current_window->server != -1? own_server_nickname(current_window->server) : empty_string)); }
 	char	*alias_away		(void) { return m_strdup(get_server_away(from_server)); }
 static	char	*alias_sent_nick 	(void) { return m_strdup(get_server_sent_nick(from_server)); }
 static	char	*alias_recv_nick 	(void) { return m_strdup(get_server_recv_nick(from_server)); }
@@ -5038,7 +5038,7 @@ BUILT_IN_FUNCTION(function_getreason, word)
 {
 	char *nick = NULL;
 	GET_STR_ARG(nick, word);
-	RETURN_STR(get_reason(nick, get_server_nickname(from_server), word));
+	RETURN_STR(get_reason(nick, own_server_nickname(from_server), word));
 }
 
 BUILT_IN_FUNCTION(function_chmod, words)

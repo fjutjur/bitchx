@@ -2977,6 +2977,20 @@ char	*BX_get_server_nickname (int gsn_index)
 		return "<Nickname not registered yet>";
 }
 
+/*
+ * For a server index out of range or a server with no nick yet,
+ * get_server_nickname() returns a placeholder with spaces in it, or
+ * nothing.  Where the nick is shown, sent or split into words, use the
+ * client's current global nickname instead (a server entry with its own
+ * nick may register with a different one).
+ */
+char	*own_server_nickname (int osn_index)
+{
+	if (osn_index > -1 && osn_index < number_of_servers && server_list[osn_index].nickname)
+		return server_list[osn_index].nickname;
+	return nickname;
+}
+
 
 /* 
  * set_server2_8 - set the server as a 2.8 server 
