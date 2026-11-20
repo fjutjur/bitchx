@@ -2,10 +2,13 @@
 import locale
 import os
 from pathlib import Path
+import re
 import shlex
 import signal
+import struct
 import subprocess
 import sys
+import tempfile
 
 
 def utf8_locale():
@@ -64,6 +67,71 @@ def report(kind, text):
 
 def compiler():
     return shlex.split(os.environ.get("CC", "cc"))
+
+
+def makefile_vars(path):
+    """The plain NAME = value assignments of a configured Makefile, with
+    $(NAME) and ${NAME} references to each other expanded."""
+    names = {}
+    for line in Path(path).read_text().splitlines():
+        match = re.match(r"([A-Za-z_]+)\s*=\s*(.*)$", line)
+        if match:
+            names.setdefault(match.group(1), match.group(2).strip())
+    reference = re.compile(r"\$[({]([A-Za-z_]+)[)}]")
+    for name, value in names.items():
+        for _ in range(20):
+            value, count = reference.subn(lambda m: names.get(m.group(1), ""), value)
+            if not count:
+                break
+        names[name] = value
+    return names
+
+
+def long_bits(binary):
+    """Width in bits of C long in the client binary.
+
+    An ELF client says so in its header: ELF32 (i386, x32, 32-bit ARM)
+    has a 32-bit long, ELF64 a 64-bit one.  For any other client a probe
+    is compiled as the build tree (BX_BUILD_DIR, else the tree the client
+    lies in) compiles the client's sources: with CC, CPPFLAGS, CFLAGS and
+    HARDEN_CFLAGS from source/Makefile, in that directory.  It compiles
+    only where long has the size tried; nothing is linked or run.  The
+    answer is as good as those flags: a flag the build passes some other
+    way is not seen.  Where there is no Makefile, the compiler cannot be
+    started or builds neither probe, this interpreter's long is used and
+    a NOTE says so.
+    """
+    with open(binary, "rb") as handle:
+        head = handle.read(5)
+    if head[:4] == b"\x7fELF" and head[4] in (1, 2):
+        return 32 * head[4]
+    build = Path(os.environ.get("BX_BUILD_DIR") or Path(binary).resolve().parent.parent)
+    makefile = build / "source" / "Makefile"
+    if makefile.is_file():
+        names = makefile_vars(makefile)
+        cc = shlex.split(names.get("CC", "cc"))
+        for flags in ("CPPFLAGS", "CFLAGS", "HARDEN_CFLAGS"):
+            cc += shlex.split(names.get(flags, ""))
+        reason = f"the compiler of {makefile} built no probe"
+        with tempfile.TemporaryDirectory(prefix="bitchx-long-") as work:
+            probe = Path(work) / "probe.c"
+            for size in (4, 8):
+                probe.write_text(f"typedef char probe[sizeof(long) == {size} ? 1 : -1];\n")
+                try:
+                    built = subprocess.run(cc + ["-c", str(probe), "-o", str(probe.with_suffix(".o"))],
+                                           cwd=makefile.parent, stdin=subprocess.DEVNULL,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError as exc:
+                    reason = f"the compiler of {makefile} cannot be started ({exc})"
+                    break
+                if built.returncode == 0:
+                    return 8 * size
+    else:
+        reason = f"no {makefile}"
+    bits = struct.calcsize("l") * 8
+    report("NOTE", f"{binary} is not ELF and {reason}: "
+                   f"assuming this interpreter's {bits}-bit long")
+    return bits
 
 
 def preload_libs(workdir):

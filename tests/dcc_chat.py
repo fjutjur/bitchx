@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 
-from compat import compiler, cpu_seconds, preload_libs, report
+from compat import compiler, cpu_seconds, long_bits, preload_libs, report
 import network_regression
 from network_regression import Client  # consumes binary path from argv
 
@@ -560,7 +560,18 @@ def struct_fields():
         assert bans[:3] == [b"7", b"12345", b"0"] and bans[3] != b"12345", bans
 
         # past 32 bits: time_t written and read back, a ban time from the
-        # server, and the window lastlog level DEBUG (bit 31)
+        # server, and the window lastlog level DEBUG (bit 31).  Time fields
+        # are parsed and printed as long, unsigned long fields as unsigned
+        # long; where long is 32 bits the values saturate at their bounds.
+        bits = long_bits(network_regression.BINARY)
+        long_max, long_min, ulong_max = 2 ** (bits - 1) - 1, -2 ** (bits - 1), 2 ** bits - 1
+
+        def as_long(n):
+            return str(min(max(n, long_min), long_max)).encode()
+
+        def as_ulong(n):
+            return str(min(n, ulong_max)).encode()
+
         c.command("/window lastlog_level debug")
         wide = {
             "IDLE": "$NICK(other)->IDLE_TIME[5000000000]",
@@ -578,11 +589,12 @@ def struct_fields():
         c.barrier("wide")
         got = {tag: re.search(rb"WIDE-" + tag.encode() + rb" ([^\n]*)", bytes(c.output)).group(1).strip()
                for tag in wide}
-        want = {"IDLE": b"5000000000", "SENTDEOP": b"5000000000", "MAXIDLE": b"5000000000",
-                "AWAY": b"5000000000", "LEVEL": b"2147483648", "MINTIME": b"-9223372036854775808",
-                "ULONG32": b"6442450944", "ULONGMAX": b"18446744073709551615"}
-        assert all(got[t] == want[t] for t in want), got
-        assert got["BAN"].split(b",")[4] == b"5000000000", got["BAN"]
+        want = {"IDLE": as_long(5000000000), "SENTDEOP": as_long(5000000000),
+                "MAXIDLE": as_long(5000000000), "AWAY": as_long(5000000000), "LEVEL": b"2147483648",
+                "MINTIME": as_long(-9223372036854775808), "ULONG32": as_ulong(6442450944),
+                "ULONGMAX": as_ulong(18446744073709551615)}
+        assert all(got[t] == want[t] for t in want), (bits, got)
+        assert got["BAN"].split(b",")[4] == as_long(5000000000), (bits, got["BAN"])
 
         # ->NICK walks a sorted copy of the nick list and frees it after.
         # A rename onto a nick already there, and the ban listed twice
@@ -606,7 +618,7 @@ def struct_fields():
         assert got["BANS"] == b"twice,wide", got
         assert got["TWICE"].split(b",")[:5] == [b"twice", b"first", b"0", b"0", b"1000"], got
         print(f"PASS $DCC(fd)-> ports LOCALPORT {int(local)} REMPORT {int(rem)}; $CHANNEL()-> {flags}; "
-              f"$NICK()-> BANCOUNT, BANTIME; 64-bit time and level fields", flush=True)
+              f"$NICK()-> BANCOUNT, BANTIME; time and level fields with {bits}-bit long", flush=True)
     finally:
         if conn:
             conn.close()
