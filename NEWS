@@ -9,6 +9,88 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.3.3 (unreleased) ────────────────────────────── ── ─ ─
+ Fixed
+
+ - When certificate verification failed for a host and port with no
+   saved pin, the refusal gave a /TLS PIN hint without saying that a
+   pin overrides an expiry, and could give an issuer error without
+   saying that the server certificate had also expired.  The first
+   line now gives the host, port and OpenSSL reason.  For an error
+   other than a date error, it adds "(also expired)", "(also not yet
+   valid)" or "(also unreadable validity dates)" if the server's
+   dates fail too.  The advice after /TLS PIN explains that a pin
+   trusts this exact certificate even after expiry and suggests
+   checking the fingerprint with the operators.  Where /TLS ACCEPT is
+   offered, the advice says "save this certificate without typing its
+   fingerprint", or "add this certificate and keep the existing pins"
+   with -ADD.  The rules for accepting and pinning certificates are
+   unchanged.
+ - WINDOW hooks that matched "certificate verification failed:" lose
+   that match.  "TLS: refusing" also matches other refusals.  To catch
+   just the unpinned verification failure, a hook can match the later
+   "TLS: to connect anyway, pin it:" line.  A hostname mismatch still
+   prints a round-robin hint before the fingerprint.  The fingerprint
+   line now starts with "TLS: fingerprint" for both an unpinned
+   verification failure and a pin mismatch.
+ - Before the server accepted a nick, $N, /IRCNAME with no argument
+   and $getreason() used the text "<Nickname not registered yet>";
+   /IRCNAME and $getreason() also did so with no server.  They now
+   use the client's own nick, as /QUIT does.  $N is still empty with
+   no server.
+ - A nick change onto a nick already listed on the channel left two
+   entries.  The user who changed nick now keeps their host, modes
+   and history.  The channel count drops by one, and the replaced
+   entry leaves no record in the client's WHOWAS history.  In ban and
+   exempt list replies (367 and 348), each list keeps the first copy
+   of a mask, with its setter and time.  Case alone does not make a
+   second mask.  A wildcard mask and a mask it matches stay distinct.
+ - 31 unsigned fields used to read negative when bit 31 was set.
+   These are BYTES_READ, BYTES_SENT, START_OFFSET, FILESIZE, PACKETS
+   and DCCNUM in $DCC(), REFNUM in $WINDOW(), and IP_COUNT, FLAGS,
+   the six *COUNT counters, the twelve STAT_* counters, SENT_REOP,
+   SENT_VOICE, SENT_DEOP and NEED_USERHOST in $NICK().  Both field
+   reads and whole structures now give unsigned values for them.
+   A DCC offer of 3000000000 bytes used to read FILESIZE -1294967296.
+   Writing -1 to a writable counter now reads back as 4294967295.
+   Where long is 32 bits, writable fields also take 2147483648 through
+   4294967295 in their positive spelling; that case was checked in a
+   test program only, not on a 32-bit client.  Other writes store the
+   same bits.
+ - Where long is 64 bits, /WINDOW LEVEL DEBUG now sets WINDOW_LEVEL
+   to 2147483648.  It used to set 18446744071562067968.  /LASTLOG
+   used to restore that larger value when LASTLOG_LEVEL held DEBUG
+   alone.  It now restores the low 32 bits and still drops any higher
+   bits.  /LASTLOG -DEBUG now selects DEBUG without a signed overflow.
+ - The low 32 bits of window levels are as before.  If a script sets
+   WINDOW_LEVEL to 4294967296, /WINDOW LEVEL +DEBUG now gives
+   6442450944.  Giving DEBUG to another window on the same server
+   leaves bit 32 in the first window, where it used to be cleared.
+   With only bit 32 left, $winlevel() gives an empty string where it
+   gave NONE.  Conversely, if window 1 has been given DEBUG and a
+   script writes 2147483648 to window 2 and adds +MSGS there, window
+   1 now reads 0 (NONE) where it kept unnamed high bits.
+   /WINDOW LEVEL -DEBUG still clears bits 31 and up.
+
+ Build
+
+ - With plugins enabled, make install_local built the configured
+   plugins but did not install them.  It now installs them in
+   $(DEFAULT_CTOOLZ_DIR)/plugins, normally ~/.BitchX/plugins.
+   Neither local_dir nor DESTDIR redirects these plugin copies.
+   make check now builds the configured plugins before running tests.
+ - make install could succeed after a script, a translation table or
+   the man page failed to copy.  These rules now stop at the first
+   failed copy and return an error.  A failed chmod -x on scripts or
+   translation tables also fails the install.  Compression of the
+   translation tables and the man page is still best-effort.
+
+ Documentation
+
+ - doc/tls.txt shows the refusal messages and says why /TLS ACCEPT is
+   not offered for an expired certificate.
+
+
 ─── FJUTJUR-2.3.2 (2026-11-16) ────────────────────────────── ── ─ ─
  Fixed
 
