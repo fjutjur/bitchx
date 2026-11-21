@@ -379,6 +379,15 @@ def compile_commands(build):
     return objects, commands
 
 
+# Indexes that are computed, not named.  With plugin support enabled
+# (--with-plugins), modules.c sets or clears a table entry at the
+# number a plugin passed, less the TABLE_PROC flag (0x8000 in
+# module.h), after checking it against the size of the table.
+COMPUTED_INDEXES = {
+    "modules.c": {"mod_type & ~0x8000"},
+}
+
+
 class TableIndexes(unittest.TestCase):
     def test_calls_use_index_names(self):
         # A macro with the name of a table index (alias.c's DOUBLE_QUOTE)
@@ -426,8 +435,9 @@ class TableIndexes(unittest.TestCase):
                 # global_table[] alone is the table's declaration.
                 found = re.findall(r"\bglobal(?:_table)?\[([^\]]+)\]", text)
                 calls += len(found)
-                self.assertEqual(
-                    sorted({s.strip() for s in found} - names), [])
+                used = {" ".join(s.split()) for s in found}
+                allowed = COMPUTED_INDEXES.get(Path(source).name, set())
+                self.assertEqual(sorted(used - names - allowed), [])
         self.assertIn("alias.c", compiled)
         self.assertGreater(calls, 1000)
 
