@@ -12,7 +12,7 @@ import socket
 import subprocess
 import unittest
 
-from compat import long_bits, resident_kb
+from compat import long_bits, report, resident_kb
 import network_regression
 from network_regression import Client  # consumes binary path from argv
 
@@ -144,6 +144,55 @@ class StructRead(unittest.TestCase):
             self.assertIn("3000000000", self.echoed("DCC", f"$DCC({fd})->").split(","))
         finally:
             c.command("/dcc close get peer")
+
+    def test_debug_level(self):
+        # DEBUG is bit 31.  /WINDOW LEVEL and /LASTLOG held the level in an
+        # int and stored it back sign-extended: 18446744071562067968.
+        c = self.client
+        c.command("/window level debug")
+        self.assertEqual(self.echoed("LEVEL", "$WINDOW()->WINDOW_LEVEL"), "2147483648")
+        c.command("/window level +msgs")
+        self.assertEqual(self.echoed("PLUS", "$WINDOW()->WINDOW_LEVEL"), "2147483652")
+        self.assertEqual(self.echoed("NAMES", "$winlevel()"), "MSGS DEBUG")
+        c.command("/window level -debug")
+        self.assertEqual(self.echoed("MINUS", "$WINDOW()->WINDOW_LEVEL"), "4")
+        c.command("/window level +debug")
+        self.assertEqual(self.echoed("ADD", "$WINDOW()->WINDOW_LEVEL"), "2147483652")
+        c.command("/window lastlog_level debug")
+        c.command("/lastlog")
+        self.assertEqual(self.echoed("LASTLOG", "$WINDOW()->LASTLOG_LEVEL"), "2147483648")
+
+    def test_lastlog_debug_filter(self):
+        # /LASTLOG -DEBUG finds the DEBUG flag by doubling a mask from bit
+        # 0; reaching bit 31 overflowed a signed int.
+        c = self.client
+        c.command("/window lastlog_level crap,debug")
+        c.command("/xecho -level debug debug-entry")
+        c.command("/xecho -level crap crap-entry")
+        c.barrier("entries")
+        start = len(c.output)
+        c.command("/lastlog -debug")
+        c.barrier("filtered")
+        shown = bytes(c.output[start:])
+        self.assertIn(b"debug-entry", shown)
+        self.assertNotIn(b"crap-entry", shown)
+
+    def test_wide_levels(self):
+        # Bits 32 and up of a level are written only by scripts.  /LASTLOG
+        # keeps the low 32 bits of LASTLOG_LEVEL, and /WINDOW LEVEL -DEBUG
+        # clears bits 31 and up, as before DEBUG was kept unsigned.  Where
+        # long is 32 bits a level has no bits 32 and up: nothing to check.
+        if long_bits(network_regression.BINARY) == 32:
+            report("SKIP", "1 case: long is 32 bits, a level has no bits 32 and up")
+            return
+        c = self.client
+        self.assertEqual(self.echoed("SETLL", "$WINDOW()->LASTLOG_LEVEL[4294967296]"), "4294967296")
+        c.command("/lastlog")
+        self.assertEqual(self.echoed("LL", "$WINDOW()->LASTLOG_LEVEL"), "0")
+        self.assertEqual(self.echoed("SETWL", "$WINDOW()->WINDOW_LEVEL[6442450944]"), "6442450944")
+        c.command("/window level -debug")
+        self.assertEqual(self.echoed("WL", "$WINDOW()->WINDOW_LEVEL"), "0")
+        self.assertEqual(self.echoed("WLNAMES", "$winlevel()"), "NONE")
 
     def read_loop(self, tag):
         c = self.client

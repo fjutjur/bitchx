@@ -3204,11 +3204,15 @@ static Window *window_level (Window *window, char **args, char *usage)
 		else if (*arg == '-')
 			add = -1, arg++;
 
+		/*
+		 * Set as unsigned int: as an int, DEBUG (bit 31) also set
+		 * bits 32 and up.  Removing keeps its old result.
+		 */
 		newlevel = parse_lastlog_level(arg, 1);
 		if (add == 1)
-			window->window_level |= newlevel;
+			window->window_level |= (unsigned int)newlevel;
 		else if (add == 0)
-			window->window_level = newlevel;
+			window->window_level = (unsigned int)newlevel;
 		else if (add == -1)
 			window->window_level &= ~newlevel;
 
