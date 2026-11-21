@@ -186,6 +186,22 @@ conditions under which each test applies.
    malformed /DO; /FOREACH alone and nested with /WHILE and /FOR).
  - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
+ - Installation: install_rules (make install_local installs every
+   configured plugin; installscript, installtranslation and installman
+   fail, and stop, when a file cannot be copied).  It runs make in the
+   build tree with a temporary HOME and local_dir, and stages the copy
+   rules under a temporary DESTDIR with their directory variables set
+   on the command line.  It refuses to run when the configured
+   ~/.BitchX path or a configured name used in an install_local
+   destination is not plain, or when make -q finds a generated
+   Makefile, the client or a plugin out of date.  As checks on that,
+   it reads the make -n output for paths outside the temporary
+   directory, and for each run compares a listing of the build and
+   source trees taken before make -n with one taken after the real
+   run (type, size and modification time; not .git or its own scratch
+   directory); writes elsewhere would not be seen.
+   The plugin case applies only to builds configured with
+   --with-plugins; make check builds the plugins first.
 
 
 ─── What is not covered ───────────────────────────────────── ── ─ ─
@@ -203,7 +219,8 @@ conditions under which each test applies.
    headers before using them.
  - regress_remw.irc is an upstream script for the $remw() function, to be
    loaded into a running client; run.sh does not run it.
- - The installed client.  The tests run a binary from a build tree.
+ - The installed client.  The tests run a binary from a build tree;
+   install_rules checks only where some install targets put files.
  - Sanitizers on the client.  The C fixtures are sanitizer builds when
    the probes described above succeed; the client under test is whatever
    you built, normally without sanitizers.
