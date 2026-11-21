@@ -9,7 +9,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-─── FJUTJUR-2.3.3 (unreleased) ────────────────────────────── ── ─ ─
+─── FJUTJUR-2.3.3 (2026-11-21) ────────────────────────────── ── ─ ─
  Fixed
 
  - When certificate verification failed for a host and port with no
