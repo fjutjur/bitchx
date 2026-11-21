@@ -85,7 +85,7 @@ choose to trust the displayed certificate on first use, as with SSH:
     TLS: fingerprint 3F:E7:64:07:7B:D0:CD:53:34:57:55:A2:55:5A:F5:64:4B:4B:A3:D9:20:80:74:C4:1C:3D:BE:62:AF:73:14:E7
     TLS: to connect anyway, pin it: /TLS PIN irc.example.net:6697 <fingerprint>
     TLS: a pin trusts this exact certificate; check it with the operators if you can
-    TLS: to trust and remember it without checking: /TLS ACCEPT irc.example.net:6697
+    TLS: save this certificate without typing its fingerprint: /TLS ACCEPT irc.example.net:6697
     TLS: not reconnecting to irc.example.net automatically after the refusal; use /server to try again
 
     /TLS ACCEPT irc.example.net:6697

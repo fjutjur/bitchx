@@ -79,6 +79,18 @@ class Peer:
         assert not self.worker.is_alive(), "test peer did not terminate"
 
 
+def only_offer(c, line):
+    """The refusal printed so far offers /TLS ACCEPT once, as this whole line.
+
+    wait() returns on a substring while output is still arriving, so let the
+    client answer a later command before looking at what it printed."""
+    c.send("/echo offer-check-done")
+    c.wait(b"offer-check-done")
+    offers = [l.rstrip(b"\r") for l in bytes(c.output).split(b"\n") if b"/TLS ACCEPT" in l]
+    assert len(offers) == 1 and offers[0].count(b"/TLS ACCEPT") == 1, offers
+    assert offers[0].endswith(line.encode()), offers
+
+
 class Client:
     def __init__(self, home, servers="127.0.0.1:1", serverfile=None, cert=None, preload=None):
         self.output = bytearray()
@@ -436,7 +448,8 @@ commonName=supplied
         port = p.port
         c = Client(home)
         c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
-        c.wait(f"/TLS ACCEPT 127.0.0.1:{port}".encode())
+        c.wait(b"TLS: save this certificate without typing its fingerprint: ")
+        only_offer(c, f"TLS: save this certificate without typing its fingerprint: /TLS ACCEPT 127.0.0.1:{port}")
         assert p.done.wait(6) and not p.data, (p.data, p.error)
         p.close()
         for command, message in (
@@ -469,6 +482,9 @@ commonName=supplied
         c = Client(home)
         c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
         c.wait(b"does not match the pinned fingerprint")
+        # With other pins saved, the advice is the form that keeps them.
+        c.wait(b"TLS: add this certificate and keep the existing pins: ")
+        only_offer(c, f"TLS: add this certificate and keep the existing pins: /TLS ACCEPT 127.0.0.1:{port} -ADD")
         assert p.done.wait(6) and not p.data, (p.data, p.error)
         p.close()
         before = pins.read_bytes()
@@ -501,7 +517,7 @@ commonName=supplied
             p = Peer(ctx)
             c = Client(home)
             c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
-            c.wait(b"can't be read" if initial_error else b"to trust and remember")
+            c.wait(b"can't be read" if initial_error else b"save this certificate without typing its fingerprint")
             assert p.done.wait(6) and not p.data
             if initial_error:
                 pins.unlink()
@@ -585,7 +601,7 @@ commonName=supplied
         port = p.port
         c = Client(home)
         c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
-        c.wait(b"to trust and remember")
+        c.wait(b"save this certificate without typing its fingerprint")
         assert p.done.wait(6) and not p.data
         p.close()
         p = Peer(reject_tls=True, port=port)

@@ -1249,8 +1249,9 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 	if (!ok && pin != -2)
 	{
 		if (acceptable)
-			say("TLS: to trust and remember it %s: /TLS ACCEPT %s%s",
-				pin == -1 ? "as well, keeping the old pins" : "without checking", hp, pin == -1 ? " -ADD" : "");
+			say("TLS: %s: /TLS ACCEPT %s%s",
+				pin == -1 ? "add this certificate and keep the existing pins" :
+				"save this certificate without typing its fingerprint", hp, pin == -1 ? " -ADD" : "");
 		tls_note_refusal(host, port, fp, acceptable);
 	}
 	new_free(&path);
