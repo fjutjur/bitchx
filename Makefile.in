@@ -193,9 +193,15 @@ installdll: Makefile dll/Makefile installdirs dll
 	cd dll \
 	  && $(MAKE) 'DESTDIR=$(DESTDIR)' install
 
-installdll_local: Makefile dll/Makefile
+# The plugins go to $(DEFAULT_CTOOLZ_DIR)/plugins, the directory
+# local_installdirs creates and the client's default load path names.
+# DESTDIR is emptied so that one left in the environment for a global
+# install cannot be put in front of that path.  The plugins are built
+# first, as for installdll, so that under make -j no copy can start while
+# the "all" step of install_local is still linking them.
+installdll_local: Makefile dll/Makefile dll
 	cd dll \
-	  && $(MAKE) 'PLUGINDIR=$(local_dir)/.BitchX/plugins'
+	  && $(MAKE) 'DESTDIR=' 'PLUGINDIR=$(DEFAULT_CTOOLZ_DIR)/plugins' install
 
 installhelp: installdirs
 	cd $(top_srcdir)/help && \
@@ -242,21 +248,24 @@ wserv:
 installwserv: installdirs wserv
 	$(INSTALL) source/wserv$(EXEEXT) $(DESTDIR)$(INSTALL_WSERV)
 
+# A failed copy fails installscript, installtranslation and installman.
+# Compressing the copies afterwards stays best-effort: the client and
+# man(1) read the files uncompressed as well.
 installscript: installdirs
-	-@( \
+	@( \
 		if test -d $(top_srcdir)/script; then \
 			for i in $(top_srcdir)/script/*; do \
-				$(INSTALL_DATA) "$$i" $(DESTDIR)$(INSTALL_SCRIPT); \
+				$(INSTALL_DATA) "$$i" $(DESTDIR)$(INSTALL_SCRIPT) || exit 1; \
 			done; \
 			chmod -x $(DESTDIR)$(INSTALL_SCRIPT)/*; \
 		fi; \
 	)
 
 installtranslation: installdirs
-	-@( \
+	@( \
 		if test -d $(top_srcdir)/data/translation; then \
 			for i in $(top_srcdir)/data/translation/*; do \
-				$(INSTALL_DATA) "$$i" $(DESTDIR)$(TRANSLATION_PATH); \
+				$(INSTALL_DATA) "$$i" $(DESTDIR)$(TRANSLATION_PATH) || exit 1; \
 			done; \
 			chmod -x $(DESTDIR)$(TRANSLATION_PATH)/*; \
 		fi; \
@@ -265,12 +274,12 @@ installtranslation: installdirs
 		(xargs bzip2 -9f || xargs gzip -9f) || :) 2>/dev/null
 
 installman: installdirs
-	-@( \
+	@( \
 		if test -d $(top_srcdir)/doc; then \
 			cd $(top_srcdir)/doc; \
 			for i in BitchX.1; do \
 			if test -f $$i; then \
-				$(INSTALL_DATA) $$i $(DESTDIR)$(mandir)/man1; \
+				$(INSTALL_DATA) $$i $(DESTDIR)$(mandir)/man1 || exit 1; \
 			fi; \
 			done; \
 		fi; \
@@ -286,7 +295,9 @@ installdirs:
 local_installdirs:
 	umask 022; $(top_srcdir)/macros/mkinstalldirs $(local_dir)/bin $(DEFAULT_CTOOLZ_DIR) $(DEFAULT_CTOOLZ_DIR)/plugins $(DEFAULT_CTOOLZ_DIR)/logs
 
-check: source_all
+# The plugins are built too: install_rules checks that they are installed
+# and refuses to run while they are out of date.
+check: source_all dll
 	CC='$(CC)' BX_BUILD_DIR='$(topdir)' $(SHELL) '$(top_srcdir)/tests/run.sh' \
 		'$(topdir)/source/$(_VERSION_)$(EXEEXT)'
 

@@ -196,6 +196,7 @@ run python3 tests/dumb_output.py "$client"
 run python3 tests/xterm_title.py "$client"
 run python3 tests/display_c1.py "$client"
 run python3 tests/detach_removed.py "$client"
+run python3 tests/install_rules.py "$client"
 if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
     run python3 tests/bind_address.py "$client" --ipv6
 else
