@@ -1,0 +1,643 @@
+# Compiler warning baseline (gcc)
+# gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+#
+# Each row is one warning key and how many sites in that file produced
+# it when the baseline was recorded:
+#
+#   file <TAB> warning flag <TAB> count <TAB> normalized message
+#
+# Line and column numbers are not stored. While a log is read, the line
+# number separates two identical messages in the same file; the numbers
+# are then discarded and the count is what is kept. Inserting a line, or
+# shifting a column, does not change a row. A second copy of the same
+# warning in that file increases the count and fails the check. The same
+# header line included from many .c files is one site, not one per file.
+#
+# The check is shrink-only. A missing row or a lower count passes. A new
+# row or a higher count fails. CI does not edit this file. After warnings
+# are actually removed, re-record so they cannot creep back up to the old
+# count:
+#
+#   sh ci/build.sh && python3 ci/warning_baseline.py record --compiler gcc build.log
+#
+# Normalization: curly quotes become ASCII, whitespace is collapsed, a
+# flag's "=N" level is removed, and paths in the message are made
+# relative to the repo root. System headers are not listed.
+include/irc_std.h	-Wunused-parameter	1	unused parameter 'args'
+include/irc_std.h	-Wunused-parameter	1	unused parameter 'command'
+include/irc_std.h	-Wunused-parameter	1	unused parameter 'fn'
+include/irc_std.h	-Wunused-parameter	1	unused parameter 'helparg'
+include/irc_std.h	-Wunused-parameter	1	unused parameter 'input'
+include/irc_std.h	-Wunused-parameter	1	unused parameter 'subargs'
+include/irc_std.h	-Wunused-parameter	1	unused parameter 'unused'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Array_item * (*)(Array *, Array_item *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Array_item * (*)(Array *, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Array_item * (*)(Array *, char *, int *, int *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Array_item * (*)(Array *, char *, int, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Array_item * (*)(Array *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'ChannelList * (*)(char *, char *, int, int, int, char *, char *, char *, int, int)' {aka 'struct channel_stru * (*)(char *, char *, int, int, int, char *, char *, char *, int, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'ChannelList * (*)(char *, int, int)' {aka 'struct channel_stru * (*)(char *, int, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'ChannelList * (*)(const char *, int, int)' {aka 'struct channel_stru * (*)(const char *, int, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'ChannelList * (*)(int *, char *, int)' {aka 'struct channel_stru * (*)(int *, char *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'ChannelList * (*)(int)' {aka 'struct channel_stru * (*)(int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'DCC_int * (*)(char *, char *, char *, long unsigned int, int, int, long unsigned int, void (*)(int))' {aka 'struct _dcc_internal * (*)(char *, char *, char *, long unsigned int, int, int, long unsigned int, void (*)(int))'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'FILE * (*)(char **, char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Flooding * (*)(char *, char *, HashEntry *, unsigned int, int)' {aka 'struct flood_stru * (*)(char *, char *, struct hashentry *, unsigned int, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Flooding * (*)(char *, char *, char *, HashEntry *, unsigned int)' {aka 'struct flood_stru * (*)(char *, char *, char *, struct hashentry *, unsigned int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'List * (*)(HashEntry *, List *, unsigned int)' {aka 'struct list_stru * (*)(struct hashentry *, struct list_stru *, unsigned int)'}
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'List * (*)(List **, char *)' {aka 'struct list_stru * (*)(struct list_stru **, char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'List * (*)(List **, char *, int (*)(List *, char *))' {aka 'struct list_stru * (*)(struct list_stru **, char *, int (*)(struct list_stru *, char *))'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'List * (*)(List **, char *, int)' {aka 'struct list_stru * (*)(struct list_stru **, char *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'List * (*)(List **, char *, int, int (*)(List *, char *))' {aka 'struct list_stru * (*)(struct list_stru **, char *, int, int (*)(struct list_stru *, char *))'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'List * (*)(List **, char *, int, int)' {aka 'struct list_stru * (*)(struct list_stru **, char *, int, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'List * (*)(List **, char *, int, int, int (*)(List *, char *))' {aka 'struct list_stru * (*)(struct list_stru **, char *, int, int, int (*)(struct list_stru *, char *))'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'List * (*)(const char *, HashEntry *, unsigned int, int)' {aka 'struct list_stru * (*)(const char *, struct hashentry *, unsigned int, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'NickList * (*)(ChannelList *, NickList *)' {aka 'struct nick_stru * (*)(struct channel_stru *, struct nick_stru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'NickList * (*)(ChannelList *, char *)' {aka 'struct nick_stru * (*)(struct channel_stru *, char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'NickList * (*)(ChannelList *, int)' {aka 'struct nick_stru * (*)(struct channel_stru *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'NickList * (*)(const char *, ChannelList *, int)' {aka 'struct nick_stru * (*)(const char *, struct channel_stru *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'NickTab * (*)(int, char *, char *, char *)' {aka 'struct nicktab_stru * (*)(int, char *, char *, char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'NickTab * (*)(int, int, char *)' {aka 'struct nicktab_stru * (*)(int, int, char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Screen * (*)(void)' {aka 'struct ScreenStru * (*)(void)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Server * (*)(void)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'SocketList * (*)(const char *, const char *, const char *, int, int, int, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'SocketList * (*)(int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'WhowasList * (*)(WhowasWrapList *, WhowasList *)' {aka 'struct _whowas_str * (*)(struct _whowas_wrap_str *, struct _whowas_str *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'WhowasList * (*)(char *, char *, int, WhowasWrapList *)' {aka 'struct _whowas_str * (*)(char *, char *, int, struct _whowas_wrap_str *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Window * (*)(char *)' {aka 'struct WindowStru * (*)(char *)'}
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Window * (*)(const char *)' {aka 'struct WindowStru * (*)(const char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Window * (*)(struct ScreenStru *)' {aka 'struct WindowStru * (*)(struct ScreenStru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Window * (*)(struct ScreenStru *, Window *)' {aka 'struct WindowStru * (*)(struct ScreenStru *, struct WindowStru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Window * (*)(unsigned int)' {aka 'struct WindowStru * (*)(unsigned int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'Window * (*)(void)' {aka 'struct WindowStru * (*)(void)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(CSetList *, int)' {aka 'char * (*)(struct _cset_stru *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(ChannelList *)' {aka 'char * (*)(struct channel_stru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(ChannelList *, int, char *, char *)' {aka 'char * (*)(struct channel_stru *, int, char *, char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(WSet *, int)' {aka 'char * (*)(struct WinSetStru *, int)'}
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(Window *)' {aka 'char * (*)(struct WindowStru *)'}
+include/modval.h	-Wcast-function-type	7	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char **)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char ***, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char **, char *, const char *, char *, int *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char **, char *, int, const char *, const char *, const int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char **, const char *, ...)'
+include/modval.h	-Wcast-function-type	4	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char **, const char *, const char *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char **, const char *, const char *, const char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char **, int)'
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, char *)'
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, char **)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, char **, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, char, char)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, char, int)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, const char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, const char *, int *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, const char *, int *, int)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, const char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, const char *, int, char)'
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, int, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, int, FILE *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(char *, int, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const Window *)' {aka 'char * (*)(const struct WindowStru *)'}
+include/modval.h	-Wcast-function-type	5	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, char **, int)'
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, const char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, const char *, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, const char *, char *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, const char *, const char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, const char *, const char *, const int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, const char *, int *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, const char *, int *, char **)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, const char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, int *, int *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, int, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(const char *, size_t, const char *, const char *, const int)' {aka 'char * (*)(const char *, long unsigned int, const char *, const char *, const int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(enum FSET_TYPES)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(enum VAR_TYPES)'
+include/modval.h	-Wcast-function-type	13	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(int)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(int, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(int, char *, double, long int, int (*)(void *, char *), char *, char *, int, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(int, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(long int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(time_t)' {aka 'char * (*)(long int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(u_int)' {aka 'char * (*)(unsigned int)'}
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(unsigned int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(unsigned int, unsigned int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char * (*)(void)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char ** (*)(const char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'char ** (*)(const char *, int, int *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'const IrcCommand * (*)(const char *, int *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'const char * (*)(unsigned int, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'long int (*)(const char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'long unsigned int (*)(int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'long unsigned int (*)(int, long unsigned int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'long unsigned int (*)(long unsigned int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'size_t (*)(char *, int, size_t)' {aka 'long unsigned int (*)(char *, int, long unsigned int)'}
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'size_t (*)(const char *, const char *)' {aka 'long unsigned int (*)(const char *, const char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'struct sockaddr_foobar * (*)(const char *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'time_t (*)(int)' {aka 'long int (*)(int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'u_long (*)(u_long)' {aka 'long unsigned int (*)(long unsigned int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(CSetList *, int, const char *)' {aka 'void (*)(struct _cset_stru *, int, const char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(CSetList *, int, int)' {aka 'void (*)(struct _cset_stru *, int, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(ChannelList *)' {aka 'void (*)(struct channel_stru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(FILE *, time_t, const char *, int)' {aka 'void (*)(FILE *, long int, const char *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(List **, List *)' {aka 'void (*)(struct list_stru **, struct list_stru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(List **, List *, int (*)(List *, List *))' {aka 'void (*)(struct list_stru **, struct list_stru *, int (*)(struct list_stru *, struct list_stru *))'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(NickList **)' {aka 'void (*)(struct nick_stru **)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(NickList *, ChannelList *)' {aka 'void (*)(struct nick_stru *, struct channel_stru *)'}
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(Screen *)' {aka 'void (*)(struct ScreenStru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(Screen *, Window *)' {aka 'void (*)(struct ScreenStru *, struct WindowStru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(Screen *, int)' {aka 'void (*)(struct ScreenStru *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(WSet *, int, char *)' {aka 'void (*)(struct WinSetStru *, int, char *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(WhowasList *, WhowasWrapList *)' {aka 'void (*)(struct _whowas_str *, struct _whowas_wrap_str *)'}
+include/modval.h	-Wcast-function-type	13	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(Window *)' {aka 'void (*)(struct WindowStru *)'}
+include/modval.h	-Wcast-function-type	4	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(Window *, char *, int)' {aka 'void (*)(struct WindowStru *, char *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(Window *, const char *)' {aka 'void (*)(struct WindowStru *, const char *)'}
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(Window *, int)' {aka 'void (*)(struct WindowStru *, int)'}
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(Window *, int, int)' {aka 'void (*)(struct WindowStru *, int, int)'}
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char **)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, HashEntry *, unsigned int)' {aka 'void (*)(char *, struct hashentry *, unsigned int)'}
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, char **, char **, char **, char **)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, char *, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, char *, char *, char *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, char *, int, int, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, int, char *, char *, char *, int, int)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, int, const char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, void (*)(UserhostItem *, char *, char *), int, char *, ...)' {aka 'void (*)(char *, void (*)(struct UserhostItemT *, char *, char *), int, char *, ...)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, void (*)(WhoEntry *, char *, char **), void (*)(WhoEntry *, char *, char **), char *, ...)' {aka 'void (*)(char *, void (*)(struct WhoEntryT *, char *, char **), void (*)(struct WhoEntryT *, char *, char **), char *, ...)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, void (*)(char *, char *))'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char *, void (*)(char *, char *), char *, int, int)'
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char, char *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char **, long unsigned int *)'
+include/modval.h	-Wcast-function-type	4	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, char *, const char *, int, int, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, const char *, unsigned int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, int)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, long unsigned int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(enum FSET_TYPES, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(enum VAR_TYPES, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(enum VAR_TYPES, unsigned int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(glob_t *)'
+include/modval.h	-Wcast-function-type	10	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, ChannelList *)' {aka 'void (*)(int, struct channel_stru *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, Window *, int)' {aka 'void (*)(int, struct WindowStru *, int)'}
+include/modval.h	-Wcast-function-type	4	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, char *, char *, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, char, int)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, const char *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, const char *, ...)'
+include/modval.h	-Wcast-function-type	12	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, int, char *, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, int, int)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, time_t)' {aka 'void (*)(int, long int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, time_t, void *)' {aka 'void (*)(int, long int, void *)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, void *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(long unsigned int)'
+include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(struct ScreenStru *)'
+include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(unsigned int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(unsigned int, char *)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void * (*)(int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void * (*)(size_t, const char *, const char *, int)' {aka 'void * (*)(long unsigned int, const char *, const char *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void * (*)(void *, const char *, const char *, int)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void * (*)(void *, size_t, const char *, const char *, int)' {aka 'void * (*)(void *, long unsigned int, const char *, const char *, int)'}
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void * (*)(void *, size_t, int, const char *, int *, int *)' {aka 'void * (*)(void *, long unsigned int, int, const char *, int *, int *)'}
+include/modval.h	-Wimplicit-fallthrough	1	this statement may fall through
+include/window.h	-Wunused-parameter	1	unused parameter 'usage'
+source/alias.c	-Wunused-parameter	1	unused parameter 'x'
+source/alist.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/alist.c	-Wunused-parameter	1	unused parameter 'wild'
+source/art.c	-Wformat-security	9	format not a string literal and no format arguments
+source/banlist.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/banlist.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/banlist.c	-Wunused-parameter	1	unused parameter 'mode_str_len'
+source/banlist.c	-Wunused-parameter	1	unused parameter 'sub'
+source/bot_link.c	-Wunused-parameter	3	unused parameter 'arg'
+source/bot_link.c	-Wunused-parameter	1	unused parameter 'host'
+source/bot_link.c	-Wunused-parameter	5	unused parameter 'idx'
+source/bot_link.c	-Wunused-parameter	4	unused parameter 'par'
+source/cdcc.c	-Wsign-compare	3	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
+source/cdcc.c	-Wunused-parameter	16	unused parameter 'args'
+source/cdcc.c	-Wunused-parameter	15	unused parameter 'rest'
+source/commands.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, char *, char *, char *)' to 'int (*)(void *, char *)'
+source/commands.c	-Wempty-body	1	suggest braces around empty body in an 'if' statement
+source/commands.c	-Wformat-security	3	format not a string literal and no format arguments
+source/commands.c	-Wmissing-field-initializers	4	missing initializer for field 'format_encrypted' of 'struct target_type'
+source/commands.c	-Wmissing-field-initializers	1	missing initializer for field 'start_line' of 'struct load_info'
+source/commands.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'unsigned int' and 'int'
+source/commands.c	-Wunused-parameter	1	unused parameter 'not_used'
+source/commands.c	-Wunused-parameter	1	unused parameter 'stuff'
+source/commands.c	-Wunused-parameter	1	unused parameter 'u1'
+source/commands.c	-Wunused-parameter	1	unused parameter 'u2'
+source/commands.c	-Wunused-parameter	1	unused parameter 'unused'
+source/commands2.c	-Wformat-security	2	format not a string literal and no format arguments
+source/commands2.c	-Wunused-but-set-parameter	1	parameter 'arg' set but not used
+source/commands2.c	-Wunused-but-set-parameter	1	parameter 'sub' set but not used
+source/commands2.c	-Wunused-parameter	1	unused parameter 'from'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'host'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'nick'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'unused'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'unused1'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'user'
+source/cset.c	-Wmissing-field-initializers	71	missing initializer for field 'flag' of 'WSetArray' {aka 'struct wset_array_struc'}
+source/cset.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/cset.c	-Wunused-parameter	3	unused parameter 'var'
+source/ctcp.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
+source/ctcp.c	-Wunused-parameter	1	unused parameter 'cmd'
+source/ctcp.c	-Wunused-parameter	1	unused parameter 'ctcp'
+source/ctcp.c	-Wunused-parameter	1	unused parameter 'from'
+source/ctcp.c	-Wunused-parameter	2	unused parameter 'to'
+source/dcc.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
+source/dcc.c	-Wsign-compare	7	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
+source/dcc.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'unsigned int'
+source/dcc.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'long unsigned int' and 'int'
+source/dcc.c	-Wsign-compare	2	operand of '?:' changes signedness from 'long int' to 'long unsigned int' due to unsignedness of other operand
+source/dcc.c	-Wunused-parameter	10	unused parameter 'args'
+source/dcc.c	-Wunused-parameter	16	unused parameter 'command'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'create'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'host'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'name'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'nick'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'passwd'
+source/dcc.c	-Wunused-parameter	2	unused parameter 'port'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'stxt_flags'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'text'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'unused'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'user'
+source/debug.c	-Wunused-parameter	1	unused parameter 'unused'
+source/expr.c	-Wunused-parameter	1	unused parameter 'unused'
+source/flood.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/flood.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'long unsigned int' and 'int'
+source/flood.c	-Wunused-parameter	1	unused parameter 'channel'
+source/fset.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/fset.c	-Wunused-parameter	1	unused parameter 'name'
+source/fset.c	-Wunused-parameter	1	unused parameter 'win'
+source/functions.c	-Wformat-security	1	format not a string literal and no format arguments
+source/functions.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
+source/functions.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
+source/functions.c	-Wsign-compare	3	comparison of integer expressions of different signedness: 'long int' and 'size_t' {aka 'long unsigned int'}
+source/functions.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'long int'
+source/functions.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'unsigned int' and 'int'
+source/functions.c	-Wunused-parameter	1	unused parameter 'args'
+source/functions.c	-Wunused-parameter	1	unused parameter 'fn'
+source/functions.c	-Wunused-parameter	17	unused parameter 'input'
+source/functions.c	-Wunused-parameter	8	unused parameter 'n'
+source/functions.c	-Wunused-parameter	1	unused parameter 'word'
+source/functions.c	-Wunused-parameter	4	unused parameter 'words'
+source/funny.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/hash.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'int' and 'unsigned int'
+source/hash.c	-Wunused-parameter	1	unused parameter 'channel'
+source/hash.c	-Wunused-parameter	1	unused parameter 'host'
+source/hash.c	-Wunused-parameter	1	unused parameter 'list'
+source/help.c	-Wformat-truncation	1	'Help? ' directive output may be truncated writing 6 bytes into a region of size between 1 and 2049
+source/help.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
+source/help.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
+source/history.c	-Wunused-parameter	1	unused parameter 'unused'
+source/history.c	-Wunused-parameter	1	unused parameter 'win'
+source/hook.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
+source/hook.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/ignore.c	-Wunused-parameter	1	unused parameter 'stuff'
+source/ignore.c	-Wunused-parameter	1	unused parameter 'unused'
+source/ignore.c	-Wunused-parameter	1	unused parameter 'win'
+source/input.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/input.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
+source/input.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/input.c	-Wunused-parameter	1	unused parameter 'echo'
+source/input.c	-Wunused-parameter	1	unused parameter 'key'
+source/input.c	-Wunused-parameter	1	unused parameter 'string'
+source/input.c	-Wunused-parameter	1	unused parameter 'unused'
+source/input.c	-Wunused-parameter	1	unused parameter 'win'
+source/irc.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/irc.c	-Wunused-parameter	1	unused parameter 'dummy'
+source/irc.c	-Wunused-parameter	1	unused parameter 'envp'
+source/irc.c	-Wunused-parameter	1	unused parameter 'key'
+source/irc.c	-Wunused-parameter	1	unused parameter 'ptr'
+source/irc.c	-Wunused-parameter	1	unused parameter 'unused'
+source/irc.c	-Wunused-parameter	1	unused parameter 'unused1'
+source/ircaux.c	-Wsign-compare	3	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
+source/ircaux.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/ircaux.c	-Wunused-parameter	1	unused parameter 'n'
+source/ircsig.c	-Wmissing-field-initializers	1	missing initializer for field 'sa_mask' of 'struct sigaction'
+source/ircsig.c	-Wunused-parameter	1	unused parameter 'misc_flags'
+source/keys.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(Window *, char *, int)' {aka 'void (*)(struct WindowStru *, char *, int)'} to 'void (*)(char, char *)'
+source/keys.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(unsigned char, char *)' to 'void (*)(char, char *)'
+source/keys.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
+source/keys.c	-Wunused-parameter	1	unused parameter 'do_all'
+source/lastlog.c	-Wsign-compare	3	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
+source/lastlog.c	-Wunused-parameter	6	unused parameter 'unused'
+source/lastlog.c	-Wunused-parameter	5	unused parameter 'win'
+source/lastlog.c	-Wunused-parameter	1	unused parameter 'win_unused'
+source/log.c	-Wunused-parameter	1	unused parameter 't'
+source/log.c	-Wunused-parameter	2	unused parameter 'unused'
+source/log.c	-Wunused-parameter	2	unused parameter 'win'
+source/mail.c	-Wimplicit-fallthrough	3	this statement may fall through
+source/misc.c	-Wmissing-field-initializers	1	missing initializer for field 'info' of 'SocketList'
+source/misc.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'long int' and 'size_t' {aka 'long unsigned int'}
+source/misc.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/misc.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'time_t' {aka 'long int'} and 'u_long' {aka 'long unsigned int'}
+source/misc.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'u_long' {aka 'long unsigned int'} and 'long int'
+source/misc.c	-Wsign-compare	1	operand of '?:' changes signedness from 'int' to 'long unsigned int' due to unsignedness of other operand
+source/misc.c	-Wstringop-truncation	1	'__builtin___strncat_chk' output may be truncated copying 98 bytes from a string of length 255
+source/misc.c	-Wunused-parameter	1	unused parameter 'chan'
+source/misc.c	-Wunused-parameter	1	unused parameter 'command'
+source/misc.c	-Wunused-parameter	1	unused parameter 'nick'
+source/misc.c	-Wunused-parameter	1	unused parameter 'server'
+source/misc.c	-Wunused-parameter	1	unused parameter 'type'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Array_item * (*)(Array *, Array_item *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'Array_item * (*)(Array *, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Array_item * (*)(Array *, char *, int *, int *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Array_item * (*)(Array *, char *, int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Array_item * (*)(Array *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'ChannelList * (*)(char *, char *, int, int, int, char *, char *, char *, int, int)' {aka 'struct channel_stru * (*)(char *, char *, int, int, int, char *, char *, char *, int, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'ChannelList * (*)(char *, int, int)' {aka 'struct channel_stru * (*)(char *, int, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'ChannelList * (*)(const char *, int, int)' {aka 'struct channel_stru * (*)(const char *, int, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'ChannelList * (*)(int *, char *, int)' {aka 'struct channel_stru * (*)(int *, char *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'ChannelList * (*)(int)' {aka 'struct channel_stru * (*)(int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'DCC_int * (*)(char *, char *, char *, long unsigned int, int, int, long unsigned int, void (*)(int))' {aka 'struct _dcc_internal * (*)(char *, char *, char *, long unsigned int, int, int, long unsigned int, void (*)(int))'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'FILE * (*)(char **, char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Flooding * (*)(char *, char *, HashEntry *, unsigned int, int)' {aka 'struct flood_stru * (*)(char *, char *, struct hashentry *, unsigned int, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Flooding * (*)(char *, char *, char *, HashEntry *, unsigned int)' {aka 'struct flood_stru * (*)(char *, char *, char *, struct hashentry *, unsigned int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'List * (*)(HashEntry *, List *, unsigned int)' {aka 'struct list_stru * (*)(struct hashentry *, struct list_stru *, unsigned int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'List * (*)(List **, char *)' {aka 'struct list_stru * (*)(struct list_stru **, char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'List * (*)(List **, char *, int (*)(List *, char *))' {aka 'struct list_stru * (*)(struct list_stru **, char *, int (*)(struct list_stru *, char *))'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'List * (*)(List **, char *, int)' {aka 'struct list_stru * (*)(struct list_stru **, char *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'List * (*)(List **, char *, int, int (*)(List *, char *))' {aka 'struct list_stru * (*)(struct list_stru **, char *, int, int (*)(struct list_stru *, char *))'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'List * (*)(List **, char *, int, int)' {aka 'struct list_stru * (*)(struct list_stru **, char *, int, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'List * (*)(List **, char *, int, int, int (*)(List *, char *))' {aka 'struct list_stru * (*)(struct list_stru **, char *, int, int, int (*)(struct list_stru *, char *))'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'List * (*)(const char *, HashEntry *, unsigned int, int)' {aka 'struct list_stru * (*)(const char *, struct hashentry *, unsigned int, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'NickList * (*)(ChannelList *, NickList *)' {aka 'struct nick_stru * (*)(struct channel_stru *, struct nick_stru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'NickList * (*)(ChannelList *, char *)' {aka 'struct nick_stru * (*)(struct channel_stru *, char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'NickList * (*)(ChannelList *, int)' {aka 'struct nick_stru * (*)(struct channel_stru *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'NickList * (*)(const char *, ChannelList *, int)' {aka 'struct nick_stru * (*)(const char *, struct channel_stru *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'NickTab * (*)(int, char *, char *, char *)' {aka 'struct nicktab_stru * (*)(int, char *, char *, char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'NickTab * (*)(int, int, char *)' {aka 'struct nicktab_stru * (*)(int, int, char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Screen * (*)(void)' {aka 'struct ScreenStru * (*)(void)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Server * (*)(void)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'SocketList * (*)(const char *, const char *, const char *, int, int, int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'SocketList * (*)(int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'WhowasList * (*)(WhowasWrapList *, WhowasList *)' {aka 'struct _whowas_str * (*)(struct _whowas_wrap_str *, struct _whowas_str *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'WhowasList * (*)(char *, char *, int, WhowasWrapList *)' {aka 'struct _whowas_str * (*)(char *, char *, int, struct _whowas_wrap_str *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Window * (*)(char *)' {aka 'struct WindowStru * (*)(char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'Window * (*)(const char *)' {aka 'struct WindowStru * (*)(const char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Window * (*)(struct ScreenStru *)' {aka 'struct WindowStru * (*)(struct ScreenStru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Window * (*)(struct ScreenStru *, Window *)' {aka 'struct WindowStru * (*)(struct ScreenStru *, struct WindowStru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Window * (*)(unsigned int)' {aka 'struct WindowStru * (*)(unsigned int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'Window * (*)(void)' {aka 'struct WindowStru * (*)(void)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(CSetList *, int)' {aka 'char * (*)(struct _cset_stru *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(ChannelList *)' {aka 'char * (*)(struct channel_stru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(ChannelList *, int, char *, char *)' {aka 'char * (*)(struct channel_stru *, int, char *, char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(WSet *, int)' {aka 'char * (*)(struct WinSetStru *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'char * (*)(Window *)' {aka 'char * (*)(struct WindowStru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	8	cast between incompatible function types from 'char * (*)(char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char **)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char ***, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char **, char *, const char *, char *, int *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char **, char *, int, const char *, const char *, const int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char **, const char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	5	cast between incompatible function types from 'char * (*)(char **, const char *, const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(char **, const char *, const char *, const char *, const int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char **, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'char * (*)(char *, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'char * (*)(char *, char **)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char *, char **, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char *, char, char)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(char *, char, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(char *, const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char *, const char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char *, const char *, int *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char *, const char *, int *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(char *, const char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char *, const char *, int, char)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'char * (*)(char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char *, int, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(char *, int, FILE *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(char *, int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const Window *)' {aka 'char * (*)(const struct WindowStru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	6	cast between incompatible function types from 'char * (*)(const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(const char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, char **, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'char * (*)(const char *, const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, const char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, const char *, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(const char *, const char *, const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, const char *, const char *, const int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, const char *, int *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, const char *, int *, char **)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, const char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, int *, int *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(const char *, size_t, const char *, const char *, const int)' {aka 'char * (*)(const char *, long unsigned int, const char *, const char *, const int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(enum FSET_TYPES)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(enum VAR_TYPES)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	13	cast between incompatible function types from 'char * (*)(int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(int, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(int, char *, double, long int, int (*)(void *, char *), char *, char *, int, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(long int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(time_t)' {aka 'char * (*)(long int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(u_int)' {aka 'char * (*)(unsigned int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'char * (*)(unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char * (*)(unsigned int, unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'char * (*)(void)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char ** (*)(const char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'char ** (*)(const char *, int, int *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'const IrcCommand * (*)(const char *, int *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'const char * (*)(char, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'const char * (*)(unsigned int, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'double (*)(struct timeval, struct timeval)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'long int (*)(const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'long unsigned int (*)(int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'long unsigned int (*)(int, long unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'long unsigned int (*)(long unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'size_t (*)(char *, int, size_t)' {aka 'long unsigned int (*)(char *, int, long unsigned int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'size_t (*)(const char *, const char *)' {aka 'long unsigned int (*)(const char *, const char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'size_t (*)(const char *, int)' {aka 'long unsigned int (*)(const char *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'struct sockaddr_foobar * (*)(const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'struct timeval (*)(struct timeval *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'time_t (*)(int)' {aka 'long int (*)(int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(CSetList *, int, const char *)' {aka 'void (*)(struct _cset_stru *, int, const char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(CSetList *, int, int)' {aka 'void (*)(struct _cset_stru *, int, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(ChannelList *)' {aka 'void (*)(struct channel_stru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(ChannelList *, int, char *)' {aka 'void (*)(struct channel_stru *, int, char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(FILE *, time_t, const char *, int)' {aka 'void (*)(FILE *, long int, const char *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(List **, List *)' {aka 'void (*)(struct list_stru **, struct list_stru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(List **, List *, int (*)(List *, List *))' {aka 'void (*)(struct list_stru **, struct list_stru *, int (*)(struct list_stru *, struct list_stru *))'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(NickList **)' {aka 'void (*)(struct nick_stru **)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(NickList *, ChannelList *)' {aka 'void (*)(struct nick_stru *, struct channel_stru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(Screen *)' {aka 'void (*)(struct ScreenStru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(Screen *, Window *)' {aka 'void (*)(struct ScreenStru *, struct WindowStru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(Screen *, int)' {aka 'void (*)(struct ScreenStru *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(WSet *, int, char *)' {aka 'void (*)(struct WinSetStru *, int, char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(WhowasList *, WhowasWrapList *)' {aka 'void (*)(struct _whowas_str *, struct _whowas_wrap_str *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	13	cast between incompatible function types from 'void (*)(Window *)' {aka 'void (*)(struct WindowStru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	7	cast between incompatible function types from 'void (*)(Window *, char *, int)' {aka 'void (*)(struct WindowStru *, char *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(Window *, const char *)' {aka 'void (*)(struct WindowStru *, const char *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(Window *, int)' {aka 'void (*)(struct WindowStru *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(Window *, int, int)' {aka 'void (*)(struct WindowStru *, int, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'void (*)(char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char **)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, HashEntry *, unsigned int)' {aka 'void (*)(char *, struct hashentry *, unsigned int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'void (*)(char *, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, char **, char **, char **, char **)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, char *, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, char *, char *, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(char *, char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, char *, int, int, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, int, char *, char *, char *, int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(char *, int, const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, void (*)(UserhostItem *, char *, char *), int, char *, ...)' {aka 'void (*)(char *, void (*)(struct UserhostItemT *, char *, char *), int, char *, ...)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, void (*)(WhoEntry *, char *, char **), void (*)(WhoEntry *, char *, char **), char *, ...)' {aka 'void (*)(char *, void (*)(struct WhoEntryT *, char *, char **), void (*)(struct WhoEntryT *, char *, char **), char *, ...)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, void (*)(char *, char *))' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, void (*)(char *, char *), char *, int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	11	cast between incompatible function types from 'void (*)(char, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(const char **, long unsigned int *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	4	cast between incompatible function types from 'void (*)(const char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(const char *, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(const char *, char *, const char *, int, int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(const char *, const char *, unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(const char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(const char *, long unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(enum FSET_TYPES, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(enum VAR_TYPES, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(enum VAR_TYPES, unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(glob_t *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	10	cast between incompatible function types from 'void (*)(int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(int, ChannelList *)' {aka 'void (*)(int, struct channel_stru *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(int, Window *, int)' {aka 'void (*)(int, struct WindowStru *, int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	5	cast between incompatible function types from 'void (*)(int, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(int, char *, char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(int, char *, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(int, char, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(int, const char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(int, const char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	13	cast between incompatible function types from 'void (*)(int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(int, int, char *, ...)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(int, int, int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(int, time_t)' {aka 'void (*)(int, long int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(int, time_t, void *)' {aka 'void (*)(int, long int, void *)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(int, void *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(long unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	3	cast between incompatible function types from 'void (*)(struct ScreenStru *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	2	cast between incompatible function types from 'void (*)(unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(unsigned int, char *)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(unsigned int, long unsigned int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void * (*)(int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void * (*)(size_t, const char *, const char *, const int)' {aka 'void * (*)(long unsigned int, const char *, const char *, const int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void * (*)(void *, const char *, const char *, const int)' to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void * (*)(void *, size_t, const char *, const char *, const int)' {aka 'void * (*)(void *, long unsigned int, const char *, const char *, const int)'} to 'int (*)()'
+source/modules.c	-Wcast-function-type	1	cast between incompatible function types from 'void * (*)(void *, size_t, int, const char *, int *, int *)' {aka 'void * (*)(void *, long unsigned int, int, const char *, int *, int *)'} to 'int (*)()'
+source/names.c	-Wsign-compare	1	operand of '?:' changes signedness from 'int' to 'unsigned int' due to unsignedness of other operand
+source/names.c	-Wunused-parameter	1	unused parameter 'channel'
+source/names.c	-Wunused-parameter	1	unused parameter 'key'
+source/names.c	-Wunused-parameter	1	unused parameter 'old_nick'
+source/names.c	-Wunused-parameter	1	unused parameter 'ptr'
+source/names.c	-Wunused-parameter	3	unused parameter 'server'
+source/network.c	-Wunused-parameter	1	unused parameter 'alt'
+source/network.c	-Wunused-parameter	1	unused parameter 'fd'
+source/newio.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/notice.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'long unsigned int' and 'int'
+source/notice.c	-Wunused-parameter	1	unused parameter 'unused'
+source/notice.c	-Wunused-parameter	1	unused parameter 'win'
+source/notify.c	-Wunused-parameter	2	unused parameter 'extra'
+source/notify.c	-Wunused-parameter	1	unused parameter 'from'
+source/notify.c	-Wunused-parameter	1	unused parameter 'nick'
+source/notify.c	-Wunused-parameter	1	unused parameter 'text'
+source/notify.c	-Wunused-parameter	1	unused parameter 'unused'
+source/notify.c	-Wunused-parameter	1	unused parameter 'userhost'
+source/notify.c	-Wunused-parameter	1	unused parameter 'win'
+source/numbers.c	-Wformat-truncation	1	'%3.3d' directive output may be truncated writing between 3 and 11 bytes into a region of size 4
+source/numbers.c	-Wimplicit-fallthrough	12	this statement may fall through
+source/numbers.c	-Wunused-parameter	2	unused parameter 'args'
+source/numbers.c	-Wunused-parameter	3	unused parameter 'from'
+source/numbers.c	-Wunused-parameter	1	unused parameter 'nick'
+source/output.c	-Wunused-parameter	1	unused parameter 'dumb'
+source/output.c	-Wunused-parameter	1	unused parameter 'dumber'
+source/parse.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/parse.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/parse.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'unsigned int' and 'int'
+source/parse.c	-Wunused-parameter	7	unused parameter 'from'
+source/parse.c	-Wunused-parameter	1	unused parameter 'key'
+source/parse.c	-Wunused-parameter	1	unused parameter 'list_type'
+source/parse.c	-Wunused-parameter	1	unused parameter 'server'
+source/parse.c	-Wunused-parameter	2	unused parameter 'w'
+source/readlog.c	-Wunused-parameter	1	unused parameter 'name'
+source/readlog.c	-Wunused-parameter	1	unused parameter 'stuff'
+source/screen.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/screen.c	-Wold-style-declaration	4	'static' is not at beginning of declaration
+source/screen.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
+source/screen.c	-Wunused-parameter	1	unused parameter 'wd'
+source/server.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
+source/server.c	-Wunused-parameter	1	unused parameter 'args'
+source/server.c	-Wunused-parameter	1	unused parameter 'channel'
+source/server.c	-Wunused-parameter	1	unused parameter 'nick'
+source/server.c	-Wunused-parameter	1	unused parameter 'stuff'
+source/server.c	-Wunused-parameter	1	unused parameter 'sub'
+source/server.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/server.c	-Wunused-result	1	ignoring return value of 'write' declared with attribute 'warn_unused_result'
+source/status.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
+source/status.c	-Wunused-parameter	1	unused parameter 'format'
+source/status.c	-Wunused-parameter	1	unused parameter 'unused'
+source/status.c	-Wunused-parameter	3	unused parameter 'window'
+source/tcl_public.c	-Wunused-parameter	1	unused parameter 'host'
+source/tcl_public.c	-Wunused-parameter	1	unused parameter 'nick'
+source/tcl_public.c	-Wunused-parameter	1	unused parameter 'wake_time'
+source/term.c	-Wunused-parameter	1	unused parameter 'back'
+source/term.c	-Wunused-parameter	1	unused parameter 'not_used'
+source/term.c	-Wunused-parameter	1	unused parameter 'term'
+source/term.c	-Wunused-parameter	1	unused parameter 'u'
+source/term.c	-Wunused-parameter	1	unused parameter 'unused'
+source/term.c	-Wunused-parameter	1	unused parameter 'w'
+source/timer.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/timer.c	-Wunused-parameter	1	unused parameter 'n'
+source/tls.c	-Wunused-parameter	2	unused parameter 'arg'
+source/tls.c	-Wunused-parameter	3	unused parameter 'len'
+source/tls.c	-Wunused-parameter	3	unused parameter 'line'
+source/tls.c	-Wunused-parameter	1	unused parameter 'lineno'
+source/translat.c	-Wformat-security	1	format not a string literal and no format arguments
+source/translat.c	-Wunused-parameter	1	unused parameter 'key'
+source/translat.c	-Wunused-parameter	1	unused parameter 'ptr'
+source/translat.c	-Wunused-parameter	1	unused parameter 'unused'
+source/translat.c	-Wunused-parameter	1	unused parameter 'win'
+source/user.c	-Wsign-compare	3	comparison of integer expressions of different signedness: 'long unsigned int' and 'int'
+source/user.c	-Wunused-parameter	1	unused parameter 'nick'
+source/userlist.c	-Wimplicit-fallthrough	1	this statement may fall through
+source/userlist.c	-Wunused-parameter	1	unused parameter 'sub'
+source/vars.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'enum VAR_TYPES' and 'int'
+source/vars.c	-Wunused-parameter	19	unused parameter 'unused'
+source/vars.c	-Wunused-parameter	3	unused parameter 'value'
+source/vars.c	-Wunused-parameter	4	unused parameter 'w'
+source/vars.c	-Wunused-parameter	15	unused parameter 'win'
+source/who.c	-Wunused-parameter	2	unused parameter 'from'
+source/who.c	-Wunused-parameter	1	unused parameter 'nick'
+source/whowas.c	-Wunused-parameter	1	unused parameter 'channel'
+source/whowas.c	-Wunused-parameter	2	unused parameter 'nick'
+source/window.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'unsigned int'
+source/window.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
+source/window.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'unsigned int' and 'int'
+source/window.c	-Wunused-parameter	26	unused parameter 'args'
+source/window.c	-Wunused-parameter	5	unused parameter 'dumb'
+source/window.c	-Wunused-parameter	5	unused parameter 'dumber'
+source/window.c	-Wunused-parameter	5	unused parameter 'key'
+source/window.c	-Wunused-parameter	1	unused parameter 'not_used'
+source/window.c	-Wunused-parameter	5	unused parameter 'ptr'
+source/window.c	-Wunused-parameter	1	unused parameter 'server'
+source/window.c	-Wunused-parameter	7	unused parameter 'unused'
+source/window.c	-Wunused-parameter	1	unused parameter 'unused1'
+source/window.c	-Wunused-parameter	63	unused parameter 'usage'
+source/window.c	-Wunused-parameter	1	unused parameter 'w'
+source/window.c	-Wunused-parameter	3	unused parameter 'win'
+source/wserv.c	-Wunused-parameter	1	unused parameter 's'
+source/wserv.c	-Wunused-parameter	1	unused parameter 'unused'
+source/wserv.c	-Wunused-parameter	1	unused parameter 'value'
+source/wserv.c	-Wunused-result	1	ignoring return value of 'write' declared with attribute 'warn_unused_result'

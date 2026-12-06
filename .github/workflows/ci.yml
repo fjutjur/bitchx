@@ -1,0 +1,57 @@
+# Build with gcc and with clang, run the regression suite, and fail if
+# the compiler warning set grows. The baseline is shrink-only and does
+# not store line numbers; ci/warning_baseline.py says how a row is keyed
+# and how to re-record a smaller one. ubuntu-24.04 keeps the compilers
+# that the baseline was recorded with.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.compiler }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    env:
+      # Fixtures in make check compile with $CC. The client is configured
+      # with the same compiler in ci/build.sh.
+      CC: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compiler
+        run: ${{ matrix.compiler }} --version
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang libclang-rt-18-dev libncurses-dev libssl-dev pkg-config python3 openssl
+
+      - name: Warning gate self-test
+        run: python3 ci/warning_baseline.py self-test
+
+      - name: Configure and build
+        run: sh ci/build.sh
+
+      - name: Check warning baseline
+        run: python3 ci/warning_baseline.py check --compiler ${{ matrix.compiler }} build.log
+
+      - name: Prove a new warning fails the gate
+        run: python3 ci/warning_baseline.py prove --compiler ${{ matrix.compiler }} build.log
+
+      - name: Regression tests
+        # The command the README gives. BX_TEST_STRICT=1 would also fail
+        # the skips for translation tables that are not installed.
+        run: make check

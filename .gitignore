@@ -1,4 +1,5 @@
 # Build products of an in-tree ./configure && make
+/build.log
 /Makefile
 /.config.h
 /config.log
