@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -76,7 +75,7 @@ QUOTES = str.maketrans(
 
 HEADER = """\
 # Compiler warning baseline ({compiler})
-# {version}
+# compiler-version: {version}
 #
 # Each row is one warning key and how many sites in that file produced
 # it when the baseline was recorded:
@@ -100,24 +99,18 @@ HEADER = """\
 # Normalization: curly quotes become ASCII, whitespace is collapsed, a
 # flag's "=N" level is removed, and paths in the message are made
 # relative to the repo root. System headers are not listed.
+#
+# compiler-version is the first line of `<compiler> --version` at record
+# time. check fails with "compiler changed, re-record baseline" when the
+# running compiler does not match, instead of treating reworded
+# diagnostics as new warnings.
 """
 
-# 917a04c changed this format. The signed conversion no longer fits in
-# thing[4], which is the -Wformat-truncation site the analysis names.
-HISTORY_OLD = b'snprintf(thing, sizeof thing, "%3.3d", -current_numeric);'
-HISTORY_PARENT = b'snprintf(thing, sizeof thing, "%3.3u", -current_numeric);'
-FRESH_MARK = "bx_ci_fresh_warning"
-FRESH_SOURCE = (
-    b"\nstatic int bx_ci_fresh_warning_probe(int bx_ci_fresh_warning_unused)\n"
-    b"{\n"
-    b"\tint bx_ci_fresh_warning_local = bx_ci_fresh_warning_unused;\n"
-    b"\treturn 0;\n"
-    b"}\n"
-)
+VERSION_MARK = "# compiler-version: "
 
 
 class Failure(Exception):
-    """The gate or the proof cannot be trusted. Exit 2, not a warning miss."""
+    """The baseline file or the build log cannot be checked. Exit 2."""
 
 
 def baseline_path(compiler: str) -> str:
@@ -186,6 +179,11 @@ def resolve_file(raw: str, root: str, aliases: dict[str, str] | None) -> str | N
 
 
 def is_external(raw: str) -> bool:
+    """True for compiler and system paths that are not part of this tree.
+
+    This is only consulted after an in-tree check. A checkout at
+    /opt/bitchx is inside the tree even though the path starts with /opt.
+    """
     raw = raw.strip()
     return (
         raw.startswith("<")
@@ -193,6 +191,28 @@ def is_external(raw: str) -> bool:
         or raw.startswith("/lib/")
         or raw.startswith("/opt/")
     )
+
+
+def tree_relative(raw: str, root: str):
+    """Repo-relative path if an absolute path is inside root, else None.
+
+    Does not require the file to exist. Callers try resolve_file first,
+    which also accepts the relative names the compiler prints from
+    source/. An absolute path under the repo root is in-tree even when
+    an external-path prefix would otherwise claim it.
+    """
+    raw = raw.strip()
+    if not raw or raw.startswith("<") or not os.path.isabs(raw):
+        return None
+    root_abs = os.path.abspath(root)
+    path = os.path.abspath(os.path.normpath(raw))
+    prefix = root_abs + os.sep
+    if path != root_abs and not path.startswith(prefix):
+        return None
+    rel = os.path.relpath(path, root_abs).replace(os.sep, "/")
+    if rel == "." or rel.startswith("../"):
+        return None
+    return rel
 
 
 def parse_log(text: str, root: str, aliases: dict[str, str] | None = None):
@@ -223,11 +243,14 @@ def parse_log(text: str, root: str, aliases: dict[str, str] | None = None):
         if flagged and flagged.group("flag").startswith("-W"):
             msg = flagged.group("body").strip()
             flag = normalize_flag(flagged.group("flag"))
-        if is_external(raw_file):
-            external += 1
-            continue
+        # In-tree first. /opt/bitchx is a real checkout, not a system path.
         rel = resolve_file(raw_file, root, aliases)
         if rel is None:
+            rel = tree_relative(raw_file, root)
+        if rel is None:
+            if is_external(raw_file):
+                external += 1
+                continue
             problems.append(
                 "warning in a file that is not in the tree, log line %d: %s"
                 % (lineno, raw_file[:240])
@@ -388,6 +411,36 @@ def evaluate(log_text: str, baseline, root: str, compiler: str, require_full: bo
     return status, text, current, matched, external
 
 
+def recorded_compiler_version(path: str) -> str:
+    for line in read_text(path).splitlines():
+        if line.startswith(VERSION_MARK):
+            version = line[len(VERSION_MARK):].strip()
+            if version:
+                return version
+    raise Failure(
+        "%s has no compiler-version line. Re-record the baseline with this compiler."
+        % path
+    )
+
+
+def version_failure(compiler: str, recorded: str, actual: str):
+    """None when the compilers match. Otherwise a message and no warning diff.
+
+    A different compiler rewords diagnostics. That is not a new warning
+    in the source, and it must not be reported as one.
+    """
+    if recorded == actual:
+        return None
+    return (
+        "compiler changed, re-record baseline\n"
+        "  baseline: %s\n"
+        "  this run: %s\n"
+        "The warning text belongs to the compiler that recorded the baseline.\n"
+        "Re-record: sh ci/build.sh && python3 ci/warning_baseline.py record --compiler %s build.log\n"
+        % (recorded, actual, compiler)
+    )
+
+
 def compiler_version(compiler: str) -> str:
     try:
         out = subprocess.run(
@@ -443,7 +496,14 @@ def record(compiler: str, log_path: str) -> int:
 
 
 def check(compiler: str, log_path: str) -> int:
-    baseline = load_baseline(baseline_path(compiler))
+    path = baseline_path(compiler)
+    mismatch = version_failure(
+        compiler, recorded_compiler_version(path), compiler_version(compiler)
+    )
+    if mismatch:
+        sys.stdout.write(mismatch)
+        return 1
+    baseline = load_baseline(path)
     status, text, _current, _matched, _external = evaluate(read_text(log_path), baseline, ROOT, compiler)
     sys.stdout.write(text)
     return status
@@ -608,6 +668,46 @@ def self_test() -> int:
             "flag level =1 is the same flag",
             aggregate(parse_log(level, work)[0]) == counts,
         )
+
+        # Fixing a warning (the key disappears) stays green. This is the
+        # case the old live proof got wrong: it required the 917a04c
+        # truncation site to still exist.
+        fixed = _sample_log(work, unused + cast)
+        status, text, _c, _m, _e = evaluate(fixed, counts, work, "gcc")
+        expect(
+            "fixing a warning stays green",
+            status == 0 and "New warning" not in text,
+            text,
+        )
+
+        opt_log = (
+            "/opt/bitchx/source/numbers.c:82:1: warning: unused variable 'x' [-Wunused-variable]\n"
+            "/usr/include/stdio.h:1:1: warning: unused parameter 'y' [-Wunused-parameter]\n"
+            "/opt/llvm/include/h.h:1:1: warning: unused parameter 'z' [-Wunused-parameter]\n"
+        )
+        opt_sites, opt_problems, _opt_matched, opt_external = parse_log(opt_log, "/opt/bitchx")
+        opt_files = {site[0] for site in opt_sites}
+        expect(
+            "a checkout under /opt is in the tree",
+            opt_files == {"source/numbers.c"} and not opt_problems and opt_external == 2,
+            "files=%s problems=%s external=%s" % (opt_files, opt_problems, opt_external),
+        )
+        expect(
+            "/opt/bitchx is not confused with /opt/bitchx-other",
+            tree_relative("/opt/bitchx-other/source/a.c", "/opt/bitchx") is None
+            and tree_relative("/opt/bitchx/source/a.c", "/opt/bitchx") == "source/a.c",
+        )
+
+        same = version_failure("gcc", "gcc (Ubuntu 13.3.0) 13.3.0", "gcc (Ubuntu 13.3.0) 13.3.0")
+        changed = version_failure("gcc", "gcc (Ubuntu 13.3.0) 13.3.0", "gcc (Ubuntu 14.0.0) 14.0.0")
+        expect("the recorded compiler version matches", same is None)
+        expect(
+            "a different compiler asks for a re-record and is not a new warning",
+            changed is not None
+            and changed.startswith("compiler changed, re-record baseline\n")
+            and "New warning" not in changed,
+            changed or "",
+        )
     finally:
         for directory in [work, *extra]:
             for dirpath, _dirnames, filenames in os.walk(directory, topdown=False):
@@ -620,181 +720,6 @@ def self_test() -> int:
         print("self-test failed: %s" % ", ".join(failures))
         return 1
     print("self-test passed")
-    return 0
-
-
-def _make_compile_line(source_dir: str) -> list[str]:
-    proc = subprocess.run(
-        ["make", "-n", "-B", "numbers.o"],
-        cwd=source_dir,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0:
-        raise Failure("make -n -B numbers.o failed:\n%s" % proc.stderr)
-    chosen = None
-    for line in proc.stdout.splitlines():
-        stripped = line.strip()
-        if " -c " in stripped and stripped.endswith("numbers.c"):
-            chosen = stripped
-    if chosen is None:
-        raise Failure("no numbers.c compile line in make -n output:\n%s" % proc.stdout)
-    args = shlex.split(chosen)
-    if not args or args[-1] != "numbers.c":
-        raise Failure("compile line does not end in numbers.c: %s" % chosen)
-    return args
-
-
-def compile_numbers(source: bytes, root: str) -> dict[tuple[str, str, str], int]:
-    """Compile a throwaway copy of numbers.c the way this build compiles it.
-
-    The object file is not the one `make check` runs. Nothing under source/
-    is modified.
-    """
-    source_dir = os.path.join(root, "source")
-    if not os.path.isfile(os.path.join(source_dir, "Makefile")):
-        raise Failure("source/Makefile is missing; run sh ci/build.sh first")
-    args = _make_compile_line(source_dir)
-    handle = tempfile.NamedTemporaryFile(prefix="bx-warn-", suffix=".c", delete=False)
-    src = handle.name
-    try:
-        handle.write(source)
-        handle.close()
-        obj = src + ".o"
-        args[-1] = src
-        args.extend(["-o", obj])
-        env = os.environ.copy()
-        env["LC_ALL"] = "C"
-        env["LANG"] = "C"
-        compiled = subprocess.run(
-            args,
-            cwd=source_dir,
-            env=env,
-            check=False,
-            capture_output=True,
-        )
-        out = compiled.stderr.decode("utf-8", "replace") + compiled.stdout.decode("utf-8", "replace")
-        if compiled.returncode != 0:
-            raise Failure("probe compile of numbers.c failed:\n%s" % out)
-        aliases = {}
-        for path in (src, os.path.abspath(src), os.path.realpath(src)):
-            aliases[path] = "source/numbers.c"
-        sites, problems, _matched, _external = parse_log(out, root, aliases)
-        if problems:
-            raise Failure("probe diagnostics could not be parsed:\n%s" % "\n".join(problems))
-        counts = aggregate(sites)
-        return {key: count for key, count in counts.items() if key[0] == "source/numbers.c"}
-    finally:
-        for path in (src, src + ".o"):
-            if os.path.exists(path):
-                os.remove(path)
-
-
-def _truncation_count(counts) -> int:
-    return sum(
-        count
-        for (filename, flag, _message), count in counts.items()
-        if filename == "source/numbers.c" and flag == "-Wformat-truncation"
-    )
-
-
-def _replace_file(counts, filename, replacement):
-    out = {key: count for key, count in counts.items() if key[0] != filename}
-    out.update(replacement)
-    return out
-
-
-def _drift_mentions(added, increased, filename: str, flag: str) -> bool:
-    for (key_file, key_flag, _message), _count in added:
-        if key_file == filename and key_flag == flag:
-            return True
-    for (key_file, key_flag, _message), _old, _count in increased:
-        if key_file == filename and key_flag == flag:
-            return True
-    return False
-
-
-def prove(compiler: str, log_path: str) -> int:
-    """Show the gate rejects a new site, and would have rejected 917a04c on gcc."""
-    log_text = read_text(log_path)
-    errors = full_build_errors(log_text)
-    if errors:
-        raise Failure("\n".join(errors))
-    sites, problems, _matched, _external = parse_log(log_text, ROOT)
-    if problems:
-        raise Failure("\n".join(problems[:12]))
-    current = aggregate(sites)
-    baseline = load_baseline(baseline_path(compiler))
-    base_added, base_increased, _removed, _decreased = compare(baseline, current)
-    if base_added or base_increased:
-        raise Failure("the build log is already past the baseline; prove nothing until that is fixed")
-
-    original = open(os.path.join(ROOT, "source", "numbers.c"), "rb").read()
-    if original.count(HISTORY_OLD) != 1:
-        raise Failure("source/numbers.c no longer has the 917a04c snprintf line; the historical proof needs an update")
-    fresh_counts = compile_numbers(original + FRESH_SOURCE, ROOT)
-    fresh_tree = _replace_file(current, "source/numbers.c", fresh_counts)
-    added, increased, _removed, _decreased = compare(baseline, fresh_tree)
-    fresh_text = render(compiler, added, increased, [], [], [], fresh_tree, baseline)
-    named = any(FRESH_MARK in key[2] for key, _count in added) or any(
-        FRESH_MARK in key[2] for key, _old, _count in increased
-    )
-    if not (added or increased) or not named:
-        sys.stdout.write(fresh_text)
-        raise Failure("the gate accepted an unused function that is not in the baseline")
-    print("proof: a fresh warning in source/numbers.c is rejected")
-    for (filename, flag, message), count in added:
-        if FRESH_MARK in message:
-            print("  %s  %s  new, count %d" % (filename, flag, count))
-            print("    %s" % message)
-    for (filename, flag, message), old, count in increased:
-        if FRESH_MARK in message:
-            print("  %s  %s  count %d -> %d" % (filename, flag, old, count))
-            print("    %s" % message)
-
-    today = _truncation_count(current)
-    if today == 0:
-        if compiler == "gcc":
-            raise Failure("gcc did not report -Wformat-truncation in source/numbers.c; the 917a04c proof is stale")
-        print("proof: %s does not report -Wformat-truncation in source/numbers.c; the gcc job covers 917a04c" % compiler)
-        return 0
-
-    parent_counts = compile_numbers(original.replace(HISTORY_OLD, HISTORY_PARENT, 1), ROOT)
-    parent_today = _truncation_count(parent_counts)
-    if parent_today >= today:
-        raise Failure(
-            "the parent form of 917a04c (%3.3u) still has %d -Wformat-truncation site(s) in source/numbers.c; today has %d"
-            % (parent_today, today)
-        )
-    parent_tree = _replace_file(current, "source/numbers.c", parent_counts)
-    added, increased, removed, decreased = compare(parent_tree, current)
-    if not _drift_mentions(added, increased, "source/numbers.c", "-Wformat-truncation"):
-        raise Failure("the gate did not flag the format-truncation site 917a04c added")
-    in_baseline = any(
-        filename == "source/numbers.c" and flag == "-Wformat-truncation"
-        for filename, flag, _message in baseline
-    )
-    if not in_baseline:
-        raise Failure("the committed baseline does not contain the 917a04c site")
-    print(
-        "proof: 917a04c would have failed this gate "
-        "(source/numbers.c -Wformat-truncation sites %d with %%3.3u, %d with %%3.3d)"
-        % (parent_today, today)
-    )
-    for (filename, flag, message), count in added:
-        if filename == "source/numbers.c" and flag == "-Wformat-truncation":
-            print("  %s  %s  new, count %d" % (filename, flag, count))
-            print("    %s" % message)
-    for (filename, flag, message), old, count in increased:
-        if filename == "source/numbers.c" and flag == "-Wformat-truncation":
-            print("  %s  %s  count %d -> %d" % (filename, flag, old, count))
-            print("    %s" % message)
-    if removed or decreased:
-        print(
-            "  (the parent form also had %d key(s) today's file does not; a shrink would have passed)"
-            % (len(removed) + len(decreased))
-        )
     return 0
 
 
@@ -812,10 +737,6 @@ def main(argv: list[str]) -> int:
     record_p.add_argument("--compiler", required=True, choices=COMPILERS)
     record_p.add_argument("log")
 
-    prove_p = sub.add_parser("prove", help="compile a fresh warning and the parent of 917a04c")
-    prove_p.add_argument("--compiler", required=True, choices=COMPILERS)
-    prove_p.add_argument("log")
-
     args = parser.parse_args(argv)
     try:
         if args.cmd == "self-test":
@@ -824,8 +745,6 @@ def main(argv: list[str]) -> int:
             return check(args.compiler, args.log)
         if args.cmd == "record":
             return record(args.compiler, args.log)
-        if args.cmd == "prove":
-            return prove(args.compiler, args.log)
     except Failure as exc:
         sys.stderr.write(str(exc).rstrip() + "\n")
         return 2

@@ -1,5 +1,5 @@
 # Compiler warning baseline (gcc)
-# gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+# compiler-version: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
 #
 # Each row is one warning key and how many sites in that file produced
 # it when the baseline was recorded:

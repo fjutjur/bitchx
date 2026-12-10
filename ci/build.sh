@@ -42,7 +42,11 @@ esac
 # --output-sync keeps one compile's diagnostics from being spliced into
 # another's. A parallel build without it can glue two warning lines into
 # one, and the baseline check then cannot tell a new warning from a torn one.
-if ! make -j"$jobs" --output-sync=target >build.log 2>&1; then
+# `if ! make` leaves $? as 0 in the then-branch, so the status is taken
+# from the else of a plain if.
+if make -j"$jobs" --output-sync=target >build.log 2>&1; then
+	:
+else
 	status=$?
 	cat build.log >&2
 	exit "$status"

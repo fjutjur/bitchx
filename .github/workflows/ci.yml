@@ -1,8 +1,9 @@
 # Build with gcc and with clang, run the regression suite, and fail if
 # the compiler warning set grows. The baseline is shrink-only and does
 # not store line numbers; ci/warning_baseline.py says how a row is keyed
-# and how to re-record a smaller one. ubuntu-24.04 keeps the compilers
-# that the baseline was recorded with.
+# and how to re-record a smaller one. check compares the compiler version
+# recorded in the baseline and stops with "compiler changed, re-record
+# baseline" when the runner's compiler is not that one.
 
 name: CI
 
@@ -47,9 +48,6 @@ jobs:
 
       - name: Check warning baseline
         run: python3 ci/warning_baseline.py check --compiler ${{ matrix.compiler }} build.log
-
-      - name: Prove a new warning fails the gate
-        run: python3 ci/warning_baseline.py prove --compiler ${{ matrix.compiler }} build.log
 
       - name: Regression tests
         # The command the README gives. BX_TEST_STRICT=1 would also fail
