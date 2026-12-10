@@ -416,6 +416,10 @@ def get_reoffer():
     socks = []
     try:
         c.command("/on ^DCC_REQUEST * {echo $toupper(dcc-request) $*}")
+        # command() only writes the line. Without this barrier the first
+        # offer is parsed before /ON, so that request is not echoed and
+        # the count below is 2.
+        c.barrier("request-hook")
         size = 256 << 10
         first = get_offer(c, "ON", "SEND", size)
         socks.append(first)
