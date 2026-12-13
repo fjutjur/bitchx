@@ -9,7 +9,6 @@ grow the client without bound.
 """
 import re
 import socket
-import subprocess
 import unittest
 
 from compat import long_bits, report, resident_kb
@@ -29,29 +28,9 @@ ROUNDS = 3
 SLACK_KB = 1024
 
 
-class SmallQuarantineClient(Client):
-    """The fixture's client with ASan's quarantine of freed blocks kept
-    small.  At its default size the quarantine grows the resident size of
-    a sanitizer build that frees everything; other builds ignore it."""
-    def __init__(self):
-        real = subprocess.Popen
-
-        def popen(args, **kwargs):
-            env = kwargs["env"]
-            env["ASAN_OPTIONS"] = ":".join(
-                filter(None, (env.get("ASAN_OPTIONS"), "quarantine_size_mb=1")))
-            return real(args, **kwargs)
-
-        network_regression.subprocess.Popen = popen
-        try:
-            super().__init__()
-        finally:
-            network_regression.subprocess.Popen = real
-
-
 class StructRead(unittest.TestCase):
     def setUp(self):
-        self.client = SmallQuarantineClient()
+        self.client = Client(measure_rss=True)
         self.addCleanup(self.client.close)
         # On #x with peer, which the client learns from WHO, and one ban.
         self.client.send(

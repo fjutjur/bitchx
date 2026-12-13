@@ -92,11 +92,13 @@ def refusals(c, host, count, marker):
 if not Path("/proc/self/status").exists():
     report("SKIP", "1 case: no /proc to read the client's size from")
 else:
-    c = Client()
+    c = Client(measure_rss=True)
     try:
         # In an IPv6 build ::1 has no IPv4 address; in an IPv4 build it
         # does not resolve.  Either way the attempt is refused.
-        before = refusals(c, "::1", 300, "ftp-warm")
+        # Warm up with a full batch so ASan has filled its bounded
+        # quarantine before we measure the next batch.
+        before = refusals(c, "::1", 3000, "ftp-warm")
         after = refusals(c, "::1", 3000, "ftp-repeated")
         assert after - before < 1500, (before, after)
     finally:

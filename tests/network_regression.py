@@ -22,7 +22,7 @@ BINARY = str(Path(sys.argv.pop(1)).resolve())
 
 
 class Client:
-    def __init__(self):
+    def __init__(self, *, measure_rss=False):
         self.temp = tempfile.TemporaryDirectory(prefix="bitchx-network-")
         self.path = Path(self.temp.name)
         (self.path / ".BitchX").mkdir(mode=0o700)
@@ -38,6 +38,10 @@ class Client:
                    IRCPATH=str(self.path), TERM="xterm", LC_ALL=utf8_locale(),
                    ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
                    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+        # ASan retains freed blocks. Bound that growth only when the
+        # test uses resident size to detect a leak.
+        if measure_rss:
+            env["ASAN_OPTIONS"] += ":quarantine_size_mb=1"
         self.output = bytearray()
         self.lines = queue.Queue()
         self.received = []
