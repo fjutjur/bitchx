@@ -51,9 +51,11 @@ FJUTJUR names the fork in version strings and release tags.
 
  make check needs python3 and the openssl command; see tests/README.
 
- Connect with /server -SSL <hostname>:6697 (your network's host and
- TLS port). Look into certificate failures; read doc/tls.txt before
- adding a pin.
+ For TLS use /server -SSL <hostname>:6697 with your network's host
+ and TLS port. Check doc/tls.txt before adding a certificate pin.
+ A new server entry uses plaintext unless you ask for TLS. BitchX
+ gives no warning before sending a server password over plaintext.
+ Saved entries keep their TLS setting.
 
  Plugins under dll/ are upstream's, built only with --with-plugins and
  not reviewed by this fork.
