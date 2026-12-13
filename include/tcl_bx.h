@@ -64,6 +64,7 @@ int check_on_hook (int, char *);
 void add_tcl_vars(void);
 
 void tcl_init (void);
+int tcl_load_file (char *);
 void add_to_tcl(Window *, char *);
 void init_public_tcl(Tcl_Interp *);
 void init_public_var(Tcl_Interp *);

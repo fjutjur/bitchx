@@ -1000,7 +1000,7 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 #ifdef IRCPATH
 		malloc_strcpy(&irc_path, IRCPATH);
 #else
-		malloc_strcpy(&irc_path, ".:~/.irc:");
+		malloc_strcpy(&irc_path, "~/.irc:");
 		malloc_strcat(&irc_path, irc_lib);
 		malloc_strcat(&irc_path, "script");
 #endif

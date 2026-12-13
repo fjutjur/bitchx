@@ -2258,6 +2258,23 @@ static int done = 0;
 		init_public_var(tcl_interp);
 }
 
+/* Tcl_EvalFile opens bare names in the current directory.  Search
+ * LOAD_PATH first and never retry a missing script outside it. */
+int tcl_load_file(char *name)
+{
+	char *file = name;
+
+	if (*name != '~' && !strchr(name, '/'))
+		file = path_search(name, get_string_var(LOAD_PATH_VAR));
+	if (!file)
+	{
+		Tcl_ResetResult(tcl_interp);
+		Tcl_AppendResult(tcl_interp, "File not found: ", name, NULL);
+		return TCL_ERROR;
+	}
+	return Tcl_EvalFile(tcl_interp, file);
+}
+
 static int tcl_echo = 1;
 
 
@@ -2276,14 +2293,10 @@ BUILT_IN_COMMAND(tcl_command)
 	{
 		if (*args == '-' && *(args + 1))
 		{
-			char *bla;
 			if (!my_strnicmp(args+1, "file", 4))
 			{
-				bla = next_arg(args, &args);
-				if (get_string_var(LOAD_PATH_VAR))
-					bla = path_search(args, get_string_var(LOAD_PATH_VAR));
-
-				result = Tcl_EvalFile(tcl_interp, bla ? bla : args);
+				next_arg(args, &args);
+				result = tcl_load_file(args);
 				tcl_result = Tcl_GetStringResult(tcl_interp);
 
 				if ((result != TCL_OK) || (tcl_echo && *tcl_result))

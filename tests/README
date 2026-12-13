@@ -141,6 +141,9 @@ conditions under which each test applies.
    dumb_output (control characters from the network in -d output),
    dumb_eof (end of input in -d mode) and display_c1 (C1 controls on a
    full-screen terminal).
+ - load_path checks bare and explicit script names, personal directory
+   precedence and an IRCPATH override.  In Tcl builds it also checks
+   /LOAD, /LOADTCL and /TCL -file with Tcl scripts.
  - Script functions: uniq_stack ($uniq() on long word lists) and
    glob_stack ($glob() with many long matches that contain spaces), with
    the client's stack limited to 8 MiB; numsort_order (the order
@@ -209,8 +212,8 @@ conditions under which each test applies.
 
  - Most of BitchX.  The suite follows the fork's patches; the bulk of the
    upstream commands, most of the scripting language, the plugins in
-   dll/, Tcl and the bundled scripts have no tests here.  The SOCKS
-   tests use fake proxies.
+   dll/ and the bundled scripts have no tests here.  Tcl coverage is
+   limited to file lookup.  The SOCKS tests use fake proxies.
  - Real IRC servers, real SOCKS proxies and real certificate
    authorities.  IPv6 is tested only on loopback and only in builds
    configured with --enable-ipv6.

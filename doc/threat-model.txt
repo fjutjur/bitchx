@@ -327,10 +327,16 @@ Not defended:
    is opened.  WSERV_PATH is compiled in.
  - Nothing else in the terminal client uses /tmp.  The native detach
    listener and cookie files were removed in 2.0.0.
- - The default load path includes "." (configure.in, IRCPATH).
-   /LOAD and /LOADDLL search the current directory for bare names
-   absent from the BitchX directory.  Do not start BitchX in a
-   directory writable by others.
+ - For a bare name, /LOAD searches LOAD_PATH.  The default order is
+   ~/.BitchX, ~/.BitchX/plugins, ~/.BitchX/scripts, then the installed
+   plugin, script and library directories (configure.in).  IRCPATH
+   sets the initial value.  Check /SET LOAD_PATH after startup.
+   A "." entry allows files in the current directory to run by name.
+ - /LOADDLL checks the installed plugin directory before LOAD_PATH.
+   When adding the library suffix it checks LOAD_PATH first.  If both
+   searches fail, the system loader can still resolve the given name.
+   Explicit paths and code run by a script are outside this search
+   policy.  Trust every directory you use.
  - The built-in ident responder (server.c) is compiled only on Cygwin
    or with WANT_IDENTD.  The fork bounded and tested its request
    parsing and reply.  On Linux, by default, the client answers no
@@ -394,8 +400,9 @@ Compiled defaults (include/config.h, source/vars.c).
    reviewed their source.  Several parse network input (abot, acro,
    autocycle, fserv).  They contain about 40 further
    strcpy/strcat/sprintf calls and are unaudited third-party code.
- - Tcl (--with-tcl) is off by default.  tcl.c and tcl_public.c are
-   inherited apart from two small fixes.  No test builds them.
+ - Tcl (--with-tcl) is off by default.  In Tcl builds load_path.py
+   checks bare and explicit paths through /LOAD, /LOADTCL and /TCL
+   -file.  Tcl scripts can still open other files themselves.
  - --with-socks=4|5 links an external SOCKS library and keeps TCP
    connects blocking.  It is separate from the built-in SOCKS client
    and is also untested here.
@@ -439,7 +446,7 @@ No tests cover: the CTCP handlers other than the password checks of
 IDENT, INVITE and XLINK; flood and user-list actions; the bot link
 beyond argument handling; CDCC; the resolver beyond the IPv6 helpers;
 real SOCKS proxies; /DCC FTP beyond write faults and the control
-connection; Tcl; plugins; most of numbers.c.
+connection; Tcl beyond script lookup; plugins; most of numbers.c.
 Earlier server-line parser fuzzing led to fixes in the tree.
 The fuzzing harness is absent.
 
@@ -463,7 +470,7 @@ The fuzzing harness is absent.
  - The built-in SOCKS client sends the destination to the proxy in
    plaintext and blocks input during the exchange.
  - DCC listeners accept the first connection from any address.
- - "." is in the script load path.
+ - Users and scripts can add "." back to LOAD_PATH.
  - Plugins and Tcl are unreviewed.
  - IPv6 is opt-in at build time and less reviewed than IPv4.
  - No independent audit; all review was by the fork.
