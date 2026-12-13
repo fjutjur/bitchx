@@ -35,7 +35,7 @@ def compile_closer():
     exe = os.path.join(work, "close-stdin")
     with open(src, "w", encoding="ascii") as handle:
         handle.write("#include <unistd.h>\n"
-                     "int main(void){close(0);sleep(3);return 0;}\n")
+                     "int main(void){close(0);write(1,\"CHILD-READY\\n\",12);sleep(3);return 0;}\n")
     cc = os.environ.get("CC", "cc").split()
     subprocess.check_call(cc + ["-O1", "-o", exe, src])
     return work, exe
@@ -72,13 +72,16 @@ try:
     c.barrier("hook-set")
 
     def failed_write(tag, how, echoed):
+        # A client barrier alone cannot tell us when the child closed stdin.
+        start = len(c.output)
         c.command("/exec -direct -name deaf %s" % exe)
+        wait_since(c, start, b"CHILD-READY")
         c.barrier(tag + "-up")
         start = len(c.output)
         c.command(how)
         wait_since(c, start, b"HOOK-SAW")
-        assert_real_diagnostic(bytes(c.output[start:]), echoed)
         c.barrier(tag + "-after")
+        assert_real_diagnostic(bytes(c.output[start:]), echoed)
 
     failed_write("quiet", "/exec -inquiet %deaf lost-text", False)
     # The echoing form's own output can run hooks too.
