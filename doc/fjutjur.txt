@@ -22,8 +22,9 @@ to behavior are listed below. TLS is described in tls.txt.
    after expiry.  See tls.txt before changing pins.
  - Hooks.  Check WINDOW matches against NEWS for 2.3.3.  A hook looking
    for "certificate verification failed:" will miss the new message.
-   Review scripts before loading them.  The script search path includes
-   the current directory and scripts can read saved server credentials.
+   Review scripts before loading them.  They can read server credentials.
+   Check /SET LOAD_PATH for "." and use /load ./name when you intend
+   to load a file from the current directory.
  - Themes.  With a UTF-8 LC_CTYPE the client converts built-in CP437
    art.  Supply your own formats and scripts in UTF-8.  Convert a copy
    of a known CP437 theme once and keep the original for legacy locales.
