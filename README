@@ -61,7 +61,7 @@ FJUTJUR names the fork in version strings and release tags.
 ─── Documentation ─────────────────────────────────────────── ── ─ ─
  NEWS                    releases of this fork
  SECURITY.md             reporting security problems
- doc/fjutjur.txt         behavior changes and known limitations
+ doc/fjutjur.txt         migration, behavior changes and rollback
  doc/tls.txt             TLS connections and certificate pins
  doc/native-display.txt  built-in artwork on UTF-8 terminals
  doc/threat-model.txt    what the fork defends against
