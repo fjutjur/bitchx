@@ -7,8 +7,8 @@ pkga, qbx, qmail and xmms were removed in FJUTJUR-2.3.0.
 
  - They are not built by default. ./configure builds them only when
    --with-plugins or --with-plugins=LIST is given.
- - They have not been reviewed by the FJUTJUR fork. The fork's fixes and
-   tests cover the client and wserv, not this directory.
+ - The fork has made individual fixes to fserv and possum. The plugins
+   have had no security audit. The regression suite does not load them.
  - A loaded plugin runs inside the client with full access to it. Some
    parse network input themselves.
  - Several (abot, acro, fserv) write save files with plain fopen(),

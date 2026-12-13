@@ -394,8 +394,8 @@ Compiled defaults (include/config.h, source/vars.c).
    --with-ssl makes missing OpenSSL an error.  OpenSSL older than
    1.1.0h does not compile.
  - Plugins (dll/, 9 directories, all in the default list) require
-   --with-plugins, as does /LOADDLL.  The fork has not changed or
-   reviewed their source.  Several parse network input (abot, acro,
+   --with-plugins, as does /LOADDLL.  The fork has made individual
+   fixes to fserv and possum.  Several parse network input (abot, acro,
    autocycle, fserv).  They contain about 40 further
    strcpy/strcat/sprintf calls and are unaudited third-party code.
  - Tcl (--with-tcl) is off by default.  tcl.c and tcl_public.c are
@@ -417,8 +417,10 @@ Compiled defaults (include/config.h, source/vars.c).
 
 ─── What the tests cover ──────────────────────────────────── ── ─ ─
 
-tests/run.sh uses a built tree, fixtures compiled with address and
-undefined-behaviour sanitizers, and loopback peers only.  It covers
+tests/run.sh uses a built client and loopback peers.  It builds C
+fixtures with ASan and UBSan where available.  The client itself needs
+a separate sanitizer build.  See tests/README for skips and reduced
+coverage.  The suite covers
 private and download file checks, display boundaries (strip_ansi, UTF-8
 width), the ident request parser, SASL framing, hostile server lines
 and private saves (including the message log, /LASTLOG -FILE and the
@@ -480,7 +482,8 @@ The fuzzing harness is absent.
    tests them); others may remain.
  - Layout width can be one column off when a TRANSLATION table
    replaces a wide character in a UTF-8 locale.
- - Tested only on Linux x86_64 with gcc.  Other platforms are untested.
+ - Tested on Linux x86_64 with GCC and Clang.  Other platforms are
+   untested.
 
 
 ─── Reporting a vulnerability ─────────────────────────────── ── ─ ─
