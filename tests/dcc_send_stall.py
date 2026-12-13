@@ -8,7 +8,6 @@ Imports Client from network_regression.
 """
 import os
 from pathlib import Path
-import shutil
 import socket
 import struct
 import subprocess
@@ -17,7 +16,7 @@ import tempfile
 import threading
 import time
 
-from compat import compiler, cpu_seconds, preload_libs, report
+from compat import client_preload, compiler, cpu_seconds, preload_libs, report
 import network_regression
 from network_regression import Client  # consumes binary path from argv
 
@@ -35,13 +34,7 @@ def preload(source):
     lib = WORKDIR / (Path(source).stem + ".so")
     subprocess.run(compiler() + ["-shared", "-fPIC", str(Path(__file__).with_name(source)),
                                  "-o", str(lib)] + libs, check=True)
-    linked = ""
-    if shutil.which("ldd"):
-        linked = subprocess.run(["ldd", network_regression.BINARY], check=True,
-                                capture_output=True, text=True).stdout
-    asan = next((line.split("=>", 1)[1].strip().split()[0] for line in linked.splitlines()
-                 if "libasan.so" in line and "=>" in line), None)
-    return ":".join(part for part in (asan, str(lib)) if part)
+    return client_preload(network_regression.BINARY, lib)
 
 
 def start_client(env=None, seconds=90):

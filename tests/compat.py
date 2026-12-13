@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import signal
 import struct
 import subprocess
@@ -132,6 +133,22 @@ def long_bits(binary):
     report("NOTE", f"{binary} is not ELF and {reason}: "
                    f"assuming this interpreter's {bits}-bit long")
     return bits
+
+
+def client_preload(binary, library, previous=None):
+    """Keep the client's ASan runtime ahead of the test interposer."""
+    parts = [str(library)]
+    if shutil.which("ldd"):
+        linked = subprocess.run(["ldd", binary], check=True, capture_output=True,
+                                text=True).stdout
+        for line in linked.splitlines():
+            name, _, path = line.partition("=>")
+            if "libasan.so" in name and path.strip().startswith("/"):
+                parts.insert(0, path.split()[0])
+                break
+    if previous:
+        parts.append(previous)
+    return ":".join(parts)
 
 
 def preload_libs(workdir):
