@@ -1,0 +1,457 @@
+# Compiler warning baseline (clang)
+# compiler-version: Ubuntu clang version 18.1.3 (1ubuntu1)
+#
+# Each row is one warning key and how many sites in that file produced
+# it when the baseline was recorded:
+#
+#   file <TAB> warning flag <TAB> count <TAB> normalized message
+#
+# Line and column numbers are not stored. While a log is read, the line
+# number separates two identical messages in the same file; the numbers
+# are then discarded and the count is what is kept. Inserting a line, or
+# shifting a column, does not change a row. A second copy of the same
+# warning in that file increases the count and fails the check. The same
+# header line included from many .c files is one site, not one per file.
+#
+# The check is shrink-only. A missing row or a lower count passes. A new
+# row or a higher count fails. CI does not edit this file. After warnings
+# are actually removed, re-record so they cannot creep back up to the old
+# count:
+#
+#   sh ci/build.sh && python3 ci/warning_baseline.py record --compiler clang build.log
+#
+# Normalization: curly quotes become ASCII, whitespace is collapsed, a
+# flag's "=N" level is removed, and paths in the message are made
+# relative to the repo root. System headers are not listed.
+include/misc.h	-Wdeprecated-non-prototype	1	a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a subsequent definition
+source/alias.c	-Wignored-attributes	13	'format' attribute ignored when parsing type
+source/alias.c	-Wunused-but-set-variable	1	variable 'count' set but not used
+source/alias.c	-Wunused-parameter	4	unused parameter 'command'
+source/alias.c	-Wunused-parameter	1	unused parameter 'fn'
+source/alias.c	-Wunused-parameter	6	unused parameter 'helparg'
+source/alias.c	-Wunused-parameter	6	unused parameter 'subargs'
+source/alias.c	-Wunused-parameter	1	unused parameter 'x'
+source/alist.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned long' and 'int'
+source/alist.c	-Wunused-parameter	1	unused parameter 'wild'
+source/array.c	-Wunused-parameter	21	unused parameter 'fn'
+source/array.c	-Wunused-parameter	1	unused parameter 'input'
+source/art.c	-Wformat-security	9	format string is not a string literal (potentially insecure)
+source/art.c	-Wignored-attributes	1	'format' attribute ignored when parsing type
+source/art.c	-Winvalid-source-encoding	240	illegal character encoding in string literal
+source/banlist.c	-Wignored-attributes	68	'format' attribute ignored when parsing type
+source/banlist.c	-Wunused-but-set-variable	2	variable 'count' set but not used
+source/banlist.c	-Wunused-parameter	2	unused parameter 'args'
+source/banlist.c	-Wunused-parameter	13	unused parameter 'command'
+source/banlist.c	-Wunused-parameter	18	unused parameter 'helparg'
+source/banlist.c	-Wunused-parameter	1	unused parameter 'mode_str_len'
+source/banlist.c	-Wunused-parameter	1	unused parameter 'sub'
+source/banlist.c	-Wunused-parameter	18	unused parameter 'subargs'
+source/bot_link.c	-Wdeprecated-non-prototype	1	passing arguments to a function without a prototype is deprecated in all versions of C and is not supported in C23
+source/bot_link.c	-Wignored-attributes	64	'format' attribute ignored when parsing type
+source/bot_link.c	-Wunused-parameter	3	unused parameter 'arg'
+source/bot_link.c	-Wunused-parameter	1	unused parameter 'args'
+source/bot_link.c	-Wunused-parameter	5	unused parameter 'command'
+source/bot_link.c	-Wunused-parameter	6	unused parameter 'helparg'
+source/bot_link.c	-Wunused-parameter	1	unused parameter 'host'
+source/bot_link.c	-Wunused-parameter	5	unused parameter 'idx'
+source/bot_link.c	-Wunused-parameter	4	unused parameter 'par'
+source/bot_link.c	-Wunused-parameter	6	unused parameter 'subargs'
+source/cdcc.c	-Wignored-attributes	139	'format' attribute ignored when parsing type
+source/cdcc.c	-Winvalid-source-encoding	11	illegal character encoding in string literal
+source/cdcc.c	-Wsign-compare	3	comparison of integers of different signs: 'int' and 'unsigned long'
+source/cdcc.c	-Wunused-parameter	16	unused parameter 'args'
+source/cdcc.c	-Wunused-parameter	1	unused parameter 'command'
+source/cdcc.c	-Wunused-parameter	2	unused parameter 'fn'
+source/cdcc.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/cdcc.c	-Wunused-parameter	15	unused parameter 'rest'
+source/cdcc.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/chelp.c	-Wignored-attributes	10	'format' attribute ignored when parsing type
+source/chelp.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/commands.c	-Wignored-attributes	223	'format' attribute ignored when parsing type
+source/commands.c	-Winvalid-source-encoding	44	illegal character encoding in string literal
+source/commands.c	-Wmissing-field-initializers	4	missing field 'format_encrypted' initializer
+source/commands.c	-Wmissing-field-initializers	1	missing field 'start_line' initializer
+source/commands.c	-Wparentheses-equality	1	equality comparison with extraneous parentheses
+source/commands.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned int' and 'int'
+source/commands.c	-Wunused-parameter	13	unused parameter 'args'
+source/commands.c	-Wunused-parameter	58	unused parameter 'command'
+source/commands.c	-Wunused-parameter	90	unused parameter 'helparg'
+source/commands.c	-Wunused-parameter	1	unused parameter 'not_used'
+source/commands.c	-Wunused-parameter	1	unused parameter 'stuff'
+source/commands.c	-Wunused-parameter	88	unused parameter 'subargs'
+source/commands.c	-Wunused-parameter	1	unused parameter 'u1'
+source/commands.c	-Wunused-parameter	1	unused parameter 'u2'
+source/commands.c	-Wunused-parameter	1	unused parameter 'unused'
+source/commands2.c	-Wformat-security	2	format string is not a string literal (potentially insecure)
+source/commands2.c	-Wignored-attributes	130	'format' attribute ignored when parsing type
+source/commands2.c	-Winvalid-source-encoding	1	illegal character encoding in character literal
+source/commands2.c	-Winvalid-source-encoding	10	illegal character encoding in string literal
+source/commands2.c	-Wunused-but-set-parameter	1	parameter 'arg' set but not used
+source/commands2.c	-Wunused-but-set-parameter	1	parameter 'sub' set but not used
+source/commands2.c	-Wunused-parameter	6	unused parameter 'args'
+source/commands2.c	-Wunused-parameter	22	unused parameter 'command'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'from'
+source/commands2.c	-Wunused-parameter	29	unused parameter 'helparg'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'host'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'nick'
+source/commands2.c	-Wunused-parameter	29	unused parameter 'subargs'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'unused'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'unused1'
+source/commands2.c	-Wunused-parameter	1	unused parameter 'user'
+source/cset.c	-Wignored-attributes	12	'format' attribute ignored when parsing type
+source/cset.c	-Wmissing-field-initializers	71	missing field 'flag' initializer
+source/cset.c	-Wsign-compare	2	comparison of integers of different signs: 'unsigned long' and 'int'
+source/cset.c	-Wunused-parameter	2	unused parameter 'command'
+source/cset.c	-Wunused-parameter	2	unused parameter 'helparg'
+source/cset.c	-Wunused-parameter	2	unused parameter 'subargs'
+source/cset.c	-Wunused-parameter	3	unused parameter 'var'
+source/ctcp.c	-Wignored-attributes	51	'format' attribute ignored when parsing type
+source/ctcp.c	-Wsign-compare	1	comparison of integers of different signs: 'int' and 'unsigned long'
+source/ctcp.c	-Wunused-parameter	4	unused parameter 'cmd'
+source/ctcp.c	-Wunused-parameter	21	unused parameter 'ctcp'
+source/ctcp.c	-Wunused-parameter	2	unused parameter 'from'
+source/ctcp.c	-Wunused-parameter	9	unused parameter 'to'
+source/dcc.c	-Wignored-attributes	223	'format' attribute ignored when parsing type
+source/dcc.c	-Winvalid-source-encoding	26	illegal character encoding in string literal
+source/dcc.c	-Wsign-compare	1	comparison of integers of different signs: 'const int' and 'unsigned long'
+source/dcc.c	-Wsign-compare	1	comparison of integers of different signs: 'int' and 'const size_t' (aka 'const unsigned long')
+source/dcc.c	-Wsign-compare	1	comparison of integers of different signs: 'int' and 'const unsigned int'
+source/dcc.c	-Wsign-compare	6	comparison of integers of different signs: 'int' and 'size_t' (aka 'unsigned long')
+source/dcc.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned long' and 'int'
+source/dcc.c	-Wunused-parameter	10	unused parameter 'args'
+source/dcc.c	-Wunused-parameter	16	unused parameter 'command'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'create'
+source/dcc.c	-Wunused-parameter	2	unused parameter 'helparg'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'host'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'name'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'nick'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'passwd'
+source/dcc.c	-Wunused-parameter	2	unused parameter 'port'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'stxt_flags'
+source/dcc.c	-Wunused-parameter	2	unused parameter 'subargs'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'text'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'unused'
+source/dcc.c	-Wunused-parameter	1	unused parameter 'user'
+source/debug.c	-Wignored-attributes	1	'format' attribute ignored when parsing type
+source/debug.c	-Wunused-parameter	1	unused parameter 'command'
+source/debug.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/debug.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/debug.c	-Wunused-parameter	1	unused parameter 'unused'
+source/encrypt.c	-Wignored-attributes	1	'format' attribute ignored when parsing type
+source/encrypt.c	-Wunused-parameter	1	unused parameter 'command'
+source/encrypt.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/encrypt.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/exec.c	-Wignored-attributes	13	'format' attribute ignored when parsing type
+source/exec.c	-Wunused-parameter	1	unused parameter 'command'
+source/exec.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/exec.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/expr.c	-Wignored-attributes	3	'format' attribute ignored when parsing type
+source/expr.c	-Wunused-parameter	1	unused parameter 'unused'
+source/flood.c	-Wignored-attributes	7	'format' attribute ignored when parsing type
+source/flood.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned long' and 'int'
+source/flood.c	-Wunused-parameter	1	unused parameter 'channel'
+source/fset.c	-Wignored-attributes	11	'format' attribute ignored when parsing type
+source/fset.c	-Winvalid-source-encoding	12	illegal character encoding in string literal
+source/fset.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned long' and 'int'
+source/fset.c	-Wunused-parameter	1	unused parameter 'command'
+source/fset.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/fset.c	-Wunused-parameter	1	unused parameter 'name'
+source/fset.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/fset.c	-Wunused-parameter	1	unused parameter 'win'
+source/functions.c	-Wignored-attributes	31	'format' attribute ignored when parsing type
+source/functions.c	-Wmissing-field-initializers	1	missing field 'hits' initializer
+source/functions.c	-Wparentheses-equality	1	equality comparison with extraneous parentheses
+source/functions.c	-Wsign-compare	3	comparison of integers of different signs: 'int' and 'unsigned long'
+source/functions.c	-Wsign-compare	1	comparison of integers of different signs: 'long' and 'size_t' (aka 'unsigned long')
+source/functions.c	-Wsign-compare	2	comparison of integers of different signs: 'long' and 'unsigned long'
+source/functions.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned int' and 'int'
+source/functions.c	-Wsign-compare	2	comparison of integers of different signs: 'unsigned long' and 'long'
+source/functions.c	-Wunused-parameter	2	unused parameter 'args'
+source/functions.c	-Wunused-parameter	1	unused parameter 'command'
+source/functions.c	-Wunused-parameter	246	unused parameter 'fn'
+source/functions.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/functions.c	-Wunused-parameter	17	unused parameter 'input'
+source/functions.c	-Wunused-parameter	8	unused parameter 'n'
+source/functions.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/functions.c	-Wunused-parameter	1	unused parameter 'word'
+source/functions.c	-Wunused-parameter	4	unused parameter 'words'
+source/funny.c	-Wignored-attributes	19	'format' attribute ignored when parsing type
+source/funny.c	-Winvalid-source-encoding	1	illegal character encoding in string literal
+source/funny.c	-Wsign-compare	2	comparison of integers of different signs: 'unsigned long' and 'int'
+source/glob.c	-Wdeprecated-non-prototype	1	passing arguments to a function without a prototype is deprecated in all versions of C and is not supported in C23
+source/hash.c	-Wignored-attributes	6	'format' attribute ignored when parsing type
+source/hash.c	-Wsign-compare	2	comparison of integers of different signs: 'int' and 'unsigned int'
+source/hash.c	-Wunused-parameter	1	unused parameter 'channel'
+source/hash.c	-Wunused-parameter	1	unused parameter 'command'
+source/hash.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/hash.c	-Wunused-parameter	1	unused parameter 'host'
+source/hash.c	-Wunused-parameter	1	unused parameter 'list'
+source/hash.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/help.c	-Wignored-attributes	4	'format' attribute ignored when parsing type
+source/help.c	-Wsign-compare	3	comparison of integers of different signs: 'int' and 'unsigned long'
+source/help.c	-Wunused-parameter	1	unused parameter 'command'
+source/help.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/help.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/history.c	-Wignored-attributes	1	'format' attribute ignored when parsing type
+source/history.c	-Wunused-parameter	1	unused parameter 'command'
+source/history.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/history.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/history.c	-Wunused-parameter	1	unused parameter 'unused'
+source/history.c	-Wunused-parameter	1	unused parameter 'win'
+source/hook.c	-Wignored-attributes	4	'format' attribute ignored when parsing type
+source/hook.c	-Wsign-compare	1	comparison of integers of different signs: 'int' and 'unsigned long'
+source/hook.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned long' and 'int'
+source/hook.c	-Wunused-parameter	2	unused parameter 'command'
+source/hook.c	-Wunused-parameter	2	unused parameter 'helparg'
+source/hook.c	-Wunused-parameter	2	unused parameter 'subargs'
+source/if.c	-Wunused-parameter	4	unused parameter 'command'
+source/if.c	-Wunused-parameter	8	unused parameter 'helparg'
+source/ignore.c	-Wignored-attributes	7	'format' attribute ignored when parsing type
+source/ignore.c	-Wunused-parameter	2	unused parameter 'command'
+source/ignore.c	-Wunused-parameter	2	unused parameter 'helparg'
+source/ignore.c	-Wunused-parameter	1	unused parameter 'stuff'
+source/ignore.c	-Wunused-parameter	2	unused parameter 'subargs'
+source/ignore.c	-Wunused-parameter	1	unused parameter 'unused'
+source/ignore.c	-Wunused-parameter	1	unused parameter 'win'
+source/input.c	-Wignored-attributes	32	'format' attribute ignored when parsing type
+source/input.c	-Wmissing-field-initializers	1	missing field 'nick' initializer
+source/input.c	-Wparentheses-equality	2	equality comparison with extraneous parentheses
+source/input.c	-Wsign-compare	2	comparison of integers of different signs: 'int' and 'unsigned long'
+source/input.c	-Wsign-compare	2	comparison of integers of different signs: 'unsigned long' and 'int'
+source/input.c	-Wunused-parameter	1	unused parameter 'command'
+source/input.c	-Wunused-parameter	1	unused parameter 'echo'
+source/input.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/input.c	-Wunused-parameter	78	unused parameter 'key'
+source/input.c	-Wunused-parameter	71	unused parameter 'string'
+source/input.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/input.c	-Wunused-parameter	1	unused parameter 'unused'
+source/input.c	-Wunused-parameter	1	unused parameter 'win'
+source/irc.c	-Wignored-attributes	20	'format' attribute ignored when parsing type
+source/irc.c	-Wunused-but-set-variable	1	variable 'sigpipe_hit' set but not used
+source/irc.c	-Wunused-parameter	1	unused parameter 'dummy'
+source/irc.c	-Wunused-parameter	1	unused parameter 'envp'
+source/irc.c	-Wunused-parameter	1	unused parameter 'key'
+source/irc.c	-Wunused-parameter	1	unused parameter 'ptr'
+source/irc.c	-Wunused-parameter	7	unused parameter 'unused'
+source/irc.c	-Wunused-parameter	1	unused parameter 'unused1'
+source/ircaux.c	-Wdeprecated-non-prototype	2	a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a previous declaration
+source/ircaux.c	-Wignored-attributes	17	'format' attribute ignored when parsing type
+source/ircaux.c	-Wsign-compare	2	comparison of integers of different signs: 'int' and 'size_t' (aka 'unsigned long')
+source/ircaux.c	-Wsign-compare	1	comparison of integers of different signs: 'int' and 'unsigned long'
+source/ircaux.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned long' and 'int'
+source/ircaux.c	-Wunused-parameter	1	unused parameter 'n'
+source/ircsig.c	-Wmissing-field-initializers	1	missing field 'sa_mask' initializer
+source/ircsig.c	-Wunused-parameter	1	unused parameter 'misc_flags'
+source/keys.c	-Wignored-attributes	15	'format' attribute ignored when parsing type
+source/keys.c	-Wsign-compare	1	comparison of integers of different signs: 'int' and 'unsigned long'
+source/keys.c	-Wunused-parameter	3	unused parameter 'command'
+source/keys.c	-Wunused-parameter	1	unused parameter 'do_all'
+source/keys.c	-Wunused-parameter	3	unused parameter 'helparg'
+source/keys.c	-Wunused-parameter	3	unused parameter 'subargs'
+source/lastlog.c	-Wignored-attributes	13	'format' attribute ignored when parsing type
+source/lastlog.c	-Wsign-compare	3	comparison of integers of different signs: 'int' and 'unsigned long'
+source/lastlog.c	-Wunused-parameter	2	unused parameter 'command'
+source/lastlog.c	-Wunused-parameter	2	unused parameter 'fn'
+source/lastlog.c	-Wunused-parameter	2	unused parameter 'helparg'
+source/lastlog.c	-Wunused-parameter	2	unused parameter 'subargs'
+source/lastlog.c	-Wunused-parameter	6	unused parameter 'unused'
+source/lastlog.c	-Wunused-parameter	5	unused parameter 'win'
+source/lastlog.c	-Wunused-parameter	1	unused parameter 'win_unused'
+source/log.c	-Wunused-parameter	1	unused parameter 't'
+source/log.c	-Wunused-parameter	2	unused parameter 'unused'
+source/log.c	-Wunused-parameter	2	unused parameter 'win'
+source/mail.c	-Wignored-attributes	3	'format' attribute ignored when parsing type
+source/misc.c	-Wdeprecated-non-prototype	2	passing arguments to a function without a prototype is deprecated in all versions of C and is not supported in C23
+source/misc.c	-Wignored-attributes	154	'format' attribute ignored when parsing type
+source/misc.c	-Wimplicit-const-int-float-conversion	1	implicit conversion from 'int' to 'float' changes value from 2147483647 to 2147483648
+source/misc.c	-Winvalid-source-encoding	5	illegal character encoding in string literal
+source/misc.c	-Wmissing-field-initializers	15	missing field 'from' initializer
+source/misc.c	-Wmissing-field-initializers	1	missing field 'info' initializer
+source/misc.c	-Wsign-compare	1	comparison of integers of different signs: 'long' and 'unsigned long'
+source/misc.c	-Wsign-compare	1	comparison of integers of different signs: 'time_t' (aka 'long') and 'u_long' (aka 'unsigned long')
+source/misc.c	-Wsign-compare	1	comparison of integers of different signs: 'u_long' (aka 'unsigned long') and 'long'
+source/misc.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned long' and 'int'
+source/misc.c	-Wunused-parameter	2	unused parameter 'args'
+source/misc.c	-Wunused-parameter	1	unused parameter 'chan'
+source/misc.c	-Wunused-parameter	13	unused parameter 'command'
+source/misc.c	-Wunused-parameter	17	unused parameter 'helparg'
+source/misc.c	-Wunused-parameter	1	unused parameter 'nick'
+source/misc.c	-Wunused-parameter	1	unused parameter 'server'
+source/misc.c	-Wunused-parameter	17	unused parameter 'subargs'
+source/misc.c	-Wunused-parameter	1	unused parameter 'type'
+source/modules.c	-Wdeprecated-non-prototype	1	a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a previous declaration
+source/names.c	-Wignored-attributes	18	'format' attribute ignored when parsing type
+source/names.c	-Wparentheses-equality	1	equality comparison with extraneous parentheses
+source/names.c	-Wunused-parameter	1	unused parameter 'channel'
+source/names.c	-Wunused-parameter	1	unused parameter 'key'
+source/names.c	-Wunused-parameter	1	unused parameter 'old_nick'
+source/names.c	-Wunused-parameter	1	unused parameter 'ptr'
+source/names.c	-Wunused-parameter	3	unused parameter 'server'
+source/network.c	-Wignored-attributes	23	'format' attribute ignored when parsing type
+source/network.c	-Wunused-parameter	1	unused parameter 'alt'
+source/network.c	-Wunused-parameter	1	unused parameter 'fd'
+source/newio.c	-Wignored-attributes	11	'format' attribute ignored when parsing type
+source/notice.c	-Wignored-attributes	17	'format' attribute ignored when parsing type
+source/notice.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned long' and 'int'
+source/notice.c	-Wunused-parameter	2	unused parameter 'command'
+source/notice.c	-Wunused-parameter	2	unused parameter 'helparg'
+source/notice.c	-Wunused-parameter	2	unused parameter 'subargs'
+source/notice.c	-Wunused-parameter	1	unused parameter 'unused'
+source/notice.c	-Wunused-parameter	1	unused parameter 'win'
+source/notify.c	-Wignored-attributes	51	'format' attribute ignored when parsing type
+source/notify.c	-Wunused-parameter	1	unused parameter 'command'
+source/notify.c	-Wunused-parameter	2	unused parameter 'extra'
+source/notify.c	-Wunused-parameter	1	unused parameter 'from'
+source/notify.c	-Wunused-parameter	2	unused parameter 'helparg'
+source/notify.c	-Wunused-parameter	1	unused parameter 'nick'
+source/notify.c	-Wunused-parameter	2	unused parameter 'subargs'
+source/notify.c	-Wunused-parameter	1	unused parameter 'text'
+source/notify.c	-Wunused-parameter	1	unused parameter 'unused'
+source/notify.c	-Wunused-parameter	1	unused parameter 'userhost'
+source/notify.c	-Wunused-parameter	1	unused parameter 'win'
+source/numbers.c	-Wignored-attributes	140	'format' attribute ignored when parsing type
+source/numbers.c	-Wunused-parameter	2	unused parameter 'args'
+source/numbers.c	-Wunused-parameter	3	unused parameter 'from'
+source/numbers.c	-Wunused-parameter	1	unused parameter 'nick'
+source/output.c	-Wignored-attributes	3	'format' attribute ignored when parsing type
+source/output.c	-Wunused-parameter	1	unused parameter 'dumb'
+source/output.c	-Wunused-parameter	1	unused parameter 'dumber'
+source/parse.c	-Wignored-attributes	105	'format' attribute ignored when parsing type
+source/parse.c	-Wsign-compare	1	comparison of integers of different signs: 'size_t' (aka 'unsigned long') and 'int'
+source/parse.c	-Wsign-compare	1	comparison of integers of different signs: 'unsigned int' and 'int'
+source/parse.c	-Wunused-parameter	1	unused parameter 'args'
+source/parse.c	-Wunused-parameter	1	unused parameter 'command'
+source/parse.c	-Wunused-parameter	7	unused parameter 'from'
+source/parse.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/parse.c	-Wunused-parameter	1	unused parameter 'key'
+source/parse.c	-Wunused-parameter	1	unused parameter 'list_type'
+source/parse.c	-Wunused-parameter	1	unused parameter 'server'
+source/parse.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/parse.c	-Wunused-parameter	2	unused parameter 'w'
+source/queue.c	-Wignored-attributes	3	'format' attribute ignored when parsing type
+source/queue.c	-Wunused-parameter	1	unused parameter 'command'
+source/queue.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/readlog.c	-Wignored-attributes	5	'format' attribute ignored when parsing type
+source/readlog.c	-Wunused-parameter	1	unused parameter 'args'
+source/readlog.c	-Wunused-parameter	1	unused parameter 'command'
+source/readlog.c	-Wunused-parameter	2	unused parameter 'helparg'
+source/readlog.c	-Wunused-parameter	1	unused parameter 'name'
+source/readlog.c	-Wunused-parameter	1	unused parameter 'stuff'
+source/readlog.c	-Wunused-parameter	2	unused parameter 'subargs'
+source/reg.c	-Wignored-attributes	2	'format' attribute ignored when parsing type
+source/screen.c	-Wignored-attributes	18	'format' attribute ignored when parsing type
+source/screen.c	-Wsign-compare	2	comparison of integers of different signs: 'int' and 'unsigned long'
+source/screen.c	-Wunused-parameter	1	unused parameter 'wd'
+source/server.c	-Wignored-attributes	53	'format' attribute ignored when parsing type
+source/server.c	-Winvalid-source-encoding	1	illegal character encoding in string literal
+source/server.c	-Wsign-compare	1	comparison of integers of different signs: 'int' and 'unsigned long'
+source/server.c	-Wunused-parameter	3	unused parameter 'args'
+source/server.c	-Wunused-parameter	1	unused parameter 'channel'
+source/server.c	-Wunused-parameter	5	unused parameter 'command'
+source/server.c	-Wunused-parameter	5	unused parameter 'helparg'
+source/server.c	-Wunused-parameter	1	unused parameter 'nick'
+source/server.c	-Wunused-parameter	1	unused parameter 'stuff'
+source/server.c	-Wunused-parameter	1	unused parameter 'sub'
+source/server.c	-Wunused-parameter	5	unused parameter 'subargs'
+source/server.c	-Wunused-result	1	ignoring return value of function declared with 'warn_unused_result' attribute
+source/stack.c	-Wunused-parameter	1	unused parameter 'command'
+source/stack.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/stack.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/status.c	-Wignored-attributes	1	'format' attribute ignored when parsing type
+source/status.c	-Wsign-compare	2	comparison of integers of different signs: 'int' and 'unsigned long'
+source/status.c	-Wunused-parameter	1	unused parameter 'format'
+source/status.c	-Wunused-parameter	1	unused parameter 'unused'
+source/status.c	-Wunused-parameter	3	unused parameter 'window'
+source/struct.c	-Wignored-attributes	2	'format' attribute ignored when parsing type
+source/tcl_public.c	-Wdeprecated-non-prototype	1	passing arguments to a function without a prototype is deprecated in all versions of C and is not supported in C23
+source/tcl_public.c	-Wignored-attributes	2	'format' attribute ignored when parsing type
+source/tcl_public.c	-Wunused-parameter	1	unused parameter 'host'
+source/tcl_public.c	-Wunused-parameter	1	unused parameter 'nick'
+source/tcl_public.c	-Wunused-parameter	1	unused parameter 'wake_time'
+source/term.c	-Wdeprecated-non-prototype	1	a function declaration without a prototype is deprecated in all versions of C and is treated as a zero-parameter prototype in C23, conflicting with a previous declaration
+source/term.c	-Wignored-attributes	2	'format' attribute ignored when parsing type
+source/term.c	-Wunused-parameter	1	unused parameter 'back'
+source/term.c	-Wunused-parameter	1	unused parameter 'not_used'
+source/term.c	-Wunused-parameter	1	unused parameter 'term'
+source/term.c	-Wunused-parameter	1	unused parameter 'u'
+source/term.c	-Wunused-parameter	2	unused parameter 'unused'
+source/term.c	-Wunused-parameter	1	unused parameter 'w'
+source/timer.c	-Wignored-attributes	3	'format' attribute ignored when parsing type
+source/timer.c	-Wunused-parameter	1	unused parameter 'fn'
+source/timer.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/timer.c	-Wunused-parameter	1	unused parameter 'n'
+source/tls.c	-Wignored-attributes	1	'format' attribute ignored when parsing type
+source/tls.c	-Wunused-parameter	2	unused parameter 'arg'
+source/tls.c	-Wunused-parameter	1	unused parameter 'command'
+source/tls.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/tls.c	-Wunused-parameter	3	unused parameter 'len'
+source/tls.c	-Wunused-parameter	3	unused parameter 'line'
+source/tls.c	-Wunused-parameter	1	unused parameter 'lineno'
+source/tls.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/translat.c	-Wformat-security	1	format string is not a string literal (potentially insecure)
+source/translat.c	-Wignored-attributes	3	'format' attribute ignored when parsing type
+source/translat.c	-Wunused-parameter	1	unused parameter 'command'
+source/translat.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/translat.c	-Wunused-parameter	1	unused parameter 'key'
+source/translat.c	-Wunused-parameter	1	unused parameter 'ptr'
+source/translat.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/translat.c	-Wunused-parameter	1	unused parameter 'unused'
+source/translat.c	-Wunused-parameter	1	unused parameter 'win'
+source/user.c	-Wignored-attributes	4	'format' attribute ignored when parsing type
+source/user.c	-Wsign-compare	3	comparison of integers of different signs: 'unsigned long' and 'int'
+source/user.c	-Wunused-parameter	1	unused parameter 'args'
+source/user.c	-Wunused-parameter	1	unused parameter 'command'
+source/user.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/user.c	-Wunused-parameter	1	unused parameter 'nick'
+source/user.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/userlist.c	-Wignored-attributes	89	'format' attribute ignored when parsing type
+source/userlist.c	-Wunused-parameter	4	unused parameter 'args'
+source/userlist.c	-Wunused-parameter	5	unused parameter 'command'
+source/userlist.c	-Wunused-parameter	8	unused parameter 'helparg'
+source/userlist.c	-Wunused-parameter	1	unused parameter 'sub'
+source/userlist.c	-Wunused-parameter	8	unused parameter 'subargs'
+source/vars.c	-Wignored-attributes	14	'format' attribute ignored when parsing type
+source/vars.c	-Winvalid-source-encoding	2	illegal character encoding in string literal
+source/vars.c	-Wparentheses-equality	1	equality comparison with extraneous parentheses
+source/vars.c	-Wsign-compare	1	comparison of integers of different signs: 'enum VAR_TYPES' and 'int'
+source/vars.c	-Wunused-parameter	2	unused parameter 'args'
+source/vars.c	-Wunused-parameter	3	unused parameter 'command'
+source/vars.c	-Wunused-parameter	3	unused parameter 'helparg'
+source/vars.c	-Wunused-parameter	3	unused parameter 'subargs'
+source/vars.c	-Wunused-parameter	19	unused parameter 'unused'
+source/vars.c	-Wunused-parameter	3	unused parameter 'value'
+source/vars.c	-Wunused-parameter	4	unused parameter 'w'
+source/vars.c	-Wunused-parameter	15	unused parameter 'win'
+source/who.c	-Wignored-attributes	25	'format' attribute ignored when parsing type
+source/who.c	-Wunused-parameter	5	unused parameter 'command'
+source/who.c	-Wunused-parameter	2	unused parameter 'from'
+source/who.c	-Wunused-parameter	5	unused parameter 'helparg'
+source/who.c	-Wunused-parameter	1	unused parameter 'nick'
+source/who.c	-Wunused-parameter	5	unused parameter 'subargs'
+source/whowas.c	-Wignored-attributes	1	'format' attribute ignored when parsing type
+source/whowas.c	-Wunused-parameter	1	unused parameter 'channel'
+source/whowas.c	-Wunused-parameter	2	unused parameter 'nick'
+source/window.c	-Wdeprecated-non-prototype	1	a function definition without a prototype is deprecated in all versions of C and is not supported in C23
+source/window.c	-Wignored-attributes	21	'format' attribute ignored when parsing type
+source/window.c	-Wsign-compare	1	comparison of integers of different signs: 'int' and 'unsigned int'
+source/window.c	-Wsign-compare	2	comparison of integers of different signs: 'unsigned int' and 'int'
+source/window.c	-Wsign-compare	2	comparison of integers of different signs: 'unsigned long' and 'int'
+source/window.c	-Wunused-parameter	26	unused parameter 'args'
+source/window.c	-Wunused-parameter	1	unused parameter 'command'
+source/window.c	-Wunused-parameter	5	unused parameter 'dumb'
+source/window.c	-Wunused-parameter	5	unused parameter 'dumber'
+source/window.c	-Wunused-parameter	1	unused parameter 'helparg'
+source/window.c	-Wunused-parameter	5	unused parameter 'key'
+source/window.c	-Wunused-parameter	1	unused parameter 'not_used'
+source/window.c	-Wunused-parameter	5	unused parameter 'ptr'
+source/window.c	-Wunused-parameter	1	unused parameter 'server'
+source/window.c	-Wunused-parameter	1	unused parameter 'subargs'
+source/window.c	-Wunused-parameter	7	unused parameter 'unused'
+source/window.c	-Wunused-parameter	1	unused parameter 'unused1'
+source/window.c	-Wunused-parameter	64	unused parameter 'usage'
+source/window.c	-Wunused-parameter	1	unused parameter 'w'
+source/window.c	-Wunused-parameter	3	unused parameter 'win'
+source/wserv.c	-Wunused-parameter	1	unused parameter 's'
+source/wserv.c	-Wunused-parameter	1	unused parameter 'unused'
+source/wserv.c	-Wunused-parameter	1	unused parameter 'value'
+source/wserv.c	-Wunused-result	1	ignoring return value of function declared with 'warn_unused_result' attribute
