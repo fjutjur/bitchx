@@ -38,6 +38,18 @@ to behavior are listed below. TLS is described in tls.txt.
 
 ─── Differences you may notice ────────────────────────────── ── ─ ─
 
+ - The default LOAD_PATH replaces "." with ~/.BitchX/scripts.
+   A bare /load name can no longer pick up a file just because you
+   started BitchX in its directory.  Create ~/.BitchX/scripts if
+   needed and put personal scripts there.  Existing files directly in
+   ~/.BitchX still take precedence.  Installed scripts remain available.
+   For a local file use /load ./name or an absolute path.  Also check
+   nested LOADs and use an explicit path for local -l or -L files.
+   /SET LOAD_PATH shows the active list.  IRCPATH and saved settings
+   can override the default.  Remove "." from those lists if present.
+   The change also affects files found through LOAD_PATH, including
+   help, reason files and plugins.  In Tcl builds /LOAD of a .tcl file,
+   /LOADTCL and /TCL -file use LOAD_PATH for bare names.
  - Lines from the server or from a DCC CHAT peer that are too long to
    handle (more than 2047 bytes) are dropped with a notice instead of
    being shown in pieces.  Splitting them was how text could be smuggled

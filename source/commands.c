@@ -4733,7 +4733,7 @@ BUILT_IN_COMMAND(BX_load)
 		if (!end_strcmp(filename, ".tcl", 4))
 		{
 #ifdef WANT_TCL
-			if (Tcl_EvalFile(tcl_interp, filename) != TCL_OK)
+			if (tcl_load_file(filename) != TCL_OK)
 				error("Unable to load filename %s [%s]", filename, Tcl_GetStringResult(tcl_interp));
 #endif
 			continue;
@@ -5410,13 +5410,9 @@ int result = 0;
 	reset_display_target();
 	if ((filename = next_arg(args, &args)))
 	{
-		char *bla = NULL;
 		const char *tcl_result;
 
-		if (get_string_var(LOAD_PATH_VAR))
-			bla = path_search(filename, get_string_var(LOAD_PATH_VAR));
-
-		result = Tcl_EvalFile(tcl_interp, bla ? bla : filename);
+		result = tcl_load_file(filename);
 		tcl_result = Tcl_GetStringResult(tcl_interp);
 
 		if (result != TCL_OK)

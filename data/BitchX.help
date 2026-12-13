@@ -626,7 +626,9 @@ LLOOK
    - Lists all the servers which are current split from the IRC network
 LOAD
    %gUsage%n: %W/%nload <script>
-   - Loads <script> into memory
+   - Runs a script with your permissions. Put personal scripts in
+     ~/.BitchX/scripts. Use /load ./name for a local file.
+     Check /set load_path for the directories searched by name.
 LS
    %gUsage%n: %W/%nls %R[%narguments%R]%n <file(s)|dir(s)>
    - Lists current <file(s)|dir(s)> with %R[%narguments%R]%n
@@ -1409,7 +1411,8 @@ FUCKEM
     - Bans *!*a*@* thru *!*z*@* on current channel
 LOADDLL
     %gUsage%n: %W/%nloaddll %Y<%Cfilename.so%Y>
-    - Loads DLL module
+    - Loads a plugin with your permissions. Use an absolute path to
+      select a particular file. Load only plugins you trust.
 LOADTCL
     %gUsage%n: %W/%nloadtcl %Y<%Cfilename.tcl%Y>
     - Loads TCL Script

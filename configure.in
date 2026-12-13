@@ -879,7 +879,7 @@ BZIP2="-9 --repetitive-best"
 dnl Should I keep this or not?
   INSTALL_IRC="\${bindir}/\$(_VERSION_)\$(EXEEXT)"
   IRCLIB="\${libdir}/bx"
-  IRCPATH="\$(DEFAULT_CTOOLZ_DIR):\$(DEFAULT_CTOOLZ_DIR)/plugins:.:\$(PLUGINDIR):\$(INSTALL_SCRIPT):\$(IRCLIB)"
+  IRCPATH="\$(DEFAULT_CTOOLZ_DIR):\$(DEFAULT_CTOOLZ_DIR)/plugins:\$(DEFAULT_CTOOLZ_DIR)/scripts:\$(PLUGINDIR):\$(INSTALL_SCRIPT):\$(IRCLIB)"
   TRANSLATION_PATH="\$(IRCLIB)/translation"
   HELPDIR="\$(IRCLIB)/help"
   INSTALL_WSERV="\$(IRCLIB)/wserv\$(EXEEXT)"

@@ -61,6 +61,11 @@ FJUTJUR names the fork in version strings and release tags.
  Plugins under dll/ are upstream's, built only with --with-plugins and
  not reviewed by this fork.
 
+ Put personal scripts in ~/.BitchX/scripts and load them by name.
+ To load a file from the current directory, use /load ./name.
+ Scripts and plugins run with your permissions. See doc/fjutjur.txt
+ if you set IRCPATH or LOAD_PATH.
+
 ─── Documentation ─────────────────────────────────────────── ── ─ ─
  NEWS                    releases of this fork
  SECURITY.md             reporting security problems

@@ -6,7 +6,8 @@
    function).  If the client tries to access a file and cannot find it, it
    searches through each directory listed in the LOAD_PATH.  It operates
    much like the PATH statement in Unix shells.  The directories are
-   searched sequentially.
+   searched sequentially.  The default includes ~/.BitchX/scripts.
+   Use /load ./name to load a file from the current directory.
 
 Examples:
    To set the path to your home directory, and the client's script library:
@@ -19,7 +20,6 @@
    Environment_Vars(7); File_Ops(6); load(4); which(5)
 
 Other Notes:
-   The client will also obey the IRCPATH environment variable when first
-   starting the client.  It will override LOAD_PATH until the client is
-   started completely (i.e. everything in the .ircrc has loaded).
+   IRCPATH sets the initial value.  Saved settings or scripts can
+   change it.  Only include directories you trust.
 

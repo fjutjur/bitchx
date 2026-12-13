@@ -131,7 +131,9 @@ sets the default IRC server to use.
 sets the default IRC port to use.  Usually 6667.
 .TP
 .BR IRCPATH
-sets the path from which files are loaded.  Default is ~/.BitchX/
+sets the colon-separated search path for scripts and other files.
+The default includes ~/.BitchX/scripts and omits the current directory.
+Use /load ./name to load a local file explicitly.
 .TP
 .BR IRCUMODE
 sets your default usermode.  Default is "+iw"
