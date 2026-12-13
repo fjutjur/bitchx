@@ -427,9 +427,12 @@ DCC BOT
    - Starts a Direct-Client-to-Client bot chat to %Y<%Cnick%Y>%n
    - This is a special mode for clients to act as hubs for other dcc chat
      connections
+   - The first peer to connect can run client commands. DCC does not
+     authenticate that peer. Use this only with peers you trust.
 DCC CHAT
    %gUsage%n: %W/%ndcc chat %Y<%Cnick%Y>%n
    - Starts a Direct-Client-to-Client chat to %Y<%Cnick%Y>%n
+   - DCC is plaintext even when your IRC connection uses TLS.
 DCC CLOSE
    %gUsage%n: %W/%ndcc close %Y<%ntype%Y>%n %Y<%Cnick%Y>%n %R[%narguments%R]%n
    - Close %Y<%ntype%Y>%n connection from %Y<%Cnick%Y>%n with %R[%narguments%R]%n
@@ -623,7 +626,9 @@ LLOOK
    - Lists all the servers which are current split from the IRC network
 LOAD
    %gUsage%n: %W/%nload <script>
-   - Loads <script> into memory
+   - Runs the script with your permissions. The default LOAD_PATH
+     includes the current directory. Use an absolute path to select
+     a particular file.
 LS
    %gUsage%n: %W/%nls %R[%narguments%R]%n <file(s)|dir(s)>
    - Lists current <file(s)|dir(s)> with %R[%narguments%R]%n
@@ -899,6 +904,9 @@ SCANV
 SERVER
    %gUsage%n: %W/%nserver %Y<%nserver%Y>%n
    - Changes to %Y<%nserver%Y>%n
+   - For TLS use /server -SSL hostname:port with the full host name.
+     New entries default to plaintext. A server password sent over
+     plaintext can be read by anyone on the network path.
 SET
    %gUsage%n: %W/%nset %Y<%Pcommand%Y>%n %R[%nvalue%R]%n
    - Set %Y<%Pcommand%Y>%p with the value of %R[%nvalue%R]%n
@@ -982,8 +990,9 @@ SET CTOOLZ_DIR
    %gUsage%n: %W/%nset ctoolz_dir
    - Sorry, no help is available for this command yet
 SET DCC_AUTOGET
-   %gUsage%n: %W/%nset dcc_autoget
-   - Sorry, no help is available for this command yet
+   %gUsage%n: %W/%nset dcc_autoget %R[%nON|OFF%R]%n
+   - Automatically fetch eligible files. Off by default. Check
+     /dcc exempt for nicks allowed to send files even when off.
 SET DCC_DLDIR
    %gUsage%n: %W/%nset dcc_dldir
    - Sorry, no help is available for this command yet
@@ -1060,8 +1069,9 @@ SET MSGCOUNT
    %gUsage%n: %W/%nset msgcount
    - Sorry, no help is available for this command yet
 SET MSGLOG
-   %gUsage%n: %W/%nset msglog
-   - Sorry, no help is available for this command yet
+   %gUsage%n: %W/%nset msglog %R[%nON|OFF%R]%n
+   - Log messages while away. On by default. See /set msglogfile
+     for the file name.
 SET MSGLOGFILE
    %gUsage%n: %W/%nset msglogfile
    - Sorry, no help is available for this command yet
@@ -1401,7 +1411,8 @@ FUCKEM
     - Bans *!*a*@* thru *!*z*@* on current channel
 LOADDLL
     %gUsage%n: %W/%nloaddll %Y<%Cfilename.so%Y>
-    - Loads DLL module
+    - Loads a plugin with your permissions. The default search path
+      includes the current directory. Load only plugins you trust.
 LOADTCL
     %gUsage%n: %W/%nloadtcl %Y<%Cfilename.tcl%Y>
     - Loads TCL Script

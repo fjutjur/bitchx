@@ -138,8 +138,9 @@ Not defended:
 
 On plaintext connections, an attacker in the path has a hostile
 server's capabilities and can read everything, including server PASS.
-Plaintext is the default without -SSL or a +port.  There is no
-built-in server list.  The client gives no warning about plaintext.
+New entries use plaintext unless you request TLS with -s at startup,
+-SSL on /SERVER or /WINDOW SERVER, or a +port.  There is no built-in
+server list.  The client gives no warning about plaintext.
 SASL PLAIN is never sent on plaintext: p_cap() and p_authenticate()
 in parse.c require is_server_tls_verified().
 
@@ -154,8 +155,9 @@ On TLS connections (tls.c, server.c; described in tls.txt):
    (tls_client_ctx()).  Ciphers follow system OpenSSL policy.
  - Stalled handshakes are abandoned after CONNECT_TIMEOUT.
  - After a refusal, the client does not reconnect to that server
-   automatically.  After a TLS server fails, it tries only another TLS
-   entry (next_server() in server.c).
+   automatically.  A script issuing /SERVER can ask for another
+   attempt just as you can.  After a TLS server fails, automatic
+   cycling tries only another TLS entry (next_server() in server.c).
  - Saved TLS entries retain their TLS marker.  Omitting -SSL does not
    downgrade them.
 
@@ -212,8 +214,9 @@ Defended:
 Answered automatically by default (CLOAK is off):
 
  - VERSION: client version, system name and kernel release from uname().
- - FINGER: real-name field, login name and idle time.  PING,
-   ECHO (to you only, 60 characters), TIME, USERINFO, CLIENTINFO.
+ - FINGER: real name, login name, host and idle time.  IRCFINGER
+   and IRCUSER override the names taken from the local account.
+ - PING, ECHO (to you only, 60 characters), TIME, USERINFO, CLIENTINFO.
  - INVITE, OPS, UNBAN, WHOAMI from users outside the user list receive
    an "Access Denied" notice.
  /SET CLOAK 1 stops all of these except PING; 2 stops PING as well.
@@ -327,18 +330,25 @@ Not defended:
    is opened.  WSERV_PATH is compiled in.
  - Nothing else in the terminal client uses /tmp.  The native detach
    listener and cookie files were removed in 2.0.0.
- - The default load path includes "." (configure.in, IRCPATH).
-   /LOAD and /LOADDLL search the current directory for bare names
-   absent from the BitchX directory.  Do not start BitchX in a
-   directory writable by others.
+ - For a bare name, /LOAD searches LOAD_PATH.  The default order is
+   ~/.BitchX, ~/.BitchX/plugins, the current directory, then the
+   installed plugin, script and library directories (configure.in).
+   IRCPATH sets the initial LOAD_PATH.  Check it with /SET LOAD_PATH.
+   Use an absolute path to select a particular file.
+ - In plugin builds /LOADDLL tries the installed plugin directory
+   first, then LOAD_PATH.  When it adds the shared library suffix it
+   tries LOAD_PATH first (modules.c).  Both commands can therefore
+   load code from the current directory.  Start BitchX in a directory
+   you trust.
  - The built-in ident responder (server.c) is compiled only on Cygwin
    or with WANT_IDENTD.  The fork bounded and tested its request
    parsing and reply.  On Linux, by default, the client answers no
    ident queries; the system's identd, if any, does.
  - /EXEC and compressed-script loading start child processes with your
    environment.
- - Server and SASL passwords remain in memory and, when the server
-   list is saved, on disk in clear text (0600).
+ - Server passwords remain in memory.  Both write_server_list() and
+   save_servers() in server.c write them in clear text (0600).  Neither
+   writes the separate SASL fields.  Protect copies and backups too.
  - With plugins or scripts loaded, all of the above depends on them.
 
 
