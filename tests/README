@@ -229,9 +229,13 @@ conditions under which each test applies.
 
 ─── Platforms ─────────────────────────────────────────────── ── ─ ─
 
-The suite has been run on Linux (x86_64, glibc, gcc) only.  It avoids
-known Linux-only assumptions, but the paths below have not been run on
-the systems they are meant for:
+The suite has run on Linux x86_64 with glibc.  CI builds with GCC and
+Clang, compares warnings with each compiler's baseline and runs make
+check.  Both jobs use --with-ssl and allow skips.  Check the summary
+for missing translation tables and unavailable network namespaces.
+IPv6 and plugin builds are outside this matrix.
+
+The following checks depend on the platform and installed tools.
 
  - Fixtures that link one client object need the linker's --gc-sections.
    Without it (macOS) chelp_index, display-boundaries, identd-request,

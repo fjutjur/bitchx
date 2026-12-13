@@ -41,7 +41,8 @@ FJUTJUR names the fork in version strings and release tags.
  configure tries the hardening flags (PIE, full RELRO, FORTIFY, stack
  protector and others) and keeps those the toolchain accepts;
  --disable-hardening builds without them.
- Built and tested on Linux x86_64 with gcc and glibc only.
+ Tested on Linux x86_64 with glibc, GCC and Clang. See tests/README
+ for checks that can be skipped.
  IPv6 is off unless configured with --enable-ipv6.
 
      ./configure --with-ssl
