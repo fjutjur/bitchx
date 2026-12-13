@@ -626,9 +626,7 @@ LLOOK
    - Lists all the servers which are current split from the IRC network
 LOAD
    %gUsage%n: %W/%nload <script>
-   - Runs the script with your permissions. The default LOAD_PATH
-     includes the current directory. Use an absolute path to select
-     a particular file.
+   - Loads <script> into memory
 LS
    %gUsage%n: %W/%nls %R[%narguments%R]%n <file(s)|dir(s)>
    - Lists current <file(s)|dir(s)> with %R[%narguments%R]%n
@@ -1411,8 +1409,7 @@ FUCKEM
     - Bans *!*a*@* thru *!*z*@* on current channel
 LOADDLL
     %gUsage%n: %W/%nloaddll %Y<%Cfilename.so%Y>
-    - Loads a plugin with your permissions. The default search path
-      includes the current directory. Load only plugins you trust.
+    - Loads DLL module
 LOADTCL
     %gUsage%n: %W/%nloadtcl %Y<%Cfilename.tcl%Y>
     - Loads TCL Script

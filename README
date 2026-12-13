@@ -57,11 +57,6 @@ FJUTJUR names the fork in version strings and release tags.
  gives no warning before sending a server password over plaintext.
  Saved entries keep their TLS setting.
 
- Start BitchX in a directory you trust. The default /LOAD path
- includes the current directory. Scripts and plugins run with your
- permissions. See doc/threat-model.txt for the load path, saved
- passwords and automatic replies.
-
  Plugins under dll/ are upstream's, built only with --with-plugins and
  not reviewed by this fork.
 
