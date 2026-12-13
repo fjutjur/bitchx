@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 
-from compat import compiler, preload_libs, report
+from compat import client_preload, compiler, preload_libs, report
 
 
 binary = str(Path(sys.argv[1]).resolve())
@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-high-fd-") as td:
     (home / ".BitchX").mkdir(parents=True)
     env = {key: value for key, value in os.environ.items()
            if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
-    env.update(HOME=str(home), TERM="xterm", LD_PRELOAD=str(library),
+    env.update(HOME=str(home), TERM="xterm", LD_PRELOAD=client_preload(binary, library),
                BX_TEST_HIGH_FD_FLAG=str(flag))
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))

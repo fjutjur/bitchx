@@ -10,7 +10,6 @@ import hashlib
 import os
 from pathlib import Path
 import select
-import shutil
 import socket
 import ssl
 import subprocess
@@ -18,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import compiler, preload_libs, report
+from compat import client_preload, compiler, preload_libs, report
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda s: str(Path(s).resolve()))
@@ -102,16 +101,7 @@ class Client:
         if serverfile:
             env["IRC_SERVERS_FILE"] = str(serverfile)
         if preload:
-            # ASan's runtime must stay first; a client without it needs no ldd.
-            linked = ""
-            if shutil.which("ldd"):
-                linked = subprocess.run(["ldd", args.binary], check=True, capture_output=True,
-                                        text=True).stdout
-            asan = next((line.split("=>", 1)[1].strip().split()[0]
-                         for line in linked.splitlines()
-                         if "libasan.so" in line and "=>" in line), None)
-            env["LD_PRELOAD"] = ":".join(part for part in
-                                          (asan, str(preload), env.get("LD_PRELOAD")) if part)
+            env["LD_PRELOAD"] = client_preload(args.binary, preload, env.get("LD_PRELOAD"))
         argv = [args.binary, "-d", "-N", "-A", "-q", "review"]
         if servers:
             argv.append(servers)

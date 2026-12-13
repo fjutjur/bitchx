@@ -12,7 +12,6 @@ import errno
 import os
 from pathlib import Path
 import select
-import shutil
 import signal
 import socket
 import ssl
@@ -22,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from compat import compiler, preload_libs, report
+from compat import client_preload, compiler, preload_libs, report
 
 
 parser = argparse.ArgumentParser()
@@ -58,14 +57,7 @@ class Client:
                if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
         env.update(HOME=str(home), TERM="xterm", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
                    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
-        # ASan's runtime must stay first; a client without it needs no ldd.
-        linked = ""
-        if shutil.which("ldd"):
-            linked = subprocess.run(["ldd", args.binary], check=True, capture_output=True,
-                                    text=True).stdout
-        asan = next((line.split("=>", 1)[1].strip().split()[0] for line in linked.splitlines()
-                     if "libasan.so" in line and "=>" in line), None)
-        env["LD_PRELOAD"] = ":".join(part for part in (asan, str(preload)) if part)
+        env["LD_PRELOAD"] = client_preload(args.binary, preload)
         if late_select:
             env["LD_PRELOAD"] += ":" + str(late_select[0])
             env[late_select_env] = str(late_select[1])
