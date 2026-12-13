@@ -84,6 +84,28 @@ class Downloads(unittest.TestCase):
         self.send_file(listener, payload, len(payload))
         self.assertEqual((c.path / "manual.bin").read_bytes(), payload)
 
+    def test_exempt_nick_with_autoget_off(self):
+        c = self.client
+        # Leave DCC_AUTOGET at its startup value. A manual GET also
+        # proves that the client accepted the offer for later use.
+        cases = (("before.bin", None, False),
+                 ("exempt.bin", "/dcc exempt +peer", True),
+                 ("after.bin", "/dcc exempt peer", False))
+        for name, command, automatic in cases:
+            with self.subTest(name=name):
+                if command:
+                    c.command(command)
+                    c.barrier("setting-" + name)
+                listener = self.listener()
+                self.offer(name, listener, 4)
+                c.barrier("offer-" + name)
+                if not automatic:
+                    self.assertFalse(select.select([listener], [], [], 0)[0])
+                    self.assertFalse((c.path / name).exists())
+                    c.command("/dcc get peer " + name)
+                self.send_file(listener, b"data", 4)
+                self.assertEqual((c.path / name).read_bytes(), b"data")
+
     def test_backlog_stalled_dcc_connect_times_out_and_recovers(self):
         c = self.client
         c.command("/set CONNECT_TIMEOUT 2")
