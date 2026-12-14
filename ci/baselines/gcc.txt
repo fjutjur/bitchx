@@ -1,5 +1,5 @@
 # Compiler warning baseline (gcc)
-# compiler-version: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+# compiler-version: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
 #
 # Each row is one warning key and how many sites in that file produced
 # it when the baseline was recorded:
@@ -23,6 +23,11 @@
 # Normalization: curly quotes become ASCII, whitespace is collapsed, a
 # flag's "=N" level is removed, and paths in the message are made
 # relative to the repo root. System headers are not listed.
+#
+# compiler-version is the first line of `<compiler> --version` at record
+# time. check fails with "compiler changed, re-record baseline" when the
+# running compiler does not match, instead of treating reworded
+# diagnostics as new warnings.
 include/irc_std.h	-Wunused-parameter	1	unused parameter 'args'
 include/irc_std.h	-Wunused-parameter	1	unused parameter 'command'
 include/irc_std.h	-Wunused-parameter	1	unused parameter 'fn'
