@@ -264,3 +264,13 @@ The following checks depend on the platform and installed tools.
  - configure probes the hardening flags with the compiler and linker in
    use (see doc/fjutjur.txt), so the client should build elsewhere
    without them; this has not been tried.
+
+─── Source archive check ──────────────────────────────────── ── ─ ─
+
+    sh tests/archive_version.sh
+
+This separate packaging test needs Git with describe support in
+export-subst and tar.  It makes temporary repositories and fixture
+tags, checks the version helper in a checkout and under extraction,
+and checks malformed markers.  It does not build the client.  The
+release build check is in doc/source-archive.txt.
