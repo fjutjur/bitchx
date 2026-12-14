@@ -372,6 +372,23 @@ simply refuse them.  INPUT_ALIASES is off by default; leave it off.
  BitchX with a release-specific helper path, stage its matching wserv there
  before activating it, and retain the previous client and helper for rollback.
 
+ For a clean checkout of a verified release tag, with Git, a C compiler,
+ make, ncurses and OpenSSL development files, use a separate prefix
+ for each release.  From the source root, in a POSIX shell, run
+
+     set -e
+     tag=$(git describe --exact-match --match 'FJUTJUR-[0-9]*')
+     prefix="$HOME/opt/bx-$tag"
+     ./configure --with-ssl --prefix="$prefix"
+     make
+     ./source/BitchX -v
+     test -x source/wserv
+
+ Check the reported version against the tag.  The client expects its
+ helper at "$prefix/lib/bx/wserv".  Building leaves both binaries in
+ source/.  See INSTALL for the remaining files and tests/README for
+ test dependencies.  Use a fresh build tree when changing the prefix.
+
 
 ─── Upgrade and rollback ──────────────────────────────────── ── ─ ─
 
