@@ -28,8 +28,8 @@ to behavior are listed below. TLS is described in tls.txt.
    and the openssl command.
  - IPv6 is off unless configured with --enable-ipv6. Builds without
    IPv6 connect over IPv4 only.
- - Built and tested on Linux x86_64 with glibc and gcc only.  Other
-   platforms, C libraries and compilers have not been tried.
+ - Tested on Linux x86_64 with glibc, GCC and Clang.  See tests/README
+   for the CI configuration and checks that can be skipped.
  - Support for OS/2, native Windows, the GTK and PM front ends and
    other platforms that no longer exist has been removed from the
    source. The configure options --with-gtk, --with-win, --with-pm and

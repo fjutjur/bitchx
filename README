@@ -1,7 +1,5 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
-    ├──» same client, commands and scripts
-    ├──» fewer holes
-    └──» less code than last year ─┐
+    └──» terminal IRC client ─┐
 
 BitchX 1.2.1, the terminal IRC client, forked from the SourceForge tree
 at eaf6456 (2019-12-28). Commands, scripting and looks are as they
@@ -15,8 +13,10 @@ FJUTJUR names the fork in version strings and release tags.
  - Input from servers, channels, CTCP and DCC peers is bounded and
    checked. Fixes cover overflows, command injection, use after free,
    and control bytes reaching the terminal.
- - Files the client writes are checked: regular, owned, no final
-   symlink, mode 0600.
+ - Saved settings, server lists and /SET LOG files must be regular
+   files owned by you, with one link, no final symlink and mode 0600.
+   Downloads have separate checks. Script $open() uses your umask.
+   See doc/threat-model.txt.
  - Server connections no longer block input (through a SOCKS proxy the
    wait is bounded). Binding the configured local address fails closed.
    There is no built-in server list.
@@ -84,6 +84,12 @@ FJUTJUR names the fork in version strings and release tags.
 ─── Security ──────────────────────────────────────────────── ── ─ ─
  IRC input is treated as hostile. Report security problems privately to
  fjutjur@fjutjur.io; see SECURITY.md. Only the latest release is supported.
+
+─── Contributing ──────────────────────────────────────────── ── ─ ─
+ Keep each patch focused on one change. Preserve copyright notices
+ and the original file encoding, including CP437 artwork. Include a
+ regression test for fixes where possible. Give the compiler, configure
+ options and test results, including skips. Use loopback peers for tests.
 
 ─── Credits ───────────────────────────────────────────────── ── ─ ─
  BitchX: Colten Edwards (panasync) and contributors.
