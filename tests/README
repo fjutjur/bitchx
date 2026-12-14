@@ -89,6 +89,21 @@ tests honour CC, and most of them CFLAGS.  run.sh shows the order and the
 conditions under which each test applies.
 
 
+─── Full-screen session check ─────────────────────────────── ── ─ ─
+
+    python3 tests/classic_session.py ./source/BitchX captures
+    python3 tests/classic_session.py ./source/BitchX longer --rounds 4 --seconds 180
+
+This optional check needs tmux with resize-window and a UTF-8 locale.
+Use a new output directory each time.  The test starts a private tmux
+server and a loopback IRC peer, loads a script from ~/.BitchX/scripts
+in a temporary home and checks a message hook, alias, split status
+bars and UTF-8 text at 110x32, 80x24 and 132x40.  Each round after
+the first requires an automatic reconnect.  The last round checks
+/quit and the exit status.  Inspect the .txt and .ansi pane captures
+for layout and colour.  The test does not compare individual colours.
+
+
 ─── What is covered ───────────────────────────────────────── ── ─ ─
 
  - File safety: private_file and download_file (the checks on settings
