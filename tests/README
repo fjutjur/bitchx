@@ -165,7 +165,8 @@ for layout and colour.  The test does not compare individual colours.
    $numsort() sorts by: consistent for every pair and triple of a
    generated set of words, with signs, huge numbers and bytes above
    0x7f; ordinary lists sorted as before).
- - Format strings: format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
+ - Format strings: format_table (compiler checks through the function
+   table), format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.  ltoa covers number formatting over the whole
    range of long.
