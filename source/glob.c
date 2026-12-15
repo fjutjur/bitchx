@@ -568,14 +568,6 @@ static int glob3		(	Char *pathbuf,
 	char buf[MAXPATHLEN];
 	int nocase = 0;
 	
-	/*
-	 * The readdirfunc declaration can't be prototyped, because it is
-	 * assigned, below, to two functions which are prototyped in glob.h
-	 * and dirent.h as taking pointers to differently typed opaque
-	 * structures.
-	 */
-	struct dirent *(*readdirfunc)();
-
 	*pathend = EOS;
 	errno = 0;
 	    
@@ -594,17 +586,11 @@ static int glob3		(	Char *pathbuf,
 
 	err = 0;
 
-	/* Search directory for matching names. */
-	if (pglob->gl_flags & GLOB_ALTDIRFUNC)
-		readdirfunc = pglob->gl_readdir;
-	else
-		readdirfunc = readdir;
-
-
 	if (pglob->gl_flags & GLOB_INSENSITIVE)
 		nocase = 1;
 
-	while ((dp = (*readdirfunc)(dirp))) 
+	while ((dp = (pglob->gl_flags & GLOB_ALTDIRFUNC) ?
+	    pglob->gl_readdir(dirp) : readdir(dirp)))
 	{
 		register u_char *sc;
 		register Char *dc;
