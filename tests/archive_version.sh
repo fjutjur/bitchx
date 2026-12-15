@@ -13,7 +13,14 @@ cd repo
 git config user.name Fixture
 git config user.email fixture@example.invalid
 mkdir macros
-cp "$src"/macros/gitversion.sh "$src"/macros/archive-version macros/
+cp "$src"/macros/gitversion.sh macros/
+# An extracted tarball already has an expanded marker. Recreate the
+# template for this new repository, leaving the source tree untouched.
+if test -f "$src/.git" || test -d "$src/.git"; then
+	cp "$src"/macros/archive-version macros/
+else
+	printf '%s\n' '$Format:%(describe:match=FJUTJUR-[0-9]*)$' > macros/archive-version
+fi
 cp "$src"/.gitattributes .
 git add .gitattributes macros/gitversion.sh macros/archive-version
 git commit -qm base
