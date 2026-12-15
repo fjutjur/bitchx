@@ -2010,13 +2010,13 @@ BUILT_IN_COMMAND(show_revisions)
 		{
 			if(my_strnicmp(&revisionbuf[5], args, strlen(args)) == 0)
 			{
-				say(revisionbuf);
+				say("%s", revisionbuf);
 				found = 1;
 			}
 		}
 		else
 		{
-			say(revisionbuf);
+			say("%s", revisionbuf);
 			found = 1;
 		}
 		z++;
