@@ -1,0 +1,34 @@
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» source releases ─┐
+
+Use a verified annotated release tag or the source tarball made from
+that tag by the maintainer.  Automatic snapshots from a hosting service
+may lack the release version.  Old tags predate the archive marker.
+For those releases, build from the tag checkout.
+
+To prepare a tarball, set tag to the signed release tag in a complete
+checkout.  Verify the signature against the expected signing key.
+Use Git with support for the describe placeholder in export-subst.
+
+    set -eu
+    git verify-tag "refs/tags/$tag"
+    base="BitchX-1.2.1-$tag"
+    git archive --format=tar --prefix="$base/" "refs/tags/$tag" > "$base.tar"
+    gzip -n "$base.tar"
+    tar -xzf "$base.tar.gz"
+    cd "$base"
+    test "$(sh macros/gitversion.sh bitchx-1.2.1 .)" = "-$tag"
+    ./configure --with-ssl
+    make
+    ./source/BitchX -v
+
+Compare the version with a clean build of the tagged checkout before
+publishing.  Check both VERSION_NUMBER and PUBLIC_VERSION in include/defs.h.
+Use the same Git and gzip versions for byte comparisons.  Keep the
+archive and its checksum together.  The version string identifies the
+build.  It does not authenticate the archive.
+
+Git expands macros/archive-version when archiving a commit.  Outside
+a checkout the build accepts only a single FJUTJUR-x.y.z line from
+that file.  It ignores an enclosing repository, an unexpanded marker
+and descriptions between releases.  Checkouts still use git describe.

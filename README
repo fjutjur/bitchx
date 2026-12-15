@@ -79,6 +79,7 @@ FJUTJUR names the fork in version strings and release tags.
  dll/README              status of the inherited plugins
  doc/README-1.2.1        original 1.2.1 release notes and acknowledgements
  INSTALL                 building and installing
+ doc/source-archive.txt  release tarballs and version checks
  doc/changelog           upstream development history
 
 ─── Security ──────────────────────────────────────────────── ── ─ ─
