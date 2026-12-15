@@ -69,8 +69,6 @@ static	struct	termios	oldb, newb;
 #define tparm2(str, a1, a2) tparm(str, a1, a2, 0, 0, 0, 0, 0, 0, 0)
 #define tparm4(str, a1, a2, a3, a4) tparm(str, a1, a2, a3, a4, 0, 0, 0, 0, 0)
 
-extern  char    *getenv();
-
 /*
  * The old code assumed termcap. termcap is almost always present, but on
  * many systems that have both termcap and terminfo, termcap is deprecated
