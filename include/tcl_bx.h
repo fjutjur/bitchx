@@ -11,7 +11,10 @@ int handle_tcl_chan (int, char *, char *, char *);
 
 typedef struct {
 	char *name;
-	int  (*func) ();
+	union {
+		int (*func)(int, char *);
+		int (*msg)(char *, char *, char *, char *);
+	};
 	int access;
 	char *help;
 } cmd_t;

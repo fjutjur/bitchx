@@ -46,19 +46,19 @@ extern cmd_t C_dcc[];
 
 cmd_t C_tandbot[] =
 {
-	{ "zapf",	tand_zapf,	 0,	NULL },
-	{ "zapf-broad", tand_zapfbroad,  0,	NULL },
-	{ "chan",	tand_chan,	 0,	NULL },
-	{ "part",	tand_part,	 0,	NULL },
-	{ "join",	tand_join,	 0,	NULL },
-	{ "who",	tand_who,	 0,	NULL },
-	{ "whom",	tand_whom,	 0,	NULL },
-	{ "priv",	tand_priv,	 0,	NULL },
-	{ "boot",	tand_boot,	 0,	NULL },
-	{ "privmsg",	tand_privmsg,	 0,	NULL },
-	{ "clink_com",	tand_clink,	 0,	NULL },
-	{ "command",	tand_command,	 0,	NULL },
-	{ NULL,		NULL,		-1,	NULL }
+	{ "zapf",	.func = tand_zapf,	 0,	NULL },
+	{ "zapf-broad", .func = tand_zapfbroad,  0,	NULL },
+	{ "chan",	.func = tand_chan,	 0,	NULL },
+	{ "part",	.func = tand_part,	 0,	NULL },
+	{ "join",	.func = tand_join,	 0,	NULL },
+	{ "who",	.func = tand_who,	 0,	NULL },
+	{ "whom",	.func = tand_whom,	 0,	NULL },
+	{ "priv",	.func = tand_priv,	 0,	NULL },
+	{ "boot",	.func = tand_boot,	 0,	NULL },
+	{ "privmsg",	.func = tand_privmsg,	 0,	NULL },
+	{ "clink_com",	.func = tand_clink,	 0,	NULL },
+	{ "command",	.func = tand_command,	 0,	NULL },
+	{ NULL,		.func = NULL,		-1,	NULL }
 };
 #endif
 

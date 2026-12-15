@@ -19,25 +19,25 @@ CVS_REVISION(tcl_public_c)
 
 cmd_t C_dcc[] =
 {
-	{ "act",	cmd_act,	 ADD_DCC, "Perform action on a channel"},
-	{ "adduser",	cmd_adduser,	 ADD_DCC, "add a user to the userlist" },
-	{ "boot",	cmd_boot,	 ADD_BAN, "boot user off the botnet" },
-	{ "chat",	cmd_chat,	 0,	  "add you to the chat network" },
-	{ "cmsg",	cmd_cmsg,	 0,	  "send a privmsg to someone on botnEt" },
-	{ "echo",	cmd_echo,	 0,	  "turn echo on/off" },
-	{ "help",	cmd_help,	 0,	  "help information [option cmd]" },
-	{ "invite",	cmd_invite,	 ADD_INVITE,"invite <nick> to the chat network" },
-	{ "irc",	cmd_ircii,	 ADD_TCL, "pass ircii commands to client" },
-	{ "msg",	cmd_msg,	 ADD_DCC,"send msg to someone" },
-	{ "op",		cmd_ops,	ADD_OPS, "ops on a channel" },
-	{ "quit",	cmd_quit,	 0,	  "remove from chat network" },
-	{ "say",	cmd_say,	 ADD_DCC, "say something on a channel" },
-	{ "tcl",	cmd_tcl,	 ADD_TCL, "set a tcl variable" },
-	{ "who",	send_who,	 0,	  "find out who is on [option botnick]" },
-	{ "whoami",	cmd_whoami,	 0,	  "determines your userlevel" },
-	{ "whom",	send_whom,	 0,	  "find out who is on the botnet. global" },
-	{ "xlink",	send_command,	 ADD_DCC, "send command to all on link" },
-	{ NULL,		NULL,		-1,	NULL} 
+	{ "act",	.func = cmd_act,	 ADD_DCC, "Perform action on a channel"},
+	{ "adduser",	.func = cmd_adduser,	 ADD_DCC, "add a user to the userlist" },
+	{ "boot",	.func = cmd_boot,	 ADD_BAN, "boot user off the botnet" },
+	{ "chat",	.func = cmd_chat,	 0,	  "add you to the chat network" },
+	{ "cmsg",	.func = cmd_cmsg,	 0,	  "send a privmsg to someone on botnEt" },
+	{ "echo",	.func = cmd_echo,	 0,	  "turn echo on/off" },
+	{ "help",	.func = cmd_help,	 0,	  "help information [option cmd]" },
+	{ "invite",	.func = cmd_invite,	 ADD_INVITE,"invite <nick> to the chat network" },
+	{ "irc",	.func = cmd_ircii,	 ADD_TCL, "pass ircii commands to client" },
+	{ "msg",	.func = cmd_msg,	 ADD_DCC,"send msg to someone" },
+	{ "op",		.func = cmd_ops,	ADD_OPS, "ops on a channel" },
+	{ "quit",	.func = cmd_quit,	 0,	  "remove from chat network" },
+	{ "say",	.func = cmd_say,	 ADD_DCC, "say something on a channel" },
+	{ "tcl",	.func = cmd_tcl,	 ADD_TCL, "set a tcl variable" },
+	{ "who",	.func = send_who,	 0,	  "find out who is on [option botnick]" },
+	{ "whoami",	.func = cmd_whoami,	 0,	  "determines your userlevel" },
+	{ "whom",	.func = send_whom,	 0,	  "find out who is on the botnet. global" },
+	{ "xlink",	.func = send_command,	 ADD_DCC, "send command to all on link" },
+	{ NULL,		.func = NULL,		-1,	NULL}
 };
 
 #ifdef WANT_TCL
@@ -128,17 +128,17 @@ int 			msg_die (int, char *);
 cmd_t C_msg[] =
 {
 /*	{ "die",	msg_die,	 ADD_KILL, "kill a client. Needs Userlevel KILL" },*/
-	{ NULL,		NULL,		-1,	NULL}
+	{ NULL,		.msg = NULL,		-1,	NULL}
 };
 
 cmd_t C_ctcp[] = 
 {
-	{ NULL,		NULL,		-1,	NULL}
+	{ NULL,		.func = NULL,		-1,	NULL}
 };
 
 cmd_t C_notice[] = 
 {
-	{ NULL,		NULL,		-1,	NULL}
+	{ NULL,		.func = NULL,		-1,	NULL}
 };
 
 /*
