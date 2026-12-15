@@ -6,6 +6,33 @@ The commands, scripting and appearance remain familiar; deliberate changes
 to behavior are listed below. TLS is described in tls.txt.
 
 
+─── Migrating an existing setup ────────────────────────────── ── ─ ─
+
+ Keep a copy of the old server list, settings and scripts together.
+ Check the rollback note below before sharing files between versions.
+
+ - Launchers.  Drop -B and -R and run inside tmux or screen if the
+   session must survive logout.  Lowercase -b still delays script
+   loading.  For /WINDOW CREATE, build the client with its matching
+   wserv path.  See WINDOW CREATE helper below.
+ - Server lists.  There is no built-in list.  Use the full certificate
+   name with /server -SSL <hostname>:6697, adjusting the port as needed.
+   A port alone does not select TLS.  Check existing pins against the
+   operators' fingerprints.  A pin trusts that exact certificate even
+   after expiry.  See tls.txt before changing pins.
+ - Hooks.  Check WINDOW matches against NEWS for 2.3.3.  A hook looking
+   for "certificate verification failed:" will miss the new message.
+   Review scripts before loading them.  They can read server credentials.
+   Check /SET LOAD_PATH for "." and use /load ./name when you intend
+   to load a file from the current directory.
+ - Themes.  With a UTF-8 LC_CTYPE the client converts built-in CP437
+   art.  Supply your own formats and scripts in UTF-8.  Convert a copy
+   of a known CP437 theme once and keep the original for legacy locales.
+   See native-display.txt for the offline display check.
+ - DCC.  Check aliases for -ssl and -e.  Both options are gone.
+   DCC is plaintext and unauthenticated even on a TLS server connection.
+
+
 ─── Building ──────────────────────────────────────────────── ── ─ ─
 
  - ./configure --with-ssl && make.  TLS needs OpenSSL 1.1.0h or later;
@@ -356,6 +383,23 @@ simply refuse them.  INPUT_ALIASES is off by default; leave it off.
  provide independent rollback for versioned clients. Build each versioned
  BitchX with a release-specific helper path, stage its matching wserv there
  before activating it, and retain the previous client and helper for rollback.
+
+ For a clean checkout of a verified release tag, with Git, a C compiler,
+ make, ncurses and OpenSSL development files, use a separate prefix
+ for each release.  From the source root, in a POSIX shell, run
+
+     set -e
+     tag=$(git describe --exact-match --match 'FJUTJUR-[0-9]*')
+     prefix="$HOME/opt/bx-$tag"
+     ./configure --with-ssl --prefix="$prefix"
+     make
+     ./source/BitchX -v
+     test -x source/wserv
+
+ Check the reported version against the tag.  The client expects its
+ helper at "$prefix/lib/bx/wserv".  Building leaves both binaries in
+ source/.  See INSTALL for the remaining files and tests/README for
+ test dependencies.  Use a fresh build tree when changing the prefix.
 
 
 ─── Upgrade and rollback ──────────────────────────────────── ── ─ ─
