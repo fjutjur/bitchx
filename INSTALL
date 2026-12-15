@@ -1,8 +1,8 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» building and installing ─┐
 
-Only Linux x86_64 with gcc and glibc has been built and tested. Other
-systems, C libraries and compilers have not been tried.
+Tested on Linux x86_64 with glibc, GCC and Clang. See tests/README for
+the CI configuration and checks that can be skipped.
 
 ─── Requirements ──────────────────────────────────────────── ── ─ ─
  - A C compiler and make.
