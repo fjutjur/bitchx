@@ -709,7 +709,7 @@ BUILT_IN_COMMAND(about)
 	put_it("                                                                `$,");
 	put_it("                                                                 `$");
 	put_it("                                                                   `");
-	put_it(empty_string);
+	put_it("%s", empty_string);
 	put_it("[0;30;47m                                                                            [0m");
 	put_it("[0;30;47m Grtz To: Trench, HappyCrappy, Yak, Zircon, Otiluke, Masonry, BuddahX, Hob, [0m");
 	put_it("[0;30;47m          Lifendel, JondalaR, JVaughn, Suicide, NovaLogic, Jordy, BigHead,  [0m");
@@ -718,7 +718,7 @@ BUILT_IN_COMMAND(about)
 	put_it("[0;30;47m          [Nuke], Rosmo and Bark0de!                                        [0m");
 	put_it("[0;30;47m                                                                            [0m");
 	put_it("[0;30;47m Mailing list is at <bitchx-devel@lists.sourceforge.net>                    [0m");
-	put_it(empty_string);
+	put_it("%s", empty_string);
 #else
 	put_it("[35m    ‹‹‹‹€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ﬂ€€[1;45m∞±≤[0;35;40m  [1;45m≤±[0;35;40mﬂ[1;32m‹[42m±≤[40m‹[0;35;40m [1;45m≤[40mﬁ[0m");
 	put_it("[35m [1;31m‹ﬂ[0m   [1;35;45m≤[0;35;40m€€€€€€€€€€€€[1;31;41m≤[40mﬂ[0m   [1;35;45m≤[0;35;40m€€€€€€€€€€€€€€€€€€[1;31;41m≤[40mﬂ[0m   [1;35;45m∞[0;35;40m€€€€€€€€ﬂﬂ[1;32m‹›[0;35;40mﬁ€€[1;45m∞±[0;35;40m  [1mﬂ[0;32;40m‹[1;42m∞±≤€[40mﬂ[0;35;40m [1;45m±[0;35;40mﬁ[0m");
@@ -731,7 +731,7 @@ BUILT_IN_COMMAND(about)
 	put_it("[35mﬁ€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ﬂ[1;32m‹[42m≤±∞[0;32;40m€›[35mﬁ€[1;30;45m∞[0;35;40m€[1;30;45m∞[0;35;40m [34m [1;32;42m±∞∞[0;32;40m€€€ﬂﬂ[1;30m‹[0;35;40mﬁ");
 	put_it(" ﬂ€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€›[1;32mﬁ[42m≤±∞[0;32;40m€€[0m [35m€€€[1;30;45m∞±[0;35;40m  [34m [1;32;42m∞[0;32;40mﬂﬂ[35m [1;30m‹[45m≤[0;35;40m [1;30;45m≤[40mﬁ[0;35;40m");
 	put_it("    ﬂﬂﬂﬂ€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€‹[1;32mﬂ[0;32;40mﬂﬂﬂ[35m‹[30;45mrE[35;40m€[1;30;45m∞±≤[0;35;40m  [1;30;45m≤[40m‹[45m≤[40m›[0;35;40m [1;30;45m≤±[0;35;40m [1;30;45m±[40mﬁ[0m");
-	put_it(empty_string);
+	put_it("%s", empty_string);
 	put_it("[1m‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹≤[0m‹");
 	put_it("[1;47m€[0;30;47m                                                                             [0m");
 	put_it("[1;47m≤[0;30;47m Grtz To: Trench, HappyCrappy, Yak, Zircon, Otiluke, Masonry, BuddahX, Hob, [1m∞[0m");
@@ -741,7 +741,7 @@ BUILT_IN_COMMAND(about)
 	put_it("[1;47m∞[0;30;47m          Mustang, [Nuke], Rosmo, Sellfone, Drago and bark0de!              [1m≤[0m");
 	put_it("[1;47m∞[0;30;47m Mailing list is at <bitchx-devel@lists.sourceforge.net>                    [1m≤[0m");
 	put_it("ﬂ[1;30m≤ﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂ[0m");
-	put_it(empty_string);
+	put_it("%s", empty_string);
 #endif
 #if defined(LATIN1)
 	charset_lat1();
@@ -5330,7 +5330,7 @@ BUILT_IN_COMMAND(e_debug)
 			strcat(buffer, ltoa(x));
 		}
 	}
-	yell(buffer);
+	yell("%s", buffer);
 }
 
 BUILT_IN_COMMAND(pretend_cmd)

@@ -394,8 +394,7 @@ BUILT_IN_COMMAND(digraph)
 		}
 		if (buffer2[0])
 			put_it("%s", buffer2);
-		sprintf(buffer2, "%d digraphs listed.", i);
-		say(buffer2);
+		say("%d digraphs listed.", i);
 	}
 }
 

@@ -5001,7 +5001,7 @@ int socket_num = -1;
 		if ((read(socket_num, str, 1) == 1))
 			s = m_sprintf("%c", *buffer);
 		else
-			s = m_sprintf(empty_string);
+			s = m_sprintf("%s", empty_string);
 		return s;
 	}
 	RETURN_INT(socket_num);
