@@ -1651,7 +1651,7 @@ UserList *n;
 	{
 		if (internal_debug & DEBUG_TCL)
 			debugyell("Tcl func [%s] with [%s %s %s %s]", C_msg[x-10].name , hand, nick, uhost, args);
-		return (C_msg[x-10].func)(hand,nick,uhost,args);
+		return (C_msg[x-10].msg)(hand,nick,uhost,args);
 	}
 	return ((x==BIND_MATCHED)||(x==BIND_EXECUTED)||(x==BIND_EXEC_LOG));
 }
