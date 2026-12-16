@@ -155,8 +155,8 @@ Makefile: Makefile.in
 acro.o: $(srcdir)/acro.c
 	$(CC) $(CPPFLAGS) $(SHLIB_CFLAGS) $(CFLAGS) -c $(srcdir)/acro.c
 
-acro$(SHLIB_SUFFIX): acro.o ../dllinit.o
-	$(SHLIB_LD) acro.o ../dllinit.o $(SHLIB_CFLAGS) -o acro$(SHLIB_SUFFIX)
+acro$(SHLIB_SUFFIX): acro.o ../dllinit.o ../private_file.o
+	$(SHLIB_LD) acro.o ../dllinit.o ../private_file.o $(SHLIB_CFLAGS) -o acro$(SHLIB_SUFFIX)
 
 clean:
 	$(RM) *~ *.o acro$(SHLIB_SUFFIX) *.a *.def .#*

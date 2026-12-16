@@ -155,8 +155,8 @@ Makefile: Makefile.in
 fserv.o: $(srcdir)/fserv.c
 	$(CC) $(CPPFLAGS) $(SHLIB_CFLAGS) $(CFLAGS) -c $(srcdir)/fserv.c
 
-fserv$(SHLIB_SUFFIX): fserv.o ../dllinit.o
-	$(SHLIB_LD) fserv.o ../dllinit.o $(SHLIB_CFLAGS) -o fserv$(SHLIB_SUFFIX)
+fserv$(SHLIB_SUFFIX): fserv.o ../dllinit.o ../private_file.o
+	$(SHLIB_LD) fserv.o ../dllinit.o ../private_file.o $(SHLIB_CFLAGS) -o fserv$(SHLIB_SUFFIX)
 clean:
 	$(RM) *~ *.o fserv$(SHLIB_SUFFIX) *.a *.dll *.so *.def .#*
 

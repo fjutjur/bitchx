@@ -7,6 +7,7 @@
  */
 
 #include "irc.h"
+#include "private_file.h"
 #include "struct.h"
 #include "dcc.h"
 #include "ircaux.h"
@@ -739,7 +740,7 @@ char *make_temp_list(char *nick)
 
 		if (real_name == NULL || *real_name == '\0')
 			return NULL;
-		fp = fopen(real_name, "w");
+		fp = bx_fopen_private(real_name, 0);
 		new_free(&real_name);
 		if (fp == NULL)
 			return NULL;
@@ -1030,7 +1031,7 @@ char *p;
 char *fserv_savname = NULL;
 	sprintf(buffer, "%s/fserv.sav", get_string_var(CTOOLZ_DIR_VAR));
 	fserv_savname  = expand_twiddle(buffer);
-	if (!(fp = fopen(fserv_savname, "w")))
+	if (!(fp = bx_fopen_private(fserv_savname, 0)))
 	{
 		new_free(&fserv_savname);
 		return;
