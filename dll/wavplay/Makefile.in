@@ -152,7 +152,7 @@ Makefile: Makefile.in
 	cd $(topdir) \
 	  && ./config.status
 
-wavplay.o: $(srcdir)/wavplay.c
+wavplay.o: $(srcdir)/wavplay.c $(srcdir)/wavpcm.h
 	$(CC) $(CPPFLAGS) $(SHLIB_CFLAGS) $(CFLAGS) -c $(srcdir)/wavplay.c
 
 wavplay$(SHLIB_SUFFIX): wavplay.o ../dllinit.o
