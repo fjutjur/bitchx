@@ -181,7 +181,7 @@ include/modval.h	-Wcast-function-type	1	cast between incompatible function types
 include/modval.h	-Wcast-function-type	3	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(char, char *)'
 include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *)'
 include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char **, long unsigned int *)'
-include/modval.h	-Wcast-function-type	4	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, ...)'
 include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, char *)'
 include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, char *, const char *, int, int, int)'
 include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(const char *, const char *, unsigned int)'
@@ -199,7 +199,7 @@ include/modval.h	-Wcast-function-type	1	cast between incompatible function types
 include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, char *, int)'
 include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, char, int)'
 include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, const char *)'
-include/modval.h	-Wcast-function-type	2	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, const char *, ...)'
+include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, const char *, ...)'
 include/modval.h	-Wcast-function-type	12	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, int)'
 include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, int, char *, ...)'
 include/modval.h	-Wcast-function-type	1	cast between incompatible function types from 'Function_ptr' {aka 'int (*)()'} to 'void (*)(int, int, int)'
@@ -220,7 +220,6 @@ include/window.h	-Wunused-parameter	1	unused parameter 'usage'
 source/alias.c	-Wunused-parameter	1	unused parameter 'x'
 source/alist.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
 source/alist.c	-Wunused-parameter	1	unused parameter 'wild'
-source/art.c	-Wformat-security	9	format not a string literal and no format arguments
 source/banlist.c	-Wimplicit-fallthrough	1	this statement may fall through
 source/banlist.c	-Wunused-parameter	1	unused parameter 'helparg'
 source/banlist.c	-Wunused-parameter	1	unused parameter 'mode_str_len'
@@ -234,7 +233,6 @@ source/cdcc.c	-Wunused-parameter	16	unused parameter 'args'
 source/cdcc.c	-Wunused-parameter	15	unused parameter 'rest'
 source/commands.c	-Wcast-function-type	1	cast between incompatible function types from 'void (*)(char *, char *, char *, char *)' to 'int (*)(void *, char *)'
 source/commands.c	-Wempty-body	1	suggest braces around empty body in an 'if' statement
-source/commands.c	-Wformat-security	3	format not a string literal and no format arguments
 source/commands.c	-Wmissing-field-initializers	4	missing initializer for field 'format_encrypted' of 'struct target_type'
 source/commands.c	-Wmissing-field-initializers	1	missing initializer for field 'start_line' of 'struct load_info'
 source/commands.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'unsigned int' and 'int'
@@ -243,7 +241,6 @@ source/commands.c	-Wunused-parameter	1	unused parameter 'stuff'
 source/commands.c	-Wunused-parameter	1	unused parameter 'u1'
 source/commands.c	-Wunused-parameter	1	unused parameter 'u2'
 source/commands.c	-Wunused-parameter	1	unused parameter 'unused'
-source/commands2.c	-Wformat-security	2	format not a string literal and no format arguments
 source/commands2.c	-Wunused-but-set-parameter	1	parameter 'arg' set but not used
 source/commands2.c	-Wunused-but-set-parameter	1	parameter 'sub' set but not used
 source/commands2.c	-Wunused-parameter	1	unused parameter 'from'
@@ -285,7 +282,6 @@ source/flood.c	-Wunused-parameter	1	unused parameter 'channel'
 source/fset.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'size_t' {aka 'long unsigned int'} and 'int'
 source/fset.c	-Wunused-parameter	1	unused parameter 'name'
 source/fset.c	-Wunused-parameter	1	unused parameter 'win'
-source/functions.c	-Wformat-security	1	format not a string literal and no format arguments
 source/functions.c	-Wsign-compare	2	comparison of integer expressions of different signedness: 'int' and 'long unsigned int'
 source/functions.c	-Wsign-compare	1	comparison of integer expressions of different signedness: 'int' and 'size_t' {aka 'long unsigned int'}
 source/functions.c	-Wsign-compare	3	comparison of integer expressions of different signedness: 'long int' and 'size_t' {aka 'long unsigned int'}
@@ -609,7 +605,6 @@ source/tls.c	-Wunused-parameter	2	unused parameter 'arg'
 source/tls.c	-Wunused-parameter	3	unused parameter 'len'
 source/tls.c	-Wunused-parameter	3	unused parameter 'line'
 source/tls.c	-Wunused-parameter	1	unused parameter 'lineno'
-source/translat.c	-Wformat-security	1	format not a string literal and no format arguments
 source/translat.c	-Wunused-parameter	1	unused parameter 'key'
 source/translat.c	-Wunused-parameter	1	unused parameter 'ptr'
 source/translat.c	-Wunused-parameter	1	unused parameter 'unused'
