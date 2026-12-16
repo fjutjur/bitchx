@@ -336,7 +336,7 @@
 /* Define to 1 if the C compiler supports function prototypes. */
 #undef PROTOTYPES
 
-/* Define as the return type of signal handlers (`int' or `void'). */
+/* Define as the return type of signal handlers. */
 #undef RETSIGTYPE
 
 /* Define to 1 if the `setpgrp' function takes no argument. */
