@@ -155,8 +155,8 @@ Makefile: Makefile.in
 autobot.o: $(srcdir)/autobot.c
 	$(CC) $(CPPFLAGS) $(SHLIB_CFLAGS) $(CFLAGS) -c $(srcdir)/autobot.c
 
-autobot$(SHLIB_SUFFIX): autobot.o ../dllinit.o
-	$(SHLIB_LD) autobot.o ../dllinit.o $(SHLIB_CFLAGS) -o autobot$(SHLIB_SUFFIX)
+autobot$(SHLIB_SUFFIX): autobot.o ../dllinit.o ../private_file.o
+	$(SHLIB_LD) autobot.o ../dllinit.o ../private_file.o $(SHLIB_CFLAGS) -o autobot$(SHLIB_SUFFIX)
 
 clean:
 	$(RM) *~ *.o *.so *.a *.dll *.def .#*

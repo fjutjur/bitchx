@@ -159,7 +159,7 @@ PLUGINS = @PLUGINS@
 $(SHLIB_SUFFIX).o:
 	$(SHLIB_LD) $(SHLIB_CFLAGS) $< -o $@$(SHLIB_SUFFIX)
 
-all: Makefile dllinit.o
+all: Makefile dllinit.o private_file.o
 	@( \
 		makeflags=$$2; \
 		target="$@"; \
@@ -175,6 +175,12 @@ Makefile: $(srcdir)/Makefile.in
 	  && $(SHELL) ./config.status
 
 dummy:
+
+private_file.o: $(top_srcdir)/source/private_file.c $(top_srcdir)/include/private_file.h
+	@case " $(PLUGINS) " in \
+	  *" abot "*|*" acro "*|*" fserv "*) \
+		$(CC) $(CPPFLAGS) $(SHLIB_CFLAGS) $(CFLAGS) -c $(top_srcdir)/source/private_file.c ;; \
+	esac
 
 dllinit.o:
 	@( \

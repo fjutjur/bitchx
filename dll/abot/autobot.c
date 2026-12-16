@@ -6,6 +6,7 @@
  * Based on script by suicide for evolver script.
  */
 #include "irc.h"
+#include "private_file.h"
 #include "struct.h"
 #include "dcc.h"
 #include "ircaux.h"
@@ -168,7 +169,7 @@ void write_abot(char *filename, int out)
 {
 FILE *f;
 UserList *u;
-	if (filename && (f = fopen(filename, "w")))
+	if (filename && (f = bx_fopen_private(filename, 0)))
 	{
 		if (out)
 			put_it("%s", cparse("$G Auto-Saving $0", "%s", filename));

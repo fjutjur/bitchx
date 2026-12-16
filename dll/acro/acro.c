@@ -1,4 +1,5 @@
 #include "acro.h"
+#include "private_file.h"
 
 srec *scores = NULL, *gscores = NULL;
 prec *player = NULL;
@@ -356,7 +357,7 @@ int write_scores(srec *tmp)
 	if (!tmp)
 		return 0;
 
-	sf = fopen(SCOREFILE, "w");
+	sf = bx_fopen_private(SCOREFILE, 0);
 	if (!sf)
 		return 0;
 
