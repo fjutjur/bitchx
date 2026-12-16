@@ -58,8 +58,8 @@ FJUTJUR names the fork in version strings and release tags.
  gives no warning before sending a server password over plaintext.
  Saved entries keep their TLS setting.
 
- Plugins under dll/ are upstream's, built only with --with-plugins and
- not reviewed by this fork.
+ Plugins under dll/ are optional. Build them with --with-plugins.
+ See dll/README for the scope of testing and known limitations.
 
  Put personal scripts in ~/.BitchX/scripts and load them by name.
  To load a file from the current directory, use /load ./name.
