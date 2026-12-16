@@ -710,7 +710,7 @@ void chan_struct(Tcl_Interp *irp, ChannelList *c)
 {
 char *s = NULL;
 	
-	malloc_sprintf(&s, "%s %d %lu %s %d %d %d %lu %lu %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %lu %d %lu %d %lu %d %lu %d %lu %d %d %d %d %d %d %d %lu %d %d %lu %d %d", 
+	malloc_sprintf(&s, "%s %d %lu %s %d %d %d %lu %lu %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %lu %d %d %lu %d %d",
 		c->channel, c->server, c->mode, c->s_mode, c->limit, 
 		(int)c->have_op, (int)c->voice, c->channel_create.tv_sec, c->join_time.tv_sec, c->stats_ops, 
 		c->stats_dops, c->stats_bans, c->stats_unbans, c->stats_sops, 
@@ -886,7 +886,7 @@ UserList *nick;
 	if ((host = strchr(argv[1], '!')))
 		*host++ = '\0';
 	if ((nick = lookup_userlevelc("*", host, "*", NULL)))
-		malloc_sprintf(&s, "%d %s%s%s", nick->flags, nick->channels,nick->password?" ":"",nick->password?nick->password:"");
+		malloc_sprintf(&s, "%lu %s%s%s", nick->flags, nick->channels,nick->password?" ":"",nick->password?nick->password:"");
 	else
 		malloc_strcat(&s, "*");
 	Tcl_AppendResult(irp, s, NULL);
