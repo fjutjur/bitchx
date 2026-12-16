@@ -7,13 +7,15 @@ pkga, qbx, qmail and xmms were removed in FJUTJUR-2.3.0.
 
  - They are not built by default. ./configure builds them only when
    --with-plugins or --with-plugins=LIST is given.
- - The fork has made individual fixes to fserv and possum. The plugins
-   have had no security audit. The regression suite does not load them.
+ - The plugins have had no security audit. Separate tests under tests/
+   cover selected file writes and Tcl command registration.
  - A loaded plugin runs inside the client with full access to it. Some
    parse network input themselves.
- - Several (abot, acro, fserv) write save files with plain fopen(),
-   without the private-file checks the client uses for its own files:
-   they follow a final symlink and take their mode from the umask.
+ - abot and fserv settings, acro scores and the named fserv file list
+   use the client's private-file checks. They require a regular file
+   owned by you, with one link and no final symlink. The mode is 0600.
+   Use trusted parent directories. The acro score file is relative
+   to the working directory. File reads have not changed.
  - Security reports about plugins are handled on a best-effort basis; see
    SECURITY.md.
 

@@ -9,6 +9,31 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── Unreleased ────────────────────────────────────────────── ── ─ ─
+ Changed
+
+ - The default LOAD_PATH replaces the current directory with
+   ~/.BitchX/scripts. Scripts in ~/.BitchX still take precedence.
+   Use /load ./name to request a local file. Check nested loads,
+   IRCPATH and saved settings. See doc/fjutjur.txt for migration.
+ - In Tcl builds, /LOAD of a .tcl file, /LOADTCL and /TCL -file use
+   LOAD_PATH for bare names.
+ - abot and fserv settings, named fserv lists and acro scores now
+   use mode 0600 and refuse final symlinks, multiple links, nonregular
+   files and files owned by another user.
+
+ Fixed
+
+ - Loading blowfish in a Tcl build could crash the client because
+   the module received a null interpreter. Unloading now removes
+   the plugin's aliases as well as its Tcl commands.
+ - Tcl timer listings preserve long durations. Channel flood settings
+   and user flags are formatted with their declared integer types.
+ - Corrected C23 declarations and signal handler types for GCC 15.
+   Clang checks printf arguments through the module table.
+ - Maintainer source archives preserve the release version without
+   a Git checkout. See doc/source-archive.txt.
+
 ─── FJUTJUR-2.3.3 (2026-11-21) ────────────────────────────── ── ─ ─
  Fixed
 

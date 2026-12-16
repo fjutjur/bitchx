@@ -318,9 +318,11 @@ Not defended:
    use bx_fopen_private() (private_file.c): mode 0600, regular file,
    owned by you, one link, no final symlink.  The TLS pins file is
    replaced atomically with mode 0600 (tls.c).
+ - abot and fserv settings, acro scores and named fserv lists use
+   bx_fopen_private() too. Other plugins can open files directly.
  - Script files opened with $open(), identd lock files under
-   ~/.identwd (if that directory exists), the ident file of IDENT_FAKE
-   builds, and plugin files use your umask without that check.
+   ~/.identwd (if that directory exists) and the ident file of
+   IDENT_FAKE builds use your umask without that check.
    The BitchX directory is created 0700 on first save (userlist.c);
    older directories need their mode checked.
  - /WINDOW CREATE starts wserv through xterm or screen.  It waits on
@@ -400,9 +402,8 @@ Compiled defaults (include/config.h, source/vars.c).
    --with-ssl makes missing OpenSSL an error.  OpenSSL older than
    1.1.0h does not compile.
  - Plugins (dll/, 9 directories, all in the default list) require
-   --with-plugins, as does /LOADDLL.  The fork has made individual
-   fixes to fserv and possum.  Several parse network input (abot, acro,
-   autocycle, fserv).  They contain about 40 further
+   --with-plugins, as does /LOADDLL.  Several parse network input
+   (abot, acro, autocycle, fserv).  They contain about 40 further
    strcpy/strcat/sprintf calls and are unaudited third-party code.
  - Tcl (--with-tcl) is off by default.  In Tcl builds load_path.py
    checks bare and explicit paths through /LOAD, /LOADTCL and /TCL
@@ -448,11 +449,11 @@ run only in builds configured with --enable-ipv6.
 window_helper.py and window_real_screen.py cover /WINDOW CREATE but
 are not run by run.sh.
 
-No tests cover: the CTCP handlers other than the password checks of
-IDENT, INVITE and XLINK; flood and user-list actions; the bot link
-beyond argument handling; CDCC; the resolver beyond the IPv6 helpers;
-real SOCKS proxies; /DCC FTP beyond write faults and the control
-connection; Tcl beyond script lookup; plugins; most of numbers.c.
+The tests cover the CTCP password checks for IDENT, INVITE and XLINK.
+They omit other CTCP handlers, flood and user-list actions, CDCC,
+real SOCKS proxies, most Tcl and plugin functions and most of numbers.c.
+Bot link tests focus on argument handling. Resolver tests cover IPv6
+helpers. /DCC FTP tests cover write faults and the control connection.
 Earlier server-line parser fuzzing led to fixes in the tree.
 The fuzzing harness is absent.
 
@@ -477,7 +478,7 @@ The fuzzing harness is absent.
    plaintext and blocks input during the exchange.
  - DCC listeners accept the first connection from any address.
  - Users and scripts can add "." back to LOAD_PATH.
- - Plugins and Tcl are unreviewed.
+ - Plugin and Tcl testing covers only the cases in tests/README.
  - IPv6 is opt-in at build time and less reviewed than IPv4.
  - No independent audit; all review was by the fork.
  - Scripts, plugins and some helpers do not create private files

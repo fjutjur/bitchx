@@ -25,6 +25,10 @@ to behavior are listed below. TLS is described in tls.txt.
    Review scripts before loading them.  They can read server credentials.
    Check /SET LOAD_PATH for "." and use /load ./name when you intend
    to load a file from the current directory.
+ - Plugins.  If abot, acro or fserv settings, scores or file lists
+   are linked or shared, move them to regular files owned by you
+   before saving.  Named writes now use mode 0600.  Check dll/README
+   for the affected files.  Rebuild plugins with the client.
  - Themes.  With a UTF-8 LC_CTYPE the client converts built-in CP437
    art.  Supply your own formats and scripts in UTF-8.  Convert a copy
    of a known CP437 theme once and keep the original for legacy locales.

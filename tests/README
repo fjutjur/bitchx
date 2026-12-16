@@ -226,12 +226,27 @@ for layout and colour.  The test does not compare individual colours.
    --with-plugins; make check builds the plugins first.
 
 
+─── Optional plugin checks ────────────────────────────────── ── ─ ─
+
+In a fresh build with --with-plugins and --with-tcl, run
+
+    python3 tests/plugin_writes.py .
+    python3 tests/plugin_tcl.py .
+
+Pass the build directory in place of "." for a separate build.
+These checks load the built modules and use a temporary home.  The
+first needs abot, acro and fserv and Python ctypes.  It checks mode
+0600 and link refusal.  The second needs Tcl and blowfish and checks
+registration, unload and reload.  Neither runs as part of make check.
+
+
 ─── What is not covered ───────────────────────────────────── ── ─ ─
 
  - Most of BitchX.  The suite follows the fork's patches; the bulk of the
-   upstream commands, most of the scripting language, the plugins in
-   dll/ and the bundled scripts have no tests here.  Tcl coverage is
-   limited to file lookup.  The SOCKS tests use fake proxies.
+   upstream commands, most of the scripting language, most plugin
+   functions and the bundled scripts have no tests here.  Tcl coverage
+   includes file lookup, timer output and the optional plugin check.
+   The SOCKS tests use fake proxies.
  - Real IRC servers, real SOCKS proxies and real certificate
    authorities.  IPv6 is tested only on loopback and only in builds
    configured with --enable-ipv6.

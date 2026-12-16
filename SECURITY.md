@@ -46,7 +46,7 @@ In scope:
 Best effort:
 
 - plugins under `dll/`: inherited from upstream, built only with
-  `--with-plugins`, and not reviewed by this fork;
+  `--with-plugins`. See `dll/README` for the limited checks performed.
 - scripts under `script/` and third-party scripts.
 
 Known limits documented in `doc/fjutjur.txt` and `doc/threat-model.txt`
