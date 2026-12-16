@@ -8,7 +8,11 @@ pkga, qbx, qmail and xmms were removed in FJUTJUR-2.3.0.
  - They are not built by default. ./configure builds them only when
    --with-plugins or --with-plugins=LIST is given.
  - The plugins have had no security audit. Separate tests under tests/
-   cover selected file writes and Tcl command registration.
+   cover selected file writes, Tcl command registration and PCM data.
+ - /WAVPLAY uses the OSS /dev/dsp device. It reads regular files
+   with a 16-byte PCM format chunk followed by a data chunk. Use
+   8-bit or 16-bit mono or stereo recordings. The plugin does not
+   associate sounds with IRC events automatically.
  - A loaded plugin runs inside the client with full access to it. Some
    parse network input themselves.
  - abot and fserv settings, acro scores and the named fserv file list
