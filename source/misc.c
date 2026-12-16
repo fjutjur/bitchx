@@ -1812,8 +1812,8 @@ static	int	ar_resfd = -1, ar_vc = 0;
 static	struct	reslist	*ar_last = NULL, *ar_first = NULL;
 
 
-static	int	do_query_name(struct resinfo *, char *, register struct reslist *, char *, char *, char *, char *, int , void (*func)(), char *);
-static	int	do_query_number(struct resinfo *, char *, register struct reslist *, char *, char *, char *, char *, int , void (*func)(), char *);
+static	int	do_query_name(struct resinfo *, char *, register struct reslist *, char *, char *, char *, char *, int , ResolveCallback func, char *);
+static	int	do_query_number(struct resinfo *, char *, register struct reslist *, char *, char *, char *, char *, int , ResolveCallback func, char *);
 static	int	ar_resend_query(struct reslist *);
 
 #define MAX_RETRIES 4
@@ -2072,7 +2072,7 @@ static	int	ar_remrequest(struct reslist *old)
  * current list awaiting replies.  Initialization of the record with set
  * values should also be done.
  */
-static	struct	reslist	*ar_make_request(register struct resinfo *resi, char *nick, char *user, char *h, char *chan, int server, void (*func)(), char *command)
+static	struct	reslist	*ar_make_request(register struct resinfo *resi, char *nick, char *user, char *h, char *chan, int server, ResolveCallback func, char *command)
 {
 	register struct	reslist	*rptr;
 	register struct resinfo *rp;
@@ -2126,7 +2126,7 @@ void ar_rename_nick(char *old_nick, char *new_nick, int server)
  * Remove queries from the list which have been there too long without
  * being resolved.
  */
-long	ar_timeout(time_t now, char *info, int size, void (*func)(struct reslist *) )
+long	ar_timeout(time_t now, char *info, int size, ResolveCallback func )
 {
 	register struct	reslist	*rptr, *r2ptr;
 	register long	next = 0;
@@ -2297,7 +2297,7 @@ static	int	ar_query_name(char *name, int class, int type, struct reslist *rptr)
  * doesn't return the record being looked up but just places the query in the
  * queue to await answers.
  */
-int	ar_gethostbyname(char *name, char *info, int size, char *nick, char *user, char *h, char *chan, int server, void (*func)(), char *command)
+int	ar_gethostbyname(char *name, char *info, int size, char *nick, char *user, char *h, char *chan, int server, ResolveCallback func, char *command)
 {
 	char host[HOSTLEN+1];
 	struct resinfo resi = { 0 };
@@ -2316,7 +2316,7 @@ int	ar_gethostbyname(char *name, char *info, int size, char *nick, char *user, c
 	return do_query_name(&resi, host, NULL, nick, user, h, chan, server, func, command);
 }
 
-static	int	do_query_name(struct resinfo *resi, char *name, register struct reslist *rptr, char *nick, char *user, char *h, char *chan, int server, void (*func)(), char *command)
+static	int	do_query_name(struct resinfo *resi, char *name, register struct reslist *rptr, char *nick, char *user, char *h, char *chan, int server, ResolveCallback func, char *command)
 {
 	char	hname[HOSTLEN];
 	int	len;
@@ -2359,7 +2359,7 @@ static	int	do_query_name(struct resinfo *resi, char *name, register struct resli
  *
  * Generates a query for a given IP address.
  */
-int	ar_gethostbyaddr(char *addr, char *info, int size, char *nick, char *user, char *h, char *chan, int server, void (*func)(), char *command)
+int	ar_gethostbyaddr(char *addr, char *info, int size, char *nick, char *user, char *h, char *chan, int server, ResolveCallback func, char *command)
 {
 	struct resinfo resi = { 0 };
 
@@ -2379,7 +2379,7 @@ int	ar_gethostbyaddr(char *addr, char *info, int size, char *nick, char *user, c
  *
  * Use this to do reverse IP# lookups.
  */
-static	int	do_query_number(struct resinfo *resi, char *numb, register struct reslist *rptr, char *nick, char *user, char *h, char *chan, int server, void (*func)(), char *command)
+static	int	do_query_number(struct resinfo *resi, char *numb, register struct reslist *rptr, char *nick, char *user, char *h, char *chan, int server, ResolveCallback func, char *command)
 {
 	register unsigned char	*cp;
 	static	char	ipbuf[32];
@@ -2561,7 +2561,7 @@ static int ar_procanswer(struct reslist *rptr, HEADER *hptr, unsigned char *buf,
  * which no answer has been given to yet, copy its 'info' structure back
  * to where "reip" points and return a pointer to the hostent structure.
  */
-struct	hostent	*ar_answer(char *reip, int size, void (*func)(struct reslist *) )
+struct	hostent	*ar_answer(char *reip, int size, ResolveCallback func )
 {
 	static unsigned char ar_rcvbuf[HFIXEDSZ + MAXPACKET];
 	static	struct	hostent	ar_host;
@@ -2830,7 +2830,7 @@ int s;
 	return -1;
 }
 
-char *do_nslookup(char *host, char *nick, char *user, char *chan, int server, void (*func)(), char *command)
+char *do_nslookup(char *host, char *nick, char *user, char *chan, int server, ResolveCallback func, char *command)
 {
 #ifdef WANT_NSLOOKUP
 struct in_addr temp1;

@@ -134,10 +134,13 @@ void add_last_type(LastMsg *array, int size, const char *from, const char *uh, c
 	BanList		*eban_is_on_channel(register char *, register ChannelList *);
 	void		check_orig_nick(char *);
 
-	char		*do_nslookup (char *, char *, char *, char *, int, void (*func)(), char *);
+struct reslist;
+typedef void (*ResolveCallback)(struct reslist *);
+
+	char		*do_nslookup (char *, char *, char *, char *, int, ResolveCallback func, char *);
 	void		set_nslookupfd(fd_set *);
 	long		print_nslookup(fd_set *);
-	void		auto_nslookup();
+	void		auto_nslookup(struct reslist *);
 int freadln(FILE *, char *, size_t);
 
 	void		BX_close_socketread(int);
@@ -212,17 +215,17 @@ struct	reslist {
 	char	*channel;
 	char	*command;
 	int	server;
-	void	(*func)();
+	ResolveCallback func;
 };
 
-struct	hostent	*ar_answer(char *, int, void (*func)(struct reslist *) );
+struct	hostent	*ar_answer(char *, int, ResolveCallback func );
 void    ar_close(void);
 int     ar_delete(char *, int);
-int     ar_gethostbyname(char *, char *, int, char *, char *, char *, char *, int, void (*func)(), char *);
-int     ar_gethostbyaddr(char *, char *, int, char *, char *, char *, char *, int, void (*func)(), char *);
+int     ar_gethostbyname(char *, char *, int, char *, char *, char *, char *, int, ResolveCallback func, char *);
+int     ar_gethostbyaddr(char *, char *, int, char *, char *, char *, char *, int, ResolveCallback func, char *);
 int     ar_init(int);
 int     ar_open(void);
-long    ar_timeout(time_t, char *, int, void (*func)(struct reslist *) );
+long    ar_timeout(time_t, char *, int, ResolveCallback func );
 void	ar_rename_nick(char *, char *, int);
 #endif
 
