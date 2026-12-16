@@ -657,10 +657,6 @@ static int already_done = 0;
 	global_table[AUTOREPLY_ARRAY]		= (Function_ptr) &autoreply_array;
 	global_table[IDENTD_SOCKET]		= (Function_ptr) &identd;
 		
-#ifdef WANT_TCL
-	global_table[VAR_TCL_INTERP]		= (Function_ptr) tcl_interp;
-#endif
-
 	global_table[GUI_MUTEX_LOCK]		= (Function_ptr) null_function;
 	global_table[GUI_MUTEX_UNLOCK]		= (Function_ptr) null_function;
 /* commands.c */

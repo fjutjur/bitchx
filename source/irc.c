@@ -1482,6 +1482,8 @@ int main(int argc, char *argv[], char *envp[])
 
 #ifdef WANT_TCL
 	tcl_interp = Tcl_CreateInterp();
+	/* The module table was initialized before the interpreter existed. */
+	global_table[VAR_TCL_INTERP] = (Function_ptr) tcl_interp;
 #endif
 	
 	if (!dumb_mode && term_init(NULL))

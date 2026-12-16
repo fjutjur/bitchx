@@ -365,6 +365,9 @@ int Blowfish_Init(IrcCommandDll **intp, Function_ptr *global_table)
 		blowbox[i].lastuse = 0L;
 	}
 #ifdef WANT_TCL
+	/* A client built without Tcl has no interpreter for these commands. */
+	if (!tcl_interp)
+		return 1;
 	Tcl_CreateCommand(tcl_interp, "encrypt", tcl_encrypt, NULL, NULL);
 	Tcl_CreateCommand(tcl_interp, "decrypt", tcl_decrypt, NULL, NULL);
 	Tcl_SetVar(tcl_interp, "blowfish_version", blowfish_version, TCL_GLOBAL_ONLY);
@@ -378,6 +381,8 @@ int Blowfish_Init(IrcCommandDll **intp, Function_ptr *global_table)
 
 int Blowfish_Cleanup(IrcCommandDll **intp)
 {
+	/* A custom cleanup must unregister aliases before dlclose. */
+	remove_module_proc(ALIAS_PROC, "blowfish", NULL, NULL);
 #ifdef WANT_TCL
 	Tcl_DeleteCommand(tcl_interp, "encrypt");
 	Tcl_DeleteCommand(tcl_interp, "decrypt");
