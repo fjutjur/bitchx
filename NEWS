@@ -9,7 +9,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-─── Unreleased ────────────────────────────────────────────── ── ─ ─
+─── FJUTJUR-2.4.0 (2026-12-17) ────────────────────────────── ── ─ ─
  Changed
 
  - The default LOAD_PATH replaces the current directory with
@@ -24,6 +24,9 @@ behavior.
 
  Fixed
 
+ - The optional wavplay plugin reads fixed-width PCM headers on
+   64-bit systems and checks the audio length before playback.
+   A short file stops playback. The six recordings are unchanged.
  - Loading blowfish in a Tcl build could crash the client because
    the module received a null interpreter. Unloading now removes
    the plugin's aliases as well as its Tcl commands.

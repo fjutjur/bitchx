@@ -226,6 +226,11 @@ for layout and colour.  The test does not compare individual colours.
    --with-plugins; make check builds the plugins first.
 
 
+The wavplay fixture runs even without plugins or an audio device.
+It compares the streamed PCM bytes with all six bundled samples,
+checks a stereo frame and rejects malformed or truncated input.
+It does not exercise the OSS device.
+
 ─── Optional plugin checks ────────────────────────────────── ── ─ ─
 
 In a fresh build with --with-plugins and --with-tcl, run
