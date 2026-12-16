@@ -6,7 +6,7 @@
 #include "modval.h"
 
 #include <sys/ioctl.h>
-#include <sys/mman.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -20,168 +20,58 @@
 #define NO_SOUNDCARD_H
 #endif
 #ifndef NO_SOUNDCARD_H
-static int dspfd = -1;
-#define WAV_RIFF_MAGIC	"RIFF"
-#define WAV_WAVE_MAGIC	"WAVE"
-#define WAV_FMT_MAGIC	"fmt "
-#define WAV_DATA_MAGIC	"data"
+#include "wavpcm.h"
 
-typedef struct {
-	unsigned char riffID[4];
-	unsigned long riffsize;
-	unsigned char waveID[4];
-	unsigned char fmtID[4];
-	unsigned long fmtsize;
-	unsigned short w_formattag;
-	unsigned short n_channels;
-	unsigned long n_samples;
-	unsigned long avg_bytes;
-	unsigned short n_blockalign;
-	unsigned short w_bitssample;
-	unsigned char dataID[4];
-	unsigned long n_datalen;
-} Wave_Header;
-
-char *validate_wav_header(char *header)
+static int open_dsp(struct wav_pcm *pcm)
 {
-Wave_Header *w = (Wave_Header *)header;
+	int fd, bits = pcm->bits, channels = pcm->channels, rate = pcm->rate;
 
-	if (memcmp(w->riffID, WAV_RIFF_MAGIC, 4))
-		return NULL;
-
-	if (memcmp(w->waveID, WAV_WAVE_MAGIC, 4))
-		return NULL;
-
-	if (memcmp(w->fmtID, WAV_FMT_MAGIC, 4))
-		return NULL;
-
-	if (w->fmtsize != 16)
-		return NULL;
-
-#if 0
-	if (w->w_formattag != 1)
-		return NULL;
-
-	if (w->n_channels != 2 && w->n_channels != 1)
-		return NULL;
-#endif
-
-	if (memcmp(w->dataID, WAV_DATA_MAGIC, 4))
-		return(NULL);
-	return (header + sizeof(Wave_Header));
-}
-
-
-int open_dsp(Wave_Header *wav_info)
-{
-int arg;
-
-	if ((dspfd = open("/dev/dsp",O_WRONLY)) < 0)
+	if ((fd = open("/dev/dsp", O_WRONLY)) < 0)
 		return -1;
-	arg = wav_info->w_bitssample;
-	if ((ioctl(dspfd, SOUND_PCM_WRITE_BITS, &arg)) == -1)
-		return -1;
-
-	arg = wav_info->n_channels;  /* mono or stereo */
-	if ((ioctl(dspfd, SOUND_PCM_WRITE_CHANNELS, &arg)) == -1)
-		return -1;
-
-	arg = wav_info->n_samples;      /* sampling rate */
-	if ((ioctl(dspfd, SOUND_PCM_WRITE_RATE, &arg)) == -1)
-		return -1;
-	return dspfd;
-}
-
-int play_buffer(int dspfd, short *start, short *end)
-{
-int status;
-
-	status = write(dspfd,(char *)start,(char *)end - (char *)start); 
-
-	if (status != (char *)end - (char *)start)
-		return -1;
-	return 0;
-}
-
-void wave_play_file(int wavfd, int dspfd, short *current, short *audioend, int interval)
-{
-	while (current < audioend)
+	if (ioctl(fd, SOUND_PCM_WRITE_BITS, &bits) == -1 ||
+		ioctl(fd, SOUND_PCM_WRITE_CHANNELS, &channels) == -1 ||
+		ioctl(fd, SOUND_PCM_WRITE_RATE, &rate) == -1)
 	{
-		short *endcurrent = current + interval;
-
-		if (endcurrent > audioend)
-			endcurrent = audioend;
-		if (play_buffer(dspfd,current,endcurrent) == -1)
-			endcurrent = audioend;
-		current = endcurrent;
+		close(fd);
+		return -1;
 	}
+	return fd;
 }
 
 BUILT_IN_DLL(wav_play)
 {
-	char *filename = NULL;
+	char *filename;
+	struct wav_pcm pcm;
+	int fd, dsp;
+	pid_t child;
 
-	if (dspfd != -1)
+	if (!(filename = next_arg(args, &args)))
+		return;
+	/* Opening a FIFO must not block the client before fstat. */
+	if ((fd = open(filename, O_RDONLY | O_NONBLOCK | O_NOCTTY)) < 0)
 	{
-		put_it("Already playing a .wav file");
+		put_it("errno %s", strerror(errno));
 		return;
 	}
-        if ((filename = next_arg(args, &args)))
+	if (wav_header(fd, &pcm) < 0)
+		put_it("Invalid wav file");
+	else if ((dsp = open_dsp(&pcm)) >= 0)
 	{
-		char *inwavbuf;
-		short *current;
-		short *audioend;
-		short *audio;
-		Wave_Header *wav_info;
-		int wavfd;
-		struct stat input_fstat;
-		size_t interval;
-
-		if ((wavfd = open(filename,O_RDONLY)) == -1)
+		child = fork();
+		if (child == 0)
 		{
+			int failed = wav_stream(fd, dsp, pcm.length);
+
+			close(dsp);
+			close(fd);
+			_exit(failed ? 1 : 0);
+		}
+		if (child < 0)
 			put_it("errno %s", strerror(errno));
-			return;
-		}
-		if (fstat(wavfd,&input_fstat) != 0)
-			return;
-		if (input_fstat.st_size < sizeof(Wave_Header))
-			return;
-		if (!(inwavbuf = mmap(NULL, input_fstat.st_size, PROT_READ, MAP_SHARED, wavfd, 0)))
-			return;
-
-		if (!(audio = (short *)validate_wav_header(inwavbuf)))
-		{
-			put_it("Invalid wav file");
-			return;
-		}
-		current = audio;
-		wav_info = (Wave_Header *)inwavbuf;
-		audioend =  (short *)((char *)audio + wav_info->n_datalen);
-
-		if ((dspfd = open_dsp(wav_info)) == -1)
-		{
-			close(wavfd);
-			munmap(inwavbuf, input_fstat.st_size);
-			return;
-		}
-		interval = (size_t )((double )wav_info->n_samples * 0.1 * 2);
-		if (!fork())
-		{
-			wave_play_file(wavfd, dspfd, current, audioend, interval);
-			munmap(inwavbuf,input_fstat.st_size);
-			close(wavfd);               
-			close(dspfd);
-			dspfd = -1;
-			_exit(1);
-		}
-		munmap(inwavbuf,input_fstat.st_size);
-		close(wavfd);               
-		close(dspfd);
-		dspfd = -1;
+		close(dsp);
 	}
+	close(fd);
 }
-
-
 
 int Wavplay_Init(IrcCommandDll **intp, Function_ptr *global_table)
 {

@@ -112,7 +112,7 @@ run() {
     *) exit "$status" ;;
     esac
 }
-for test in private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw glob_directory uzfopen_fd numsort_order sort_words; do
+for test in wavplay private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw glob_directory uzfopen_fd numsort_order sort_words; do
     run sh "tests/$test.sh"
 done
 run sh tests/socks_io.sh
