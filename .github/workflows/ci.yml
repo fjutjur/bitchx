@@ -32,13 +32,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Compiler
-        run: ${{ matrix.compiler }} --version
-
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang libclang-rt-18-dev libncurses-dev libssl-dev pkg-config python3 openssl
+          # build-essential alone can leave an older GCC package on the runner.
+          sudo apt-get install -y build-essential gcc-13 clang libclang-rt-18-dev libncurses-dev libssl-dev pkg-config python3 openssl
+
+      - name: Compiler
+        run: ${{ matrix.compiler }} --version
 
       - name: Warning gate self-test
         run: python3 ci/warning_baseline.py self-test
