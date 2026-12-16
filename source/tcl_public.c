@@ -1440,7 +1440,7 @@ long time_left;
 		time_left = BX_time_diff(current, mark->time);
 		if (time_left < 0)
 			time_left = 0;
-		malloc_sprintf(&x, "%u %s timer%lu", time_left, mark->command, mark->refno);
+		malloc_sprintf(&x, "%ld %s timer%lu", time_left, mark->command, mark->refno);
 		Tcl_AppendElement(irp,x);
 		new_free(&x);
 	}
