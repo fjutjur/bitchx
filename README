@@ -31,8 +31,10 @@ FJUTJUR names the fork in version strings and release tags.
 
 ─── Priorities ────────────────────────────────────────────── ── ─ ─
  - Security first: input, TLS, files.
- - Same client: commands, scripting and looks stay.
- - Less code: dead platforms, plugins and leftovers go.
+ - The classic BitchX look, the scripting language and most commands
+   stayed.
+ - Support for OS/2 and native Windows is gone, along with twelve
+   plugins.
  - Small patches on the upstream tree, with a test where one can reach
    the code.
 
@@ -43,7 +45,7 @@ FJUTJUR names the fork in version strings and release tags.
  --disable-hardening builds without them.
  Tested on Linux x86_64 with glibc, GCC and Clang. See tests/README
  for checks that can be skipped.
- IPv6 is off unless configured with --enable-ipv6.
+ IPv6 off, unless configured with --enable-ipv6.
 
      ./configure --with-ssl
      make
