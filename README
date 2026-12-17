@@ -31,8 +31,10 @@ FJUTJUR names the fork in version strings and release tags.
 
 ─── Priorities ────────────────────────────────────────────── ── ─ ─
  - Security first: input, TLS, files.
- - Same client: commands, scripting and looks stay.
- - Less code: dead platforms, plugins and leftovers go.
+ - We kept the classic BitchX look, the scripting language and most
+   commands.
+ - Support for OS/2 and native Windows is gone, along with twelve
+   plugins.
  - Small patches on the upstream tree, with a test where one can reach
    the code.
 
