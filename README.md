@@ -75,7 +75,7 @@ Forked from the SourceForge tree at eaf6456 (2019-12-28).
 
 ─── Security ──────────────────────────────────────────────── ── ─ ─
  Report security bugs privately to fjutjur@fjutjur.io.
- Only the latest release gets fixes. See SECURITY.md.
+ See SECURITY.md.
 
 ─── Contributing ──────────────────────────────────────────── ── ─ ─
  One change per patch. Keep copyright notices and file encodings
@@ -95,4 +95,7 @@ Forked from the SourceForge tree at eaf6456 (2019-12-28).
  This is an independent fork. Original notices are kept in COPYRIGHT
  and individual files; some plugins carry their own notices (see
  dll/README). The client is under the 3-clause BSD license in COPYRIGHT.
+
+                                                            /quit ─┐
+                                           └─ Connection closed «──┘
 ```
