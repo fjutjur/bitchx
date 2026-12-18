@@ -1,15 +1,14 @@
-# BitchX 1.2.1, the FJUTJUR fork
+```
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» terminal IRC client ─┐
 
-BitchX 1.2.1, the terminal IRC client, forked from the SourceForge tree
-at eaf6456 (2019-12-28). Commands, scripting and looks are as they
-were, except as listed below.
+Forked from the SourceForge tree at eaf6456 (2019-12-28).
+```
 
-FJUTJUR names the fork in version strings and release tags.
+![White and magenta BitchX and TunnelVision logos above a #unix chat about sendmail](doc/bitchx.png)
 
-![BitchX in xterm with the original terminal artwork and a simulated conversation in #nord](doc/bitchx.png)
-
-## Changes since upstream
-
+```
+─── Changes since upstream ────────────────────────────────── ── ─ ─
  - Server TLS verifies the certificate before sending any IRC traffic;
    see doc/tls.txt. SASL PLAIN is sent only over verified TLS.
  - Input from servers, channels, CTCP and DCC peers is bounded and
@@ -24,25 +23,11 @@ FJUTJUR names the fork in version strings and release tags.
    There is no built-in server list.
  - DCC chat, bot and file transfer writes no longer block. DCC -e and
    -ssl are removed; DCC is plaintext and unauthenticated.
- - Native detach and scr-bx are removed (use tmux or screen). Code for
-   OS/2, native Windows and the GTK and PM front ends is removed.
- - Regression suite under tests/, run by make check.
+ - /DETACH and scr-bx are gone. Use tmux or screen.
+ - Dropped OS/2, native Windows, the GTK and PM front ends and
+   twelve plugins.
 
- NEWS has the changes by release; doc/fjutjur.txt has what you may
- notice.
-
-## Priorities
-
- - Security first: input, TLS, files.
- - The classic BitchX look, the scripting language and most commands
-   stayed.
- - Support for OS/2 and native Windows is gone, along with twelve
-   plugins.
- - Small patches on the upstream tree, with a test where one can reach
-   the code.
-
-## Build and run
-
+─── Build and run ─────────────────────────────────────────── ── ─ ─
  Needs a C compiler, make, ncurses or termcap, and OpenSSL headers.
  configure tries the hardening flags (PIE, full RELRO, FORTIFY, stack
  protector and others) and keeps those the toolchain accepts;
@@ -58,7 +43,7 @@ FJUTJUR names the fork in version strings and release tags.
 
  make check needs python3 and the openssl command; see tests/README.
 
- For TLS use /server -SSL `<hostname>:6697` with your network's host
+ For TLS use /server -SSL <hostname>:6697 with your network's host
  and TLS port. Check doc/tls.txt before adding a certificate pin.
  A new server entry uses plaintext unless you ask for TLS. BitchX
  gives no warning before sending a server password over plaintext.
@@ -72,9 +57,7 @@ FJUTJUR names the fork in version strings and release tags.
  Scripts and plugins run with your permissions. See doc/fjutjur.txt
  if you set IRCPATH or LOAD_PATH.
 
-## Documentation
-
-```text
+─── Documentation ─────────────────────────────────────────── ── ─ ─
  NEWS                    releases of this fork
  SECURITY.md             reporting security problems
  doc/fjutjur.txt         migration, behavior changes and rollback
@@ -89,33 +72,30 @@ FJUTJUR names the fork in version strings and release tags.
  INSTALL                 building and installing
  doc/source-archive.txt  release tarballs and version checks
  doc/changelog           upstream development history
-```
 
-## Security
+─── Security ──────────────────────────────────────────────── ── ─ ─
+ Report security bugs privately to fjutjur@fjutjur.io.
+ See SECURITY.md.
 
- IRC input is treated as hostile. Report security problems privately to
- fjutjur@fjutjur.io; see SECURITY.md. Only the latest release is supported.
+─── Contributing ──────────────────────────────────────────── ── ─ ─
+ One change per patch. Keep copyright notices and file encodings
+ intact, including CP437 artwork. Add a regression test where possible.
+ Give the compiler, configure options and test results, including skips.
+ Test on loopback only.
 
-## Contributing
-
- Keep each patch focused on one change. Preserve copyright notices
- and the original file encoding, including CP437 artwork. Include a
- regression test for fixes where possible. Give the compiler, configure
- options and test results, including skips. Use loopback peers for tests.
-
-## Credits
-
-```text
+─── Credits ───────────────────────────────────────────────── ── ─ ─
  BitchX: Colten Edwards (panasync) and contributors.
  BitchX 1.2: Kevin Easton, Tim Cava and contributors.
  ircII: Michael Sandroff, Troy Rollo and Matthew Green.
  EPIC: Jeremy Nelson and EPIC Software Labs.
  Thanks to tunnelvision (oweff), ratatosk, and the artists, scripters,
  packagers and users who contributed to BitchX.
-```
 
-## License
-
+─── License ───────────────────────────────────────────────── ── ─ ─
  This is an independent fork. Original notices are kept in COPYRIGHT
  and individual files; some plugins carry their own notices (see
  dll/README). The client is under the 3-clause BSD license in COPYRIGHT.
+
+                                                            /quit ─┐
+                                           └─ Connection closed «──┘
+```
