@@ -9,10 +9,7 @@ were, except as listed below.
 FJUTJUR names the fork in version strings and release tags.
 ```
 
-![BitchX /INFO 12 and TunnelVision in white and magenta above a simulated #unix conversation about sendmail](doc/bitchx.png)
-
-BitchX with TunnelVision by oweff, using `/theme 13` and `/INFO 12`.
-The session is simulated. TunnelVision is a separate script.
+![White and magenta BitchX and TunnelVision logos above a #unix chat about sendmail](doc/bitchx.png)
 
 ```
 ─── Changes since upstream ────────────────────────────────── ── ─ ─
