@@ -728,6 +728,21 @@ int connect_by_number_alt(char *hostn, unsigned short *portnum, int service, int
 	if (alt)
 		*alt = NULL;
 
+#if !defined(WTERM_C)
+	/* -S enables use_socks before any proxy address is configured: fail
+	 * closed rather than fall through to a direct connection. */
+	if (!is_unix && (service == SERVICE_CLIENT) && use_socks)
+	{
+		char *socks_host = get_string_var(SOCKS_HOST_VAR);
+		if (!socks_host || !*socks_host)
+		{
+			bitchsay("SOCKS proxy requested (-S) without SOCKS_HOST set");
+			errno = EDESTADDRREQ;
+			return -4;
+		}
+	}
+#endif
+
 	if ((fd = socket(sock_type, proto_type, 0)) < 0)
 		return -1;
 

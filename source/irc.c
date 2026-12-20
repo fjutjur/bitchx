@@ -233,6 +233,7 @@ static const char * const switch_help =
 #ifdef HAVE_LIBSSL
 	"   -s\t\tnext server specified is SSL (may be used multiple times)\n"
 #endif
+	"   -S\t\tuse the SOCKS proxy configured in SOCKS_HOST\n"
 	"   -i\t\tignores the autojoin list entries\n"
 	"   -l <file>\tloads <file> in place of your " IRCRC_NAME "\n"
 	"   -L <file>\tloads <file> in place of your " IRCRC_NAME " and expands $ expandos\n"
@@ -933,7 +934,8 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 				break;
 			}
 			case 'S':
-				use_socks = 1;
+				/* 2: command-line -S; SET -SOCKS_HOST in BitchX.sav must not clear it. */
+				use_socks = 2;
 				break;
 			case 'i':
 				do_ignore_ajoin = 1;

@@ -146,7 +146,7 @@ class Destination:
 
 
 class Client:
-    def __init__(self, home, irchost=None):
+    def __init__(self, home, irchost=None, switches=("-N",), startup_server="127.0.0.1:1", quick=True):
         (home / ".BitchX").mkdir(parents=True, exist_ok=True)
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
@@ -155,8 +155,11 @@ class Client:
         env.update(HOME=str(home), TERM="xterm", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
                    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
         self.output = bytearray()
-        self.proc = subprocess.Popen([args.binary, "-d", "-N", "-A", "-q", "review",
-                                      "127.0.0.1:1"], stdin=subprocess.PIPE,
+        argv = [args.binary, "-d", *switches, "-A"]
+        if quick:
+            argv.append("-q")
+        argv.extend(["review", startup_server])
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
         # A client left behind has lost its stdin; it does not exit by itself.
         atexit.register(self.reap)
@@ -262,6 +265,67 @@ def run(name, family, server, proxy_mode, expect_types, irchost=None):
     print("PASS " + name)
 
 
+def write_saved_unset_socks(home):
+    bx = home / ".BitchX"
+    bx.mkdir(parents=True, exist_ok=True)
+    sav = bx / "BitchX.sav"
+    sav.write_bytes(b"SET -SOCKS_HOST\n")
+    sav.chmod(0o600)
+
+
+def run_missing_host(name, family, server, expect_types):
+    """-S without SOCKS_HOST must refuse connections, even after BitchX.sav runs SET -SOCKS_HOST."""
+    dest = Destination(family)
+    proxy = Proxy("ok")
+    target = server.format(port=dest.port)
+    with tempfile.TemporaryDirectory(prefix="bitchx-socks-") as home:
+        write_saved_unset_socks(Path(home))
+        startup = Client(Path(home), switches=("-S",), startup_server=target, quick=False)
+        try:
+            startup.wait(b"SOCKS proxy requested (-S) without SOCKS_HOST set")
+            startup.wait(b"Unable to connect to port")
+            startup.send("/echo socks-startup-checked")
+            startup.wait(b"socks-startup-checked")
+            assert dest.untouched(), name + ": startup -S with BitchX.sav contacted destination directly"
+        finally:
+            startup.close()
+
+    with tempfile.TemporaryDirectory(prefix="bitchx-socks-") as home:
+        write_saved_unset_socks(Path(home))
+        client = Client(Path(home), switches=("-N", "-S"), quick=False)
+        try:
+            client.send("/set AUTO_RECONNECT OFF")
+            client.send("/server " + target)
+            client.wait(b"SOCKS proxy requested (-S) without SOCKS_HOST set")
+            client.wait(b"Unable to connect to port")
+            assert dest.untouched(), name + ": interactive /server contacted destination directly"
+            time.sleep(1.2)
+            client.send(f"/set SOCKS_PORT {proxy.port}")
+            client.send("/set SOCKS_HOST 127.0.0.1")
+            client.send("/server " + target)
+            wait_for(lambda: b"USER " in proxy.after or not dest.untouched(),
+                     description=name + ": IRC through proxy once SOCKS_HOST is set")
+            assert b"USER " in proxy.after, name + ": proxy did not receive IRC traffic"
+            assert dest.untouched(), name + ": destination was contacted directly"
+            kind, address, port = proxy.requests[0]
+            assert kind in expect_types, (name, kind)
+            assert port == dest.port, (name, port, dest.port)
+            assert address == (b"\x7f\x00\x00\x01" if kind == 1 else bytes(15) + b"\x01"), address
+            client.send("/disconnect")
+            client.send("/set -SOCKS_HOST")
+            client.send("/server " + target)
+            wait_for(lambda: client.output.count(b"SOCKS proxy requested (-S) without SOCKS_HOST set") >= 2,
+                     description=name + ": /set -SOCKS_HOST does not disable -S")
+            assert dest.untouched(), name + ": /set -SOCKS_HOST allowed direct connection under -S"
+        finally:
+            client.close()
+            dest.listener.close()
+            proxy.listener.close()
+    print("PASS " + name)
+
+
+run_missing_host("-S without SOCKS_HOST refuses direct IPv4 connection",
+                 socket.AF_INET, "127.0.0.1:{port}", (1,))
 run("IPv4 server goes through the proxy", socket.AF_INET, "127.0.0.1:{port}", "ok", (1,))
 run("IPv4 server is not contacted when the proxy refuses", socket.AF_INET,
     "127.0.0.1:{port}", "fail", (1,))
@@ -300,8 +364,10 @@ def ipv6_loopback():
 
 
 if args.ipv6 and not ipv6_loopback():
-    report("SKIP", "4 IPv6 destination cases: this host has no ::1")
+    report("SKIP", "5 IPv6 destination cases: this host has no ::1")
 elif args.ipv6:
+    run_missing_host("-S without SOCKS_HOST refuses direct IPv6 connection",
+                     socket.AF_INET6, "::1,{port}", (4,))
     run("IPv6 server goes through the proxy as a SOCKS5 IPv6 address", socket.AF_INET6,
         "::1,{port}", "ok", (4,))
     run("IPv6 server is not contacted and SOCKS4 is not tried when SOCKS5 refuses",
