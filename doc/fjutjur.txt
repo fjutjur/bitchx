@@ -111,16 +111,17 @@ to behavior are listed below. TLS is described in tls.txt.
    nick that is not one whole nick ("alice,bob" would kick two users).
    The same checks apply to the ignore that flood protection sets (from
    "*@*" it used to ignore everyone) and to /addshit of a nick.
- - With the built-in SOCKS client (/SET SOCKS_HOST or -S), one
-   CONNECT_TIMEOUT (at most a day) limits the whole proxy exchange,
-   including the connect and a SOCKS4 retry after a failed SOCKS5
-   attempt. Replies are read as whole frames and checked. A short or
-   malformed reply fails the connect. The host name returned by a
-   SOCKS5 proxy is not printed. SOCKS5 sends an IPv6 destination as an
-   IPv6 address. SOCKS4 cannot, so IPv6 destinations have no SOCKS4
-   retry. IPv6 builds now use the proxy; they used to skip it without
-   a message. Nothing falls back to a direct connection. The proxy
-   itself is reached over IPv4.
+ - With the built-in SOCKS client (/SET SOCKS_HOST, or -S with
+   SOCKS_HOST configured), one CONNECT_TIMEOUT (at most a day) limits
+   the whole proxy exchange, including the connect and a SOCKS4 retry
+   after a failed SOCKS5 attempt. With -S and no SOCKS_HOST set,
+   connections fail rather than bypass the proxy. Replies are read as
+   whole frames and checked. A short or malformed reply fails the
+   connect. The host name returned by a SOCKS5 proxy is not printed.
+   SOCKS5 sends an IPv6 destination as an IPv6 address. SOCKS4 cannot,
+   so IPv6 destinations have no SOCKS4 retry. IPv6 builds now use the
+   proxy; they used to skip it without a message. Nothing falls back to
+   a direct connection. The proxy itself is reached over IPv4.
  - If the local address you set (IRCHOST, -H, /HOSTNAME) cannot be
    used, the connect fails ("Cannot assign requested address"). It
    used to connect from the default address. Using /HOSTNAME with a

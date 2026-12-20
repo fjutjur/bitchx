@@ -1510,6 +1510,8 @@ extern time_t dcc_timeout;
 static void	set_use_socks(Window *win, char *value, int unused)
 {
 extern int use_socks;
+	if (use_socks == 2)
+		return;
 	if (value && *value)
 		use_socks = 1;
 	else
