@@ -3,7 +3,7 @@
 BitchX \- The Ultimate IRC Client
 .SH SYPNOSIS
 .B BitchX
-[-aAbcdfFHilLnNpPqrvxZ]
+[-aAbcdfFHilLnNpPqrsvxZ]
 .SH DESCRIPTION
 .B BitchX
 is a VERY heavily modified ircII client.  It includes many things such as
@@ -67,7 +67,7 @@ Loads <file> in place of your .ircrc and expands $expandos
 Nickname to use
 .TP
 .I -N
-Do not auto-connect to the next server.
+Show the server list without connecting on startup.
 .TP
 .I -p <port>
 Default server connection port (usually 6667).
@@ -80,6 +80,12 @@ Does not load .ircrc or .bitchxrc.
 .TP
 .I -r <file>
 Load <file> as list of servers.
+.TP
+.I -s
+Use TLS for the next server specified (TLS builds only).
+Use the full host name and the network's TLS port.
+A port alone does not select TLS.
+A new plaintext entry can send a server password without warning.
 .TP
 .I -v
 Tells you about the clients version.

@@ -35,9 +35,9 @@ or, the same thing without make:
 
     sh tests/run.sh [path/to/BitchX]
 
-A run takes about two minutes and ends with "All configured regression
-tests passed."; the first failing test stops the run with a non-zero
-status.
+The 2.4.0 Linux runs took about twelve minutes.  A full run ends with
+"All configured regression tests passed."  The first failing test
+stops the run with a non-zero status.
 
 A build in a separate directory (mkdir b && cd b && ../configure && make)
 is supported: make check in that directory tests that build with its own
