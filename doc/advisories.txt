@@ -12,7 +12,8 @@ not say that no similar bug exists.
 
  - Code state: the tree at 499acda (FJUTJUR-2.1.0 plus later merges).
    The upstream base is eaf6456 (2019-12-28).  The replays below ran on
-   06f148d; the merges after it were not replayed.
+   06f148d; subsequent changes through FJUTJUR-2.4.1 did not reopen the
+   affected paths, and the replays were not re-run.
  - Sources searched: the NVD database through its API, by the keywords
    BitchX, ircII, EPIC4, EPIC5, "epic irc", ircii-pana and scrollz; the
    Debian security tracker and bug tracker; Debian, FreeBSD and Gentoo

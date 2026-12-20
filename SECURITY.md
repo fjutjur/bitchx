@@ -1,9 +1,9 @@
 # Security
 
-IRC input is treated as hostile. Input from a server, channel member,
-CTCP or DCC peer, or TLS peer must not cause memory errors or command
-execution. It must not write outside the files the user chose.
-Failures are security bugs.
+IRC input is treated as hostile. If input from a server, channel
+member, CTCP or DCC peer, or TLS peer can crash the client, run
+commands or write outside the files the user chose, that is a security
+bug, subject to the known limits below.
 
 ## Supported versions
 
@@ -32,7 +32,7 @@ Include:
 Do not test against IRC networks or users you do not control. A local
 server on loopback is enough to reproduce parser bugs.
 
-There are no response deadlines. `NEWS` lists fixes.
+No promises on response time. `NEWS` lists fixes.
 `doc/advisories.txt` also lists fixes for published advisories.
 
 ## Scope
@@ -65,6 +65,7 @@ are not treated as new reports:
 
 ## Review
 
-The code has been reviewed and reworked by Fable, Opus, Sonnet and
-astra, under the owner's direction. No independent human security audit
-has been done. /sigh
+Most patches in this fork were written and reviewed with AI coding
+tools (Claude, Codex, Gemini), directed and reviewed by the maintainer;
+commit trailers record which. No independent security audit has been
+done. /sigh

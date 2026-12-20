@@ -105,8 +105,8 @@ Fixed by the fork, with comments at each fix:
    malformed UTF-8 after applying the /SET TRANSLATION table.
 
 Dumb mode (-d, or stdin not a terminal) has no display code.  Its
-output goes through dumb_write() in screen.c, which removes control
-characters the way cat -v shows them, keeps valid UTF-8 and colour
+output goes through dumb_write() in screen.c, which shows control
+characters the way cat -v does, keeps valid UTF-8 and colour
 sequences (while DISPLAY_ANSI is on), and drops a byte from 0x80 to
 0x9f unless it is inside a UTF-8 character in a UTF-8 locale.  Full-
 screen output shows C1 controls (0x80 to 0x9f) from the network in
@@ -121,7 +121,7 @@ Not defended:
    "Other IRC users".
  - A server can disconnect or flood the client, or keep it busy.
    There are no memory or CPU limits on server-driven activity.
- - About 470 calls to strcpy, strcat and sprintf remain in source/.
+ - About 360 calls to strcpy, strcat and sprintf remain in source/.
    Those on the paths above were read; the rest were not individually
    audited.  Numerics for rarely used server features (links maps,
    oper views, stats, trace) are the least reviewed part of numbers.c.
@@ -235,7 +235,7 @@ cannot hash, cryptit() stores "*", which matches nothing.  "PASS old new"
 replaces a stored password only if the old password matches
 (change_pass() in userlist.c).
 
-Other inherited features, not reviewed beyond fixes listed in the log:
+Other inherited features, not reviewed beyond fixes listed in NEWS:
 
  - CTCP SED and /ENCRYPT (encrypt.c): keyed XOR, providing no useful
    encryption.
@@ -460,29 +460,20 @@ The fuzzing harness is absent.
 
 ─── Non-goals and known limitations ───────────────────────── ── ─ ─
 
- - No protection from loaded scripts, plugins or Tcl.
  - Scripts can read the server password and cookie (a string the
    server sends in numeric 008) through the server structure.  This is
    left as it is because scripts are trusted code.  A script that
    prints the structure to a channel or log discloses them.
- - Server protection is limited to reviewed cases of text becoming
-   commands or causing memory errors.
- - No privacy on plaintext connections, and no warning about them.
- - No DCC peer authentication and no DCC encryption.
- - No end-to-end encryption, including SED.
  - No privilege separation or sandbox; one process runs as your uid.
- - No resource limits against flooding servers or peers.
- - No audit of all inherited string handling.  source/ holds about
-   470 calls to strcpy, strcat and sprintf.
+ - No end-to-end encryption, including SED, and no DCC authentication
+   or encryption.
  - The built-in SOCKS client sends the destination to the proxy in
    plaintext and blocks input during the exchange.
  - DCC listeners accept the first connection from any address.
  - Users and scripts can add "." back to LOAD_PATH.
- - Plugin and Tcl testing covers only the cases in tests/README.
  - IPv6 is opt-in at build time and less reviewed than IPv4.
- - No independent audit; all review was by the fork.
- - Scripts, plugins and some helpers do not create private files
-   (see above).
+ - No independent audit; patches were written and reviewed with AI
+   coding tools under the maintainer's direction (see SECURITY.md).
  - There is no defence against a hook that changes state during a
    command.  Examples: a SEND_TO_SERVER hook that issues /op
    while an unban batch is being sent, or a STATUS_UPDATE hook that
@@ -490,8 +481,6 @@ The fuzzing harness is absent.
    tests them); others may remain.
  - Layout width can be one column off when a TRANSLATION table
    replaces a wide character in a UTF-8 locale.
- - Tested on Linux x86_64 with GCC and Clang.  Other platforms are
-   untested.
 
 
 ─── Reporting a vulnerability ─────────────────────────────── ── ─ ─

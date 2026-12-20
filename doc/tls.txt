@@ -108,7 +108,8 @@ An attacker present on that first connection could be remembered instead.
 Checking the fingerprint with the operators or another trusted source first
 is safer. /TLS PIN host:port fingerprint remains available for that method.
 
-The host and port are required and must identify a refusal in this session.
+The host and port are required and must identify a refusal in this session
+(the client remembers up to eight refused endpoints at a time).
 Only the most recently refused certificate for that endpoint can be accepted.
 A new connection attempt or a successful pin clears the pending request.
 Acceptance saves a pin; reconnect explicitly. If the next connection presents
@@ -127,12 +128,9 @@ the address you requested and its port, even when the peer advertises another
 IRC server name. A direct connection to that other name is checked separately.
 
 ACCEPT is not a general bypass: handshake and trust-file errors cannot be
-accepted. Expired/not-yet-valid leaf certificates and other reported
-certificate errors require resolving the problem or independently verifying
-a fingerprint for explicit PIN.  First-use trust is for an identity BitchX
-cannot check.  A certificate that is out of date or not valid for its use is
-a different problem: it may be an oversight, or something worse.  Pasting
-its fingerprint into /TLS PIN is the deliberate extra step.  For example:
+accepted, and ACCEPT does not take an expired or not-yet-valid certificate.
+Use /TLS PIN with the certificate's fingerprint if you want to trust it
+anyway.  For example:
 
     TLS: refusing irc.example.net:6697: certificate has expired
     TLS: fingerprint 3F:E7:64:07:7B:D0:CD:53:34:57:55:A2:55:5A:F5:64:4B:4B:A3:D9:20:80:74:C4:1C:3D:BE:62:AF:73:14:E7
@@ -209,11 +207,13 @@ fingerprint> removes the old one.
 ─── When the handshake does not finish ────────────────────── ── ─ ─
 
 If the server accepts the connection but does not complete the TLS
-handshake within CONNECT_TIMEOUT seconds (default 30), or you interrupt
-it with ^C, BitchX gives up on that connection.  It never finishes a
-handshake later without checking the certificate.  After the handshake,
-TLS reads are nonblocking even in blocking TCP/SOCKS builds: a peer that
-sends only part of a TLS record must not freeze the interface.
+handshake before CONNECT_TIMEOUT seconds (default 30; 0 disables the
+nonblocking connect deadline), BitchX gives up on that connection.  You
+can abandon a pending nonblocking handshake with /DISCONNECT (or
+interrupt a blocking connect with ^C).  It never finishes a handshake
+later without checking the certificate.  After the handshake, TLS reads
+are nonblocking even in blocking TCP/SOCKS builds: a peer that sends
+only part of a TLS record must not freeze the interface.
 
 
 ─── Remembering TLS connections ───────────────────────────── ── ─ ─
@@ -227,10 +227,12 @@ A + before a port marks a TLS server in a server list or command:
 /SERVER -SAVE and /SAVEIRC -SERVER preserve this marker.  IPv6 addresses
 use commas between fields, for example ::1,+6697.  Selecting a saved
 server by number, name, or /WINDOW SERVER keeps its TLS requirement;
-a bare name also keeps its saved port.  To deliberately replace a saved
-TLS entry with a plaintext one, disconnect it, delete the entry with
-/SERVER -DELETE, and add it again without TLS.  A build made without TLS
-can read and save TLS entries but refuses to connect to them.
+a bare name also keeps its saved port.  To replace a saved TLS entry
+with a plaintext one for the same host and port, disconnect it, delete
+the entry with /SERVER -DELETE (if it is the only entry in the list,
+add another server first so the list is not emptied), and add it again
+without TLS.  A build made without TLS can read
+and save TLS entries but refuses to connect to them.
 
 The server list may contain passwords.  /SERVER -SAVE writes it with mode
 0600 and refuses unsafe file destinations (see fjutjur.txt).
@@ -241,8 +243,7 @@ The server list may contain passwords.  /SERVER -SAVE writes it with mode
 The existing SASL PLAIN handlers send credentials only over a TLS connection
 whose certificate or pin has passed verification.  An encrypted connection
 still waiting for verification does not qualify.  Authentication payloads
-are split into the protocol's 400-character chunks.  This hardens the
-existing handlers; it does not add a new SASL configuration interface.
+are split into the protocol's 400-character chunks.
 
 ─── TLS record buffering ──────────────────────────────────── ── ─ ─
 

@@ -1,16 +1,15 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» native artwork on UTF-8 terminals ─┐
 
-With a UTF-8 LC_CTYPE (for example C.UTF-8), BitchX converts its built-in
-FSET defaults, stock numeric prefix, input/status defaults and ANSI logos
-from CP437 before formatting them. The original drawing and colours are
+With a UTF-8 LC_CTYPE (for example C.UTF-8, on systems with POSIX thread
+locales reporting a UTF-8 codeset), BitchX converts its built-in FSET
+defaults, stock numeric prefix, input/status defaults and ANSI logos from
+CP437 before formatting them. The original drawing and colours are
 retained. Other locales retain their original bytes.
 
-User formats, scripts, IRC text and network data are not guessed or
-transcoded. Use UTF-8 versions of themes on UTF-8 terminals. In particular,
-some CP437 byte pairs also form valid UTF-8, so automatic detection cannot
-reliably distinguish them. Other historical command-specific tables are
-outside this patch.
+Your own formats and scripts, and text from IRC, are left alone. Convert
+CP437 themes to UTF-8 for UTF-8 terminals; some CP437 byte pairs also
+form valid UTF-8, so automatic detection cannot distinguish them reliably.
 
 The offline terminal regression is:
 

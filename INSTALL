@@ -6,6 +6,8 @@ the CI configuration and checks that can be skipped.
 
 ─── Requirements ──────────────────────────────────────────── ── ─ ─
  - A C compiler and make.
+ - A C library providing crypt(), or the separate libcrypt development
+   files (libxcrypt-devel on Fedora, libcrypt-dev on Debian/Ubuntu).
  - The terminfo or termcap library, normally from ncurses. Packages
    are named ncurses-devel (Fedora, CentOS, openSUSE) or libncurses-dev
    (Debian, Ubuntu). configure stops if it finds neither.
@@ -66,10 +68,11 @@ With the default directories, make install installs:
  - the client as bin/BitchX-<version>, with a symlink bin/BitchX;
  - wserv, the helper for /WINDOW CREATE, in lib/bx/;
  - the plugins, if built, in lib/bx/plugins;
- - the default quit, kick, kill and ircname files in lib/bx/;
+ - the default quit, kick, kill and ircname files, and BitchX.help, in
+   lib/bx/;
  - the scripts in lib/bx/script, the help files in lib/bx/help and the
-   translation tables in lib/bx/translation (help files, tables and
-   the manual page are compressed when bzip2 or gzip is available);
+   translation tables in lib/bx/translation (compression with bzip2 or
+   gzip is attempted when available);
  - the manual page in man/man1.
 
 make install_local copies the client to ~/bin, and BitchX.help and the
