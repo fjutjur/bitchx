@@ -9,14 +9,14 @@ pkga, qbx, qmail and xmms were removed in FJUTJUR-2.3.0.
    --with-plugins or --with-plugins=LIST is given.
  - The plugins have had no security audit. Separate tests under tests/
    cover selected file writes, Tcl command registration and PCM data.
- - /WAVPLAY uses the OSS /dev/dsp device. It reads regular files
-   with a 16-byte PCM format chunk followed by a data chunk. Use
-   8-bit or 16-bit mono or stereo recordings. The plugin does not
-   associate sounds with IRC events automatically.
- - The six WAV files in dll/wavplay match the upstream files. Their
-   original source and recording credits are undocumented. The plugin
-   install rule copies only the module. The wavplay test uses the
-   recordings even in a build without plugins (see tests/README).
+ - /WAVPLAY uses the OSS /dev/dsp device and is built when a supported
+   soundcard header (such as sys/soundcard.h) is present. It reads
+   regular files with a 16-byte PCM format chunk followed by a data
+   chunk. Use 8-bit or 16-bit mono or stereo recordings. The plugin
+   does not associate sounds with IRC events automatically.
+ - The six WAV files in dll/wavplay match the upstream files. The
+   plugin install rule copies only the module. The wavplay test uses
+   the recordings even in a build without plugins (see tests/README).
  - A loaded plugin runs inside the client with full access to it. Some
    parse network input themselves.
  - abot and fserv settings, acro scores and the named fserv file list

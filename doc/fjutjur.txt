@@ -1,9 +1,9 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» notes on this build ─┐
 
-This is BitchX 1.2.1 (upstream eaf6456) with fixes for current systems.
-The commands, scripting and appearance remain familiar; deliberate changes
-to behavior are listed below. TLS is described in tls.txt.
+BitchX 1.2.1 (upstream eaf6456), updated for current systems.
+Commands, scripting and appearance remain as before; changes in behavior
+are listed below. TLS is in tls.txt.
 
 
 ─── Migrating an existing setup ────────────────────────────── ── ─ ─
@@ -81,10 +81,10 @@ to behavior are listed below. TLS is described in tls.txt.
    The change also affects files found through LOAD_PATH, including
    help, reason files and plugins.  In Tcl builds /LOAD of a .tcl file,
    /LOADTCL and /TCL -file use LOAD_PATH for bare names.
- - Lines from the server or from a DCC CHAT peer that are too long to
-   handle (more than 2047 bytes) are dropped with a notice instead of
-   being shown in pieces.  Splitting them was how text could be smuggled
-   in as a second line.
+ - Lines from the server or from a DCC CHAT peer of 2047 bytes or more
+   (not counting the newline) are dropped with a notice instead of being
+   shown in pieces.  Splitting them was how text could be smuggled in as
+   a second line.
  - Nicks that no IRC server allows (containing a space, ',', ';' or '$',
    or starting with your command character) are not offered by nick
    completion, ^R or ^].
@@ -131,7 +131,8 @@ to behavior are listed below. TLS is described in tls.txt.
    be bound in its address family. TLS checks the certificate against
    the name you entered, whichever address answers.
  - DCC requests carry an IPv4 address. If none is known, the request
-   is refused with a message pointing to /SET NAT_ADDRESS. This happens
+   is refused with a message (pointing to /SET NAT_ADDRESS when local
+   or server addresses lack IPv4). This happens
    on a server connection without an IPv4 address, with -Z before the
    server reports your address, or when NAT_ADDRESS is not an IPv4
    address. 0.0.0.0 and 255.255.255.255 are never offered. An incoming
@@ -171,13 +172,12 @@ to behavior are listed below. TLS is described in tls.txt.
  - New command /TLS: PIN, PINS and UNPIN manage certificate pins from
    inside BitchX (see tls.txt).  Because of it, /TL no longer abbreviates
    /TLOCK; type /TLO.
-
-
  - A bare /server name or /window server name reuses the first saved
    match, including its port and TLS requirement. With multiple entries
    for one host, their order matters. Prefix matching is unchanged.
-   Leaving out -SSL no longer clears TLS on a saved entry; delete and
-   re-add that entry to change its transport.
+   Leaving out -SSL no longer clears TLS on a saved entry; delete that
+   entry with /server -delete (adding another server first if it is the
+   only entry) and re-add it without -SSL to change its transport.
  - SASL PLAIN requires verified TLS, including connections to a local
    bouncer. Plaintext SASL is refused. The traditional server PASS
    command is still allowed over plaintext.
@@ -282,19 +282,18 @@ to behavior are listed below. TLS is described in tls.txt.
 
 ─── Pending server connections ────────────────────────────── ── ─ ─
 
- This version enables the nonblocking TCP connect path intended by
- upstream. Earlier FJUTJUR releases connected in blocking mode because
- the old configure probe failed with current compilers. While a server
- connect or TLS handshake is pending, other connected servers and your
- input can continue to run. CONNECT_TIMEOUT still limits an attempt.
- A TLS server is registered only after its certificate or pin is checked.
- Builds with the external SOCKS library (--with-socks) still use blocking
- TCP connects. A connection through the built-in SOCKS client blocks
- input until the proxy answers or CONNECT_TIMEOUT expires.
+ Nonblocking TCP server connects are used on POSIX systems (earlier
+ FJUTJUR releases fell back to blocking mode when the old configure
+ probe failed with current compilers). While a TCP connect or TLS
+ handshake is pending, other connected servers and your input continue
+ to run; DNS resolution remains synchronous. CONNECT_TIMEOUT limits an
+ attempt. A TLS server is registered only after its certificate or pin
+ is checked. Builds with an external SOCKS library (--with-socks=4 or
+ --with-socks=5) still use blocking TCP connects. A connection through
+ the built-in SOCKS client blocks input until the proxy answers or
+ CONNECT_TIMEOUT expires.
 
  DCC socket setup still uses a blocking connect bounded by CONNECT_TIMEOUT.
- A full loopback accept queue with CONNECT_TIMEOUT set to two seconds held
- input for about two seconds; input resumed when that attempt timed out.
 
  Configure selects O_NONBLOCK (or a supported older socket API) by
  compiling and linking a probe; it no longer runs an alarm-driven socket
@@ -367,7 +366,6 @@ simply refuse them.  INPUT_ALIASES is off by default; leave it off.
 
  These changes remove the old local reconnect listener, screen cookie files
  and background child. They do not remove /WINDOW CREATE or its wserv helper.
- Older upstream FAQ pages describing /DETACH and scr-bx are historical.
 
 
 ─── WINDOW CREATE helper ──────────────────────────────────── ── ─ ─

@@ -54,8 +54,8 @@ empty program, a trivial LD_PRELOAD library).  Where the probe passes,
 the test must build and pass.  The run ends by listing and counting every
 SKIP and NOTE, and its last line then reads "All regression tests that
 could run here passed (N skipped or reduced)."  With BX_TEST_STRICT=1 any
-such item makes the run fail; use that where everything is expected to
-run, as on Linux with gcc.
+such item makes the run fail; use that on a Linux/GCC setup where all
+probes and installed translation tables are available.
 
 The suite runs under nice -n 19.  Where systemd-run --user works it also
 runs in a scope limited to two CPUs and 2G of memory.  BX_TEST_CAP
@@ -224,12 +224,10 @@ for layout and colour.  The test does not compare individual colours.
    directory); writes elsewhere would not be seen.
    The plugin case applies only to builds configured with
    --with-plugins; make check builds the plugins first.
-
-
-The wavplay fixture runs even without plugins or an audio device.
-It compares the streamed PCM bytes with all six bundled samples,
-checks a stereo frame and rejects malformed or truncated input.
-It does not exercise the OSS device.
+ - Audio bounds: wavplay runs even without plugins or an audio device.
+   It compares the streamed PCM bytes with all six bundled samples,
+   checks a stereo frame and rejects malformed or truncated input.
+   It does not exercise the OSS device.
 
 ─── Optional plugin checks ────────────────────────────────── ── ─ ─
 
