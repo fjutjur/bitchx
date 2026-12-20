@@ -150,7 +150,6 @@ ${b} Grandmaster Flash uses ${a}, 'coz it's all about money, ain't a damn thing 
 ${b} Hanson uses ${a}. Mommy, can we dress like boys again?
 ${b} Harry Potter uses ${a}. Shouldn't you?
 ${b} Have you hugged your ${a} today?
-${b} Have YOU raped a lawn gnome today?
 ${b} He-Man uses ${a}. *HE HAS THE POOWWEEEEEEEEEERRRRRRRR!!!!!*
 ${b} Hey, where's the cream filling?!
 ${b} Hey baby, come sit on my lap. We'll talk about whatever pops up.
@@ -205,10 +204,8 @@ ${b} Reserve your copy of ${J} for the Sony Playstation ${rand(2) + 1} today!
 ${b} Reserve your copy of ${J} for Windows CE today!
 ${b} Save water -- drink beer!
 ${b} Showering in your clothes shows you're crazy. Showering nude shows your nuts.
-${b} Silly faggot! mIRC is for kids!
 ${b} Silly wabbit, ${a} is for kids!
 ${b} Size DOES matter
-${b} Tabardation - the inability to master use of the <Tab> key. See: retardation; Headcase.
 ${b} Terminated.
 ${b} That's Miss ${a} to you
 ${b} That's Mister ${a} to you
@@ -232,8 +229,6 @@ ${b} Time wasted: all of it
 ${b} Time wasted: $tdiff2(${time() - F})
 ${b} Tone Loc uses ${a}, and funky cold medina.
 ${b} Tony the Tiger uses ${a}. It's Grrrrrrrrreat!
-${b} Twat?! I cunt hear you!
-${b} Uh oh... I'm getting a blip on the gaydar. Richard Simmons is coming!
 ${b} We are ${a} of Borg. You will be assimilated. Using ircII is futile.
 ${b} We are ${a} of Borg. You will be assimilated. Using mIRC is futile.
 ${b} We drink more beers than Norm on Cheers!
@@ -260,7 +255,6 @@ Connection reset by beer
 Connection reset by pheer
 Don't squeeze the ${a}
 Dude! You're getting a ${a}!
-Erection reset by queer
 Grab life by the ${a}
 HEY! Must be the ${a}!
 Killed (alexs (Requested by panasync))
@@ -281,7 +275,6 @@ Read error: 3.1415926535 (Excessive pi)
 Read error: 666 (Connection reset by Satan)
 Read error: 69 (Excessive sex)
 Read error: 69 (Excessive tongue)
-User abortion with 5 coathooks
 Will the REAL Slim ${a} please stand up?
 Who's your BitchX?
 Bitchx:  Better than peer
