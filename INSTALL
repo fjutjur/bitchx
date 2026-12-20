@@ -45,8 +45,14 @@ make install_local install the same files as an in-tree build does.
 ─── Run from the build tree ───────────────────────────────── ── ─ ─
      ./source/BitchX
 
-Name a server on the command line or in ~/.ircservers; there is no
-built-in server list.
+There is no built-in server list.  To start without connecting to a
+saved server, use ./source/BitchX -N.  In the client, use the full host
+name and your network's TLS port.  This example uses port 6697.
+
+     /server -SSL <hostname>:6697
+
+A port alone does not select TLS.  A new plaintext entry can send a
+server password without warning.  See doc/tls.txt.
 
 ─── Test ──────────────────────────────────────────────────── ── ─ ─
      make check
@@ -67,5 +73,7 @@ With the default directories, make install installs:
  - the manual page in man/man1.
 
 make install_local copies the client to ~/bin, and BitchX.help and the
-default text files to ~/.BitchX. It installs no plugins and no wserv.
+default text files to ~/.BitchX. It installs configured plugins in
+~/.BitchX/plugins by default, even with local_dir or DESTDIR set.
+It does not install wserv.
 make install supports DESTDIR.

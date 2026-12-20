@@ -5,19 +5,23 @@
 Forked from the SourceForge tree at eaf6456 (2019-12-28).
 ```
 
+[Download FJUTJUR-2.4.0](../../releases/tag/FJUTJUR-2.4.0) · [Verify the source](doc/source-archive.txt) · [Upgrade notes](doc/fjutjur.txt)
+
 ![White and magenta BitchX and TunnelVision logos above a #unix chat about sendmail](doc/bitchx.png)
+
+The staged session uses TunnelVision for the lower banner and status bar.
+This separate script is not bundled with BitchX.
 
 ```
 ─── Changes since upstream ────────────────────────────────── ── ─ ─
  - Server TLS verifies the certificate before sending any IRC traffic;
    see doc/tls.txt. SASL PLAIN is sent only over verified TLS.
- - Input from servers, channels, CTCP and DCC peers is bounded and
-   checked. Fixes cover overflows, command injection, use after free,
-   and control bytes reaching the terminal.
+ - Fixes for server, channel, CTCP and DCC input cover overflows,
+   command injection, use after free and control bytes reaching the
+   terminal. See doc/threat-model.txt for the limits.
  - Saved settings, server lists and /SET LOG files must be regular
    files owned by you, with one link, no final symlink and mode 0600.
    Downloads have separate checks. Script $open() uses your umask.
-   See doc/threat-model.txt.
  - Server connections no longer block input (through a SOCKS proxy the
    wait is bounded). Binding the configured local address fails closed.
    There is no built-in server list.
@@ -29,6 +33,7 @@ Forked from the SourceForge tree at eaf6456 (2019-12-28).
 
 ─── Build and run ─────────────────────────────────────────── ── ─ ─
  Needs a C compiler, make, ncurses or termcap, and OpenSSL headers.
+ make check needs python3 and the openssl command.
  configure tries the hardening flags (PIE, full RELRO, FORTIFY, stack
  protector and others) and keeps those the toolchain accepts;
  --disable-hardening builds without them.
@@ -39,23 +44,29 @@ Forked from the SourceForge tree at eaf6456 (2019-12-28).
      ./configure --with-ssl
      make
      make check
-     ./source/BitchX
+     ./source/BitchX -N
 
- make check needs python3 and the openssl command; see tests/README.
+ -N starts without auto-connecting. In the client, use the full
+ host name and your network's TLS port. This example uses 6697.
 
- For TLS use /server -SSL <hostname>:6697 with your network's host
- and TLS port. Check doc/tls.txt before adding a certificate pin.
- A new server entry uses plaintext unless you ask for TLS. BitchX
- gives no warning before sending a server password over plaintext.
- Saved entries keep their TLS setting.
+     /server -SSL <hostname>:6697
+
+ A port alone does not select TLS. A new server entry uses plaintext
+ unless you ask for TLS. BitchX gives no warning before sending a
+ server password over plaintext. Saved entries keep their TLS setting.
+ Check doc/tls.txt before adding a certificate pin.
+
+ BitchX -v shows the fork version. Date (20141114) is the original
+ client's internal version, also available to scripts as $V.
 
  Plugins under dll/ are optional. Build them with --with-plugins.
  See dll/README for the scope of testing and known limitations.
 
  Put personal scripts in ~/.BitchX/scripts and load them by name.
- To load a file from the current directory, use /load ./name.
- Scripts and plugins run with your permissions. See doc/fjutjur.txt
- if you set IRCPATH or LOAD_PATH.
+ Since 2.4.0 the default LOAD_PATH omits the current directory.
+ Use /load ./name for a local file. Check IRCPATH, saved settings
+ and nested loads before upgrading. Scripts and plugins run with
+ your permissions.
 
 ─── Documentation ─────────────────────────────────────────── ── ─ ─
  NEWS                    releases of this fork

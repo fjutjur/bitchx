@@ -6,27 +6,75 @@ that tag by the maintainer.  Automatic snapshots from a hosting service
 may lack the release version.  Old tags predate the archive marker.
 For those releases, build from the tag checkout.
 
-To prepare a tarball, set tag to the signed release tag in a complete
-checkout.  Verify the signature against the expected signing key.
-Use Git with support for the describe placeholder in export-subst.
+─── Checking FJUTJUR-2.4.0 ───────────────────────────────── ── ─ ─
 
-    set -eu
-    git verify-tag "refs/tags/$tag"
-    base="BitchX-1.2.1-$tag"
-    git archive --format=tar --prefix="$base/" "refs/tags/$tag" > "$base.tar"
-    gzip -n "$base.tar"
-    tar -xzf "$base.tar.gz"
-    cd "$base"
+The release has two attachments.  Download both into the same directory
+and check the tarball there.
+
+    sha256sum -c BitchX-1.2.1-FJUTJUR-2.4.0.tar.gz.sha256
+
+This detects a damaged download.  Anyone who replaces both files can
+supply a matching checksum.  The SSH signature covers the tag and
+its target.
+
+Use a complete clone with master checked out.  The public key and
+these instructions were added after 2.4.0.  From the top of the clone,
+check the Ed25519 key in doc/release-signers with OpenSSH.
+
+    cut -d' ' -f3-4 doc/release-signers | ssh-keygen -lf -
+
+Expected Ed25519 fingerprint
+
+    SHA256:j06aPtD7qAz5CrSki49XAoCgBSu1JBJbD023Fzb9v/A
+
+Confirm this fingerprint through a source you trust independently of
+this checkout.  The file should contain only that key.  Use Git with
+SSH signature support to verify the tag.  The setting applies to this
+command only.
+
+    git -c gpg.ssh.allowedSignersFile="$PWD/doc/release-signers" \
+        verify-tag refs/tags/FJUTJUR-2.4.0
+
+Stop on a verification failure.  To build directly from the signed
+source, check out the verified tag in a clean tree and follow INSTALL.
+
+─── Reproducing the tarball ───────────────────────────────── ── ─ ─
+
+To compare the attached tarball with the signed source, put a copy of
+the download in the top of the clone.  Run this from master with Git
+that supports the describe placeholder in export-subst.
+
+    (
+        set -eu
+        tag=FJUTJUR-2.4.0
+        base="BitchX-1.2.1-$tag"
+        git -c gpg.ssh.allowedSignersFile="$PWD/doc/release-signers" \
+            verify-tag "refs/tags/$tag"
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        git archive --format=tar --prefix="$base/" "refs/tags/$tag" \
+            > "$tmp/src.tar"
+        gzip -n -c "$tmp/src.tar" > "$tmp/src.tar.gz"
+        cmp "$tmp/src.tar.gz" "$base.tar.gz"
+    )
+
+A successful cmp is silent.  Git 2.52.0 and gzip 1.13 reproduced the
+2.4.0 attachment byte for byte.  Tool versions can affect the output.
+Investigate any difference before using the download.
+
+For a new release, use the same archive and gzip commands with its
+verified tag.  Keep the tarball and its checksum together.  Extract
+in a fresh directory, enter the source tree and check the version
+with tag set to the release tag.
+
     test "$(sh macros/gitversion.sh bitchx-1.2.1 .)" = "-$tag"
     ./configure --with-ssl
     make
     ./source/BitchX -v
 
-Compare the version with a clean build of the tagged checkout before
-publishing.  Check both VERSION_NUMBER and PUBLIC_VERSION in include/defs.h.
-Use the same Git and gzip versions for byte comparisons.  Keep the
-archive and its checksum together.  The version string identifies the
-build.  It does not authenticate the archive.
+Compare the result and both VERSION_NUMBER and PUBLIC_VERSION in
+include/defs.h with a clean build of the tagged checkout.  The version
+string identifies the build.  It does not authenticate the archive.
 
 Git expands macros/archive-version when archiving a commit.  Outside
 a checkout the build accepts only a single FJUTJUR-x.y.z line from
