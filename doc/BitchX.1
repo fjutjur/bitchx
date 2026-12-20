@@ -1,32 +1,48 @@
-.TH BitchX 1 "May 29, 2015" "" ""
+.TH BitchX 1 "December 20, 2026" "" ""
 .SH NAME
-BitchX \- The Ultimate IRC Client
-.SH SYPNOSIS
+BitchX \- terminal IRC client
+.SH SYNOPSIS
 .B BitchX
-[-aAbcdfFHilLnNpPqrsvxZ]
+[-aAbdfFhiNPqsSvxZ]
+[-c
+.IR channel ]
+[-H
+.IR hostname ]
+[-l
+.IR file ]
+[-L
+.IR file ]
+[-n
+.IR nickname ]
+[-p
+.IR port ]
+[-r
+.IR file ]
+[-z
+.IR username ]
+.RI [ nickname ]
+.RI [ "server list" ]
 .SH DESCRIPTION
 .B BitchX
-is a VERY heavily modified ircII client.  It includes many things such as
-built in CDCC (XDCC) offering, built in flood protection, etc.  It is easier
-to script things in
-.B BitchX
-because unlike plain, vanilla ircII, half the script does not have to be
-devoted to changing the appearance of ircII.  It also includes many other
-new features, such as port scanning, advanced TCL, a CD player, a mail
-client, etc.
+is a heavily modified ircII client with built-in flood protection, CDCC
+(XDCC) offering, split windows, custom display formats and scripting.
+Optional build features include server TLS (--with-ssl), IPv6
+(--enable-ipv6), Tcl scripting (--with-tcl) and loadable plugins
+(--with-plugins).
 
 .B BitchX
 - Based on EPIC Software Labs
 .B ircII EPIC (1998).
 
 .SH OPTIONS
+Switches are parsed separately and cannot be grouped into a single flag.
 .TP
 .I -a
 Also reads the servers files when servers are given on the command line
 or in IRCSERVER.
 .TP
 .I -A
-Do not display the startup ansi.
+Do not display the startup ANSI artwork.
 .TP
 .I -b
 Load .bitchxrc or .ircrc after connecting to a server, rather than at startup.
@@ -51,35 +67,42 @@ shouldn't.
 .I -F
 Your terminal doesn't use flow control (default).
 .TP
+.I -h
+Print command-line usage and exit.
+.TP
 .I -H <hostname>
-Uses the virtual hostname if possible.
+Bind outgoing connections to the local address <hostname>; fails closed
+if the address cannot be bound.
 .TP
 .I -i
-Ignores your autojoin entries.
+Ignores autojoin entries during startup (does not suppress channels joined
+later when -b delays startup scripts until after connection).
 .TP
 .I -l <file>
-Loads <file> in place of your .ircrc.
+Loads <file> in place of ~/.bitchxrc and ~/.ircrc.
 .TP
 .I -L <file>
-Loads <file> in place of your .ircrc and expands $expandos
+Loads <file> in place of ~/.ircrc when ~/.bitchxrc is not present.
 .TP
 .I -n <nickname>
-Nickname to use
+Nickname to use.
 .TP
 .I -N
-Show the server list without connecting on startup.
+Do not auto-connect to the first server on startup.
 .TP
 .I -p <port>
-Default server connection port (usually 6667).
+Default server connection port (usually 6667; IRCPORT can override
+later defaults).
 .TP
 .I -P
 Toggle check pid.nickname for running program.
 .TP
 .I -q
-Does not load .ircrc or .bitchxrc.
+Does not load ~/.bitchxrc or ~/.ircrc.
 .TP
 .I -r <file>
-Load <file> as list of servers.
+Load <file> in place of ~/.ircservers as an additional server list
+(relative paths are resolved under your home directory).
 .TP
 .I -s
 Use TLS for the next server specified (TLS builds only).
@@ -87,73 +110,65 @@ Use the full host name and the network's TLS port.
 A port alone does not select TLS.
 A new plaintext entry can send a server password without warning.
 .TP
+.I -S
+Route connections through the built-in SOCKS proxy configured in
+SOCKS_HOST. Connections fail if SOCKS_HOST is not set.
+.TP
 .I -v
-Tells you about the clients version.
+Print the client version and exit.
 .TP
 .I -x
 Run
 .B BitchX
 in "debug" mode.
 .TP
+.I -z <username>
+Username to send at registration, overriding IRCUSER and USER.
+.TP
 .I -Z
-Use NAT address when doing dcc.
+Use NAT address when doing DCC.
 
 .SH ENVIRONMENT
 .TP
-.BR BitchX
-uses many environment variables to configure the client.  These can be set
-by editing your ~/.profile or ~/.bash_login (if you're using a /bin/bash
-shell) and adding ``export VARNAME="var value"''.  Or, if you are using the
-tcsh shell you can set these by editing ~/.tcshrc and adding 
-``setenv VARNAME "var value"''.  Below is a list of variables.
-.PP
-.TP
 .BR IRCNICK
-sets the default IRC nickname. eg, export IRCNICK="mynick"
+sets the default IRC nickname.
 .TP
-.BR USER
-sets the default username to use.  If not set, it uses a default value of
-"unknown" - This will only work under NON-UNIX operating systems.
+.BR IRCUSER ", " USER
+sets the default username when -z is not given (IRCUSER is checked first,
+then USER, falling back to "Unknown").
 .TP
-.BR IRCUSER
-same as
-.BR USER
-.TP
-.BR IRCHOST
-sets the virtual hostname to use.
-.TP
-.BR IRC_HOST
-same as
-.BR IRCHOST
+.BR IRCHOST ", " IRC_HOST
+sets the local source hostname or address to bind.
 .TP
 .BR IRCNAME
-sets the name that appears in the "realname" field on your /whois.  The
-default value is "* I'm too lame to read BitchX.doc *".
+sets the name that appears in the "realname" field on /whois (checked
+before NAME, your account's GECOS field, and the built-in fallback).
 .TP
 .BR IRCSERVER
-sets the default IRC server to use.
+sets the default IRC server list to use.
 .TP
 .BR IRCPORT
-sets the default IRC port to use.  Usually 6667.
+sets the default IRC port for servers without an explicit port (usually
+6667; applied after positional command-line servers are parsed).
 .TP
 .BR IRCPATH
-sets the colon-separated search path for scripts and other files.
+sets the colon-separated search path for scripts and data files.
 The default includes ~/.BitchX/scripts and omits the current directory.
 Use /load ./name to load a local file explicitly.
 .TP
 .BR IRCUMODE
-sets your default usermode.  Default is "+iw"
+sets your default usermode.
 .TP
 .BR IRCRC
-sets the filename to be used in place of ~/.bitchxrc or ~/.ircrc
+sets the filename loaded in place of ~/.ircrc when ~/.bitchxrc is not present.
 .TP
 .BR IRCLIB
-sets the 
-.B BitchX 
-library path (Used for some small example scripts).
+sets the
+.B BitchX
+library path.
 .TP
 .BR IRC_SERVERS_FILE
-sets the name of the IRC server list that is loaded before any other lists.
+sets the name of the IRC server list loaded before other lists.
 .TP
 .BR IRCFINGER
 sets your CTCP FINGER information.
@@ -163,47 +178,47 @@ sets your CTCP FINGER information.
 .I ~/.bitchxrc
 Loaded by
 .B BitchX
-when it is started.
+on startup unless -q or -l is given.
 .TP
 .I ~/.ircrc
-If 
-.BR ~/.bitchxrc 
-is not there, this file is loaded on startup instead.
+Loaded on startup if neither -l nor ~/.bitchxrc is used (overridden by
+-L or IRCRC).
 .TP
 .I ~/.ircservers
 Contains a list of IRC servers to cycle through.
 .TP
 .I /usr/local/lib/bx/
-System-wide configuration dir.
+System-wide library directory (under the configured prefix).
 .TP
 .I ~/.BitchX/BitchX.sav
-Personal configuration file.
-.TP
-.I ~/.BitchX/BitchX.ircnames
-Default random real name.  NOTE: Must be copied from /usr/local/lib/bx/
+Personal configuration file (saved as a private regular file owned by you, mode 0600).
 .TP
 .I ~/.BitchX/BitchX.formats
-Personal 
-.B BitchX 
+Personal
+.B BitchX
 display formats.
 .TP
-.I ~/.BitchX/BitchX.reasons
-Default random kick messages.  NOTE: Must be copied from /usr/local/lib/bx/
+.I ~/.BitchX/BitchX.ircnames
+Personal random real names (falls back to BitchX.ircnames in the library directory).
+.TP
+.I ~/.BitchX/BitchX.kick
+Personal random kick messages (falls back to BitchX.kick in the library directory).
 .TP
 .I ~/.BitchX/BitchX.quit
-Default random quit messages.  NOTE: Must be copied from /usr/local/lib/bx/
+Personal random quit messages (falls back to BitchX.quit in the library directory).
 .TP
 .I /usr/local/lib/bx/BitchX.help
-.B BitchX 
+.B BitchX
 help file.
 .PP
-Native /DETACH and the scr-bx reattach helper are unavailable in
+Native /DETACH and the scr-bx reattach helper were removed in
 FJUTJUR-2.0.0. /WINDOW CREATE still uses the separately installed wserv
 helper at the path compiled into BitchX.
 .PP
 
 .SH BUGS
-SECURITY.md in the source tree says how to report security problems.
+Report security problems privately to fjutjur@fjutjur.io; see SECURITY.md
+in the source tree.
 
 .SH MAN PAGE ORIGINAL AUTHOR
 Wichert Akkerman
@@ -219,10 +234,10 @@ dialtone
 cpet
 .B <chris@bsdjunk.com>
 
-.SH BitchX Author
+.SH BITCHX AUTHOR
 Colten Edwards (panasync)
 .B <edwards@bitchx.dimension6.com>
 
-.SH BitchX Maintainer
+.SH UPSTREAM BITCHX 1.2 MAINTAINER
 caf
 .B <caf@bitchx.org>
