@@ -9,6 +9,24 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.4.1 (2026-12-20) ────────────────────────────── ── ─ ─
+ Fixed
+
+ - Starting with -S now fails closed when SOCKS_HOST is unset or
+   empty, rather than falling through to a direct TCP connection.
+
+ Changed
+
+ - Removed eleven default quit and kick lines from data/BitchX.quit
+   and data/BitchX.reasons, and one comment from script/bxtcl.tcl.
+
+ Documentation
+
+ - Added doc/release-signers and expanded doc/source-archive.txt with
+   SSH tag verification and tarball reproduction steps.
+ - Corrected command-line options, environment variables and file
+   lookup descriptions in doc/BitchX.1, INSTALL and doc/.
+
 ─── FJUTJUR-2.4.0 (2026-12-17) ────────────────────────────── ── ─ ─
  Changed
 

@@ -6,20 +6,19 @@ that tag by the maintainer.  Automatic snapshots from a hosting service
 may lack the release version.  Old tags predate the archive marker.
 For those releases, build from the tag checkout.
 
-─── Checking FJUTJUR-2.4.0 ───────────────────────────────── ── ─ ─
+─── Checking FJUTJUR-2.4.1 ───────────────────────────────── ── ─ ─
 
 The release has two attachments.  Download both into the same directory
 and check the tarball there.
 
-    sha256sum -c BitchX-1.2.1-FJUTJUR-2.4.0.tar.gz.sha256
+    sha256sum -c BitchX-1.2.1-FJUTJUR-2.4.1.tar.gz.sha256
 
 This detects a damaged download.  Anyone who replaces both files can
 supply a matching checksum.  The SSH signature covers the tag and
 its target.
 
-Use a complete clone with master checked out.  The public key and
-these instructions were added after 2.4.0.  From the top of the clone,
-check the Ed25519 key in doc/release-signers with OpenSSH.
+From the top of a complete clone, check the Ed25519 key in
+doc/release-signers with OpenSSH.
 
     cut -d' ' -f3-4 doc/release-signers | ssh-keygen -lf -
 
@@ -33,7 +32,7 @@ SSH signature support to verify the tag.  The setting applies to this
 command only.
 
     git -c gpg.ssh.allowedSignersFile="$PWD/doc/release-signers" \
-        verify-tag refs/tags/FJUTJUR-2.4.0
+        verify-tag refs/tags/FJUTJUR-2.4.1
 
 Stop on a verification failure.  To build directly from the signed
 source, check out the verified tag in a clean tree and follow INSTALL.
@@ -46,7 +45,7 @@ that supports the describe placeholder in export-subst.
 
     (
         set -eu
-        tag=FJUTJUR-2.4.0
+        tag=FJUTJUR-2.4.1
         base="BitchX-1.2.1-$tag"
         git -c gpg.ssh.allowedSignersFile="$PWD/doc/release-signers" \
             verify-tag "refs/tags/$tag"
@@ -59,7 +58,7 @@ that supports the describe placeholder in export-subst.
     )
 
 A successful cmp is silent.  Git 2.52.0 and gzip 1.13 reproduced the
-2.4.0 attachment byte for byte.  Tool versions can affect the output.
+2.4.1 attachment byte for byte.  Tool versions can affect the output.
 Investigate any difference before using the download.
 
 For a new release, use the same archive and gzip commands with its
