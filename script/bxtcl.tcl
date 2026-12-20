@@ -381,7 +381,6 @@ proc frinv {nick uhost hand dest key arg} {
 putscr "$nick u  $uhost h $hand d $dest k  $key a $arg"
 }
 #welcome to the lamest script EVER. change LAME mirc colors to ANSI.
-#Khaled sucks a HUGE ASS DICK for using FUCKING ircle color codes
 proc mirc2ansi {txt} {
 regsub -all "01,00" $txt {[30;47m} txt 
 regsub -all "01,0" $txt {[30;47m} txt
