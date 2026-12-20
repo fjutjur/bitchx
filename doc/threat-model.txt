@@ -1,7 +1,7 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» threat model ─┐
 
-This covers FJUTJUR-2.4.0.
+This covers FJUTJUR-2.4.1.
 Defences are listed where code or tests support them, with file and
 function references.  "Inherited" means upstream code (eaf6456)
 unchanged by the fork.

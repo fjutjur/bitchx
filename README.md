@@ -5,26 +5,25 @@
 Forked from the SourceForge tree at eaf6456 (2019-12-28).
 ```
 
-[Download FJUTJUR-2.4.0](../../releases/tag/FJUTJUR-2.4.0) · [Verify the source](doc/source-archive.txt) · [Upgrade notes](doc/fjutjur.txt)
+[Download FJUTJUR-2.4.1](../../releases/tag/FJUTJUR-2.4.1) · [Verify the source](doc/source-archive.txt) · [Upgrade notes](doc/fjutjur.txt)
 
-![White and magenta BitchX and TunnelVision logos above a #unix chat about sendmail](doc/bitchx.png)
+![BitchX /INFO 12 and TunnelVision above a #unix chat about sendmail](doc/bitchx.png)
 
-The staged session uses TunnelVision for the lower banner and status bar.
-This separate script is not bundled with BitchX.
+Shown with [TunnelVision 1.2a](https://www.epicsol.org/~brian/got.net-archive/bitchx/scripts/tv12a.bx.gz) by openface (oweff).
 
 ```
 ─── Changes since upstream ────────────────────────────────── ── ─ ─
- - Server TLS verifies the certificate before sending any IRC traffic;
-   see doc/tls.txt. SASL PLAIN is sent only over verified TLS.
- - Fixes for server, channel, CTCP and DCC input cover overflows,
-   command injection, use after free and control bytes reaching the
-   terminal. See doc/threat-model.txt for the limits.
- - Saved settings, server lists and /SET LOG files must be regular
-   files owned by you, with one link, no final symlink and mode 0600.
-   Downloads have separate checks. Script $open() uses your umask.
- - Server connections no longer block input (through a SOCKS proxy the
-   wait is bounded). Binding the configured local address fails closed.
-   There is no built-in server list.
+ - TLS connections (/server -SSL) verify the server certificate before
+   sending IRC traffic; see doc/tls.txt. SASL PLAIN requires verified
+   TLS.
+ - Fixed overflows, command injection, use after free and terminal
+   control bytes found in server, channel, CTCP and DCC paths. See
+   NEWS and doc/threat-model.txt for the limits.
+ - Saving settings, server lists and logs requires private regular
+   files (mode 0600, owned by you, no symlinks); see doc/fjutjur.txt.
+ - TCP and TLS server connects no longer block input (SOCKS proxy
+   connects use a bounded wait). Binding a configured local address
+   fails closed. There is no built-in server list.
  - DCC chat, bot and file transfer writes no longer block. DCC -e and
    -ssl are removed; DCC is plaintext and unauthenticated.
  - /DETACH and scr-bx are gone. Use tmux or screen.
@@ -32,13 +31,12 @@ This separate script is not bundled with BitchX.
    twelve plugins.
 
 ─── Build and run ─────────────────────────────────────────── ── ─ ─
- Needs a C compiler, make, ncurses or termcap, and OpenSSL headers.
- make check needs python3 and the openssl command.
+ Needs a C compiler, make, ncurses or termcap, crypt() / libcrypt, and
+ OpenSSL headers. make check needs python3 and the openssl command.
  configure tries the hardening flags (PIE, full RELRO, FORTIFY, stack
  protector and others) and keeps those the toolchain accepts;
  --disable-hardening builds without them.
- Tested on Linux x86_64 with glibc, GCC and Clang. See tests/README
- for checks that can be skipped.
+ Tested on Linux x86_64 with glibc, GCC and Clang.
  IPv6 off, unless configured with --enable-ipv6.
 
      ./configure --with-ssl
@@ -60,13 +58,12 @@ This separate script is not bundled with BitchX.
  client's internal version, also available to scripts as $V.
 
  Plugins under dll/ are optional. Build them with --with-plugins.
- See dll/README for the scope of testing and known limitations.
+ See dll/README.
 
  Put personal scripts in ~/.BitchX/scripts and load them by name.
  Since 2.4.0 the default LOAD_PATH omits the current directory.
  Use /load ./name for a local file. Check IRCPATH, saved settings
- and nested loads before upgrading. Scripts and plugins run with
- your permissions.
+ and nested loads before upgrading.
 
 ─── Documentation ─────────────────────────────────────────── ── ─ ─
  NEWS                    releases of this fork
@@ -92,20 +89,21 @@ This separate script is not bundled with BitchX.
  One change per patch. Keep copyright notices and file encodings
  intact, including CP437 artwork. Add a regression test where possible.
  Give the compiler, configure options and test results, including skips.
- Test on loopback only.
+ Run network tests on loopback only.
 
 ─── Credits ───────────────────────────────────────────────── ── ─ ─
  BitchX: Colten Edwards (panasync) and contributors.
  BitchX 1.2: Kevin Easton, Tim Cava and contributors.
  ircII: Michael Sandroff, Troy Rollo and Matthew Green.
  EPIC: Jeremy Nelson and EPIC Software Labs.
- Thanks to tunnelvision (oweff), ratatosk, and the artists, scripters,
- packagers and users who contributed to BitchX.
+ Thanks to openface (oweff) for TunnelVision, and the artists,
+ scripters, packagers and users who contributed to BitchX.
 
 ─── License ───────────────────────────────────────────────── ── ─ ─
- This is an independent fork. Original notices are kept in COPYRIGHT
- and individual files; some plugins carry their own notices (see
- dll/README). The client is under the 3-clause BSD license in COPYRIGHT.
+ Original notices are kept in COPYRIGHT and individual files; glob.c
+ carries the UC Berkeley notice, and some plugins carry their own
+ notices (see dll/README). The client is under the BSD license in
+ COPYRIGHT.
 
                                                             /quit ─┐
                                            └─ Connection closed «──┘
