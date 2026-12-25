@@ -112,6 +112,24 @@ class Files(Loopback):
         self.resend("old.bin", 8).accept()[0].close()
 
 
+class OfferLine(Loopback):
+    def offer_line(self, request, name):
+        self.say(f"\x01DCC {request}\x01")
+        self.client.barrier("offer-" + name)
+        plain = re.sub(rb"\x1b\[[0-9;]*m", b"", bytes(self.client.output))
+        lines = [l for l in plain.splitlines() if b"request from" in l]
+        self.assertEqual(len(lines), 1, plain[-3000:])
+        return lines[0]
+
+    def test_file_name_cannot_fake_the_sender(self):
+        line = self.offer_line('SEND "a friend ok@good.test" 2130706433 5000 8', "send")
+        self.assertIn(b'("a_friend_ok@good.test") request from peer[u@h [127.0.0.1:5000]]', line)
+
+    def test_chat_description_cannot_fake_the_sender(self):
+        line = self.offer_line('CHAT "a friend ok@good.test" 2130706433 5000', "chat")
+        self.assertIn(b"(a_friend_ok@good.test) request from peer[u@h [127.0.0.1:5000]]", line)
+
+
 class Partyline(Loopback):
     def chat(self, nick):
         listener, port = listen(self)
