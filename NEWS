@@ -9,6 +9,15 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.5.0 (unreleased) ────────────────────────────── ── ─ ─
+ Build
+
+ - configure is now made by Autoconf 2.71 instead of 2.59 (2003).  Its
+   options and the installed files are unchanged.
+ - To regenerate it, run "autoconf && autoheader"; see INSTALL.
+   macros/mkaclocal is gone.  CI checks that configure and
+   include/defs.h.in match configure.in.
+
 ─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─
  Security
 

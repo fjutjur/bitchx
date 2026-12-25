@@ -7,6 +7,9 @@
 /config.cache
 /stamp-h
 /aclocal.m4
+/autom4te.cache/
+/configure~
+/include/defs.h.in~
 /dll/Makefile
 /dll/*/Makefile
 /include/defs.h
