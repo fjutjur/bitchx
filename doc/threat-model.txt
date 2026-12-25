@@ -1,7 +1,7 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» threat model ─┐
 
-This covers FJUTJUR-2.4.1.
+This covers FJUTJUR-2.4.2.
 Defences are listed where code or tests support them, with file and
 function references.  "Inherited" means upstream code (eaf6456)
 unchanged by the fork.
@@ -239,7 +239,8 @@ Other inherited features, not reviewed beyond fixes listed in NEWS:
 
  - CTCP SED and /ENCRYPT (encrypt.c): keyed XOR, providing no useful
    encryption.
- - CDCC/XDCC (cdcc.c): answers remote requests only after packs are
+ - CDCC/XDCC (cdcc.c): there is no remote RESUME; a downloader uses
+   DCC RESUME.  Answers remote requests only after packs are
    offered.
  - CTCP XLINK (bot link request): refused unless BOT_PASSWD is set and
    the request carries exactly that password; the DCC BOT offer goes
@@ -361,12 +362,17 @@ Compiled defaults (include/config.h, source/vars.c).
   Setting               Default  When changed
   INPUT_ALIASES         off      typed lines, including completed
                                  nicks, are expanded as script
+  STATUS_DOES_EXPANDOS  off      on: the status formats are expanded as
+                                 script.  Text from the network is
+                                 added afterwards and not expanded
+                                 (status_expand() in status.c)
   EXEC_PROTECTION       on       off: /ON hooks may /EXEC
   DCC_AUTOGET           off      on: file offers up to
                                  DCC_MAX_AUTOGET_SIZE are fetched
                                  unasked; nicks on /DCC EXEMPT are
                                  fetched unasked even when off
-  DCC_AUTORESUME        off      on: appends to existing files
+  DCC_AUTORESUME        off      on: appends to existing files, for
+                                 SEND and RESEND offers
   BOT_MODE, BOT_PASSWD  off      on: DCC chats from user-list hosts
                                  are accepted unasked; XLINK answered
   CLOAK                 off      on is safer (see above)

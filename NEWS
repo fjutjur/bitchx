@@ -9,6 +9,41 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.4.2 (unreleased) ────────────────────────────── ── ─ ─
+ Security
+
+ - CDCC: while packs were offered, another user's CDCC RESUME request
+   accepted that user's own pending file offer.  The client connected
+   to them and appended their data to an existing file of that name in
+   DCC_DLDIR.  The remote RESUME command is gone.  Downloaders resume
+   a pack with the usual DCC RESUME.
+ - With STATUS_DOES_EXPANDOS on (it is off by default), channel names,
+   topics, nicks and server names in the status bar were expanded as
+   script.  Only the status formats, STATUS_USER and the other texts
+   you set are expanded now; the rest is added afterwards.  The same
+   applies to $statsparse().
+ - A DCC RESEND offer accepted by DCC_AUTOGET or /DCC EXEMPT was
+   appended to an existing file even with DCC_AUTORESUME off.  It now
+   waits for you unless DCC_AUTORESUME is on.
+ - /SERVER with a bare name could pick an entry because its server had
+   claimed that name, ahead of the entry you saved under it.  Only
+   saved names choose where to connect.
+ - A DCC CHAT peer could join the partyline without a password while
+   BOT_MODE was off, and .cmsg could write to DCC chats outside the
+   partyline.  .chat now needs BOT_MODE and a password, and .cmsg
+   reaches partyline members only.
+
+ Changed
+
+ - /SERVER with a name that a connected server uses for itself, but
+   that you never saved, now adds an entry.  It no longer renames one.
+ - With STATUS_DOES_EXPANDOS on, $ in the format of a single item that
+   shows network text, such as STATUS_CHANNEL, is shown as it is.
+   Put it in STATUS_FORMAT or STATUS_USER instead.  Expressions there
+   can no longer look inside items such as %C.
+ - A queued local /CDCC RESUME resends the pack, as it does when it is
+   not queued.
+
 ─── FJUTJUR-2.4.1 (2026-12-20) ────────────────────────────── ── ─ ─
  Fixed
 

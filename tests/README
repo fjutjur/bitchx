@@ -170,7 +170,10 @@ for layout and colour.  The test does not compare individual colours.
  - Format strings: format_table (compiler checks through the function
    table), format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
-   password handling.  ltoa covers number formatting over the whole
+   password handling.  remote_consent covers remote requests that must
+   not act for the user: CDCC RESUME, RESEND onto an existing file,
+   network text in expanded status bars, claimed server names and
+   partyline access.  ltoa covers number formatting over the whole
    range of long.
  - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
    client structures give their value and do not grow the client),

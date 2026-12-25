@@ -5,7 +5,7 @@
 Forked from the SourceForge tree at eaf6456 (2019-12-28).
 ```
 
-[Download FJUTJUR-2.4.1](../../releases/tag/FJUTJUR-2.4.1) · [Verify the source](doc/source-archive.txt) · [Upgrade notes](doc/fjutjur.txt)
+[Download FJUTJUR-2.4.2](../../releases/tag/FJUTJUR-2.4.2) · [Verify the source](doc/source-archive.txt) · [Upgrade notes](doc/fjutjur.txt)
 
 ![BitchX /INFO 12 and TunnelVision above a #unix chat about sendmail](doc/bitchx.png)
 
