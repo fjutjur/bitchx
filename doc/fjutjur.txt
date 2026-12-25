@@ -179,6 +179,9 @@ are listed below. TLS is in tls.txt.
    Leaving out -SSL no longer clears TLS on a saved entry; delete that
    entry with /server -delete (adding another server first if it is the
    only entry) and re-add it without -SSL to change its transport.
+ - New command /SASL: ADD, LIST and REMOVE manage the services accounts
+   used to log in while connecting (see tls.txt).  In 2.4.2 and earlier
+   there was no way to set an account.
  - SASL PLAIN requires verified TLS, including connections to a local
    bouncer. Plaintext SASL is refused. The traditional server PASS
    command is still allowed over plaintext.

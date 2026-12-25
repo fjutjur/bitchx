@@ -200,6 +200,10 @@ for layout and colour.  The test does not compare individual colours.
    through partyline traffic), dcc_send_stall (SEND, TSEND and GET
    peers that read slowly, not at all or half-close) and
    ftp_control_family (/DCC FTP control connection).
+ - test_sasl_login, in --with-ssl builds: /SASL on a full-screen client,
+   the login over TLS against loopback peers that accept, refuse, lack or
+   ignore SASL, and no credentials on plaintext, another port or with an
+   accounts file others can read.
  - TLS, in --with-ssl builds: test_tls_pins, test_tls_policy,
    test_tls_connections (verification, pins, saved entries, refusal to
    send credentials) and test_tls_pending.  A --without-ssl build runs

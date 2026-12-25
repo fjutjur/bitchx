@@ -201,6 +201,7 @@ void	BX_close_server (int cs_index, char *message)
 	server_list[cs_index].link_look = 0;
 	server_list[cs_index].login_flags = 0;
 
+	set_server_sasl(cs_index, NULL, NULL);
 	server_list[cs_index].awaytime = 0;
 	new_free(&server_list[cs_index].away);
 	new_free(&server_list[cs_index].recv_nick);
@@ -1423,6 +1424,7 @@ void 	remove_from_server_list (int i)
 	new_free(&server_list[i].snetwork);
 	new_free(&server_list[i].itsname);
 	new_free(&server_list[i].password);
+	set_server_sasl(i, NULL, NULL);
 	new_free(&server_list[i].away);
 	new_free(&server_list[i].version_string);
 	new_free(&server_list[i].nickname);
@@ -3077,13 +3079,10 @@ void	register_server (int ssn_index, char *nick)
 	if (server_list[ssn_index].password)
 		my_send_to_server(ssn_index, "PASS %s", server_list[ssn_index].password);
 
+	/* loads an account only for a verified TLS connection */
+	sasl_prepare(ssn_index);
 	if (server_list[ssn_index].sasl_nick && server_list[ssn_index].sasl_pass)
-	{
-		if (is_server_tls_verified(ssn_index))
-			my_send_to_server(ssn_index, "CAP REQ :sasl");
-		else
-			say("SASL PLAIN requires a verified TLS server connection; credentials were not sent");
-	}
+		my_send_to_server(ssn_index, "CAP REQ :sasl");
 		
 	my_send_to_server(ssn_index, "USER %s %s %s :%s", username, 
 			(send_umode && *send_umode) ? send_umode : 
@@ -3336,7 +3335,13 @@ static void vsend_to_server(int server, int type, const char *format, va_list ar
 
 	buffer[MAX_PROTOCOL_SIZE] = 0;
 	if (x_debug & DEBUG_OUTBOUND)
-		debugyell("[%d] -> [%d] [%s]", des, len, buffer);
+	{
+		/* the payload is the account password in base64 */
+		if (!strncmp(buffer, "AUTHENTICATE ", 13) && strcmp(buffer + 13, "PLAIN"))
+			debugyell("[%d] -> [%d] [AUTHENTICATE <hidden>]", des, len);
+		else
+			debugyell("[%d] -> [%d] [%s]", des, len, buffer);
+	}
 	strlcat(buffer, "\r\n", sizeof buffer);
 
 	if (oper_command)
@@ -4585,6 +4590,26 @@ int 	save_servers (FILE *fp)
 				server_list[i].nickname : empty_string);
 	}
 	return i;
+}
+
+/* The account for the login in progress; NULL, NULL forgets it. */
+void set_server_sasl(int server, const char *nick, const char *pass)
+{
+	Server *s;
+	volatile char *p;
+
+	if (server <= -1 || server >= number_of_servers)
+		return;
+	s = &server_list[server];
+	for (p = s->sasl_pass; p && *p; )
+		*p++ = 0;
+	new_free(&s->sasl_nick);
+	new_free(&s->sasl_pass);
+	if (nick && pass)
+	{
+		s->sasl_nick = m_strdup(nick);
+		s->sasl_pass = m_strdup(pass);
+	}
 }
 
 char *get_server_sasl_nick(int server)

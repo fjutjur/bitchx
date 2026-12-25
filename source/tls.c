@@ -245,7 +245,7 @@ static int parse_pin_entry(const char *line, size_t len, char *host, int *port, 
 }
 
 /* The whole file into a new buffer (caller frees).  errno EFBIG if too big. */
-static int read_fd_all(int fd, char **out, size_t *outlen)
+int tls_read_file(int fd, char **out, size_t *outlen)
 {
 	char *buf;
 	size_t len = 0;
@@ -310,10 +310,10 @@ static void pin_err(char *err, size_t errlen, const char *fmt, const char *path,
 }
 
 /*
- * Open the pins file for editing and lock it.  Returns the descriptor,
+ * Open the pins file (or sasl.c's accounts file) for editing and lock it.  Returns the descriptor,
  * -2 if it doesn't exist and create is 0, or -1 with err set.
  */
-static int open_pins_locked(const char *path, int create, char *err, size_t errlen)
+int tls_open_locked(const char *path, int create, char *err, size_t errlen)
 {
 	struct stat st, now;
 	struct flock fl;
@@ -376,7 +376,7 @@ static int open_pins_locked(const char *path, int create, char *err, size_t errl
 }
 
 /* Write data to a new file next to path; its name in *tmp (caller frees). */
-static int write_pins_tmp(const char *path, const char *data, size_t len, char **tmp, char *err, size_t errlen)
+int tls_write_tmp(const char *path, const char *data, size_t len, char **tmp, char *err, size_t errlen)
 {
 	size_t off = 0, n = strlen(path) + 8;
 	ssize_t w;
@@ -501,7 +501,7 @@ static int pins_written_ok(const char *tmp, const struct pin_edit *want)
 
 	if ((fd = open(tmp, O_RDONLY | O_NONBLOCK)) < 0)
 		return 0;
-	r = read_fd_all(fd, &data, &len);
+	r = tls_read_file(fd, &data, &len);
 	close(fd);
 	if (r < 0)
 		return 0;
@@ -542,11 +542,11 @@ int tls_pins_edit(const char *path, const char *host, int port, const unsigned c
 		pin_err(err, errlen, "not a valid pin for %s%s", path, "");
 		return -1;
 	}
-	if ((fd = open_pins_locked(path, add, err, errlen)) == -2)
+	if ((fd = tls_open_locked(path, add, err, errlen)) == -2)
 		return 0;		/* removing: no file, no pins */
 	if (fd < 0)
 		return -1;
-	if (read_fd_all(fd, &data, &len) < 0)
+	if (tls_read_file(fd, &data, &len) < 0)
 	{
 		if (errno == EFBIG)
 			pin_err(err, errlen, "%s is larger than 256 KB%s; edit it by hand", path, "");
@@ -600,7 +600,7 @@ int tls_pins_edit(const char *path, const char *host, int port, const unsigned c
 		goto done;
 	}
 
-	if (write_pins_tmp(path, e.out, e.outlen, &tmp, err, errlen) < 0)
+	if (tls_write_tmp(path, e.out, e.outlen, &tmp, err, errlen) < 0)
 		goto done;
 	/* read the new file back, strictly and the way a connection will */
 	if (!pins_written_ok(tmp, &e))
@@ -670,7 +670,7 @@ int tls_pins_list(const char *path, tls_pin_fn fn, void *arg, char *err, size_t 
 		close(fd);
 		return -1;
 	}
-	r = read_fd_all(fd, &data, &len);
+	r = tls_read_file(fd, &data, &len);
 	if (r < 0)
 	{
 		if (errno == EFBIG)
@@ -779,7 +779,7 @@ static char *pins_path(void)
 }
 
 /* "host:port", or "[host]:port" for an IPv6 address (which has colons). */
-static void tls_hostport(char *buf, size_t size, const char *host, int port)
+void tls_hostport(char *buf, size_t size, const char *host, int port)
 {
 	if (port)
 		snprintf(buf, size, strchr(host, ':') ? "[%s]:%d" : "%s:%d", host, port);
@@ -788,7 +788,7 @@ static void tls_hostport(char *buf, size_t size, const char *host, int port)
 }
 
 /* The same as /server takes it: "host:port", or "host,port" for IPv6. */
-static void tls_server_arg(char *buf, size_t size, const char *host, int port)
+void tls_server_arg(char *buf, size_t size, const char *host, int port)
 {
 	snprintf(buf, size, strchr(host, ':') ? "%s,%d" : "%s:%d", host, port);
 }
@@ -797,7 +797,7 @@ static void tls_server_arg(char *buf, size_t size, const char *host, int port)
  * Split "host:port", "[host]:port", "host,port" or "host" (port 0) in
  * place.  0, or -1 if not a valid host (and port).
  */
-static int split_hostport(char *arg, char **host, int *port)
+int tls_split_hostport(char *arg, char **host, int *port)
 {
 	char *c, *end;
 	long l;
@@ -881,7 +881,7 @@ static void tls_pin_cmd(const char *path, char *args, int accept)
 		tls_usage();
 		return;
 	}
-	if (split_hostport(hp, &host, &port) < 0 || (accept && !port))
+	if (tls_split_hostport(hp, &host, &port) < 0 || (accept && !port))
 	{
 		say("TLS: use a server name%s", accept ? " and explicit port (host:port)" : " (host or host:port)");
 		return;
@@ -957,7 +957,7 @@ static void tls_unpin_cmd(const char *path, char *args)
 		tls_usage();
 		return;
 	}
-	if (split_hostport(hp, &host, &port) < 0)
+	if (tls_split_hostport(hp, &host, &port) < 0)
 	{
 		say("TLS: not a server name (host or host:port)");
 		return;

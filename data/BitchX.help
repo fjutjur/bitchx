@@ -878,6 +878,13 @@ REQUEST
 RESET
    %gUsage%n: %W/%nreset
    - Fixes flashed terminals
+SASL
+   %gUsage%n: %W/%nsasl add %Y<%nhost%R[%n:port%R]%Y> <%naccount%Y>%n
+   %gUsage%n: %W/%nsasl list
+   %gUsage%n: %W/%nsasl remove %Y<%nhost%R[%n:port%R]%Y>%n
+   - Logs in to your services account while connecting over TLS.
+     ADD asks for the password. The port is 6697 unless given.
+     See doc/tls.txt.
 SAVE
    %gUsage%n: %W/%nsave
    - Save all settings and lists to ~/.BitchX/BitchX.sav
