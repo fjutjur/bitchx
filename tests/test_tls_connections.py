@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import client_preload, compiler, preload_libs, report
+from compat import client_preload, compiler, own_port, preload_libs, report
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda s: str(Path(s).resolve()))
@@ -29,7 +29,9 @@ class Peer:
     def __init__(self, context=None, reject_tls=False, port=0):
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind(("127.0.0.1", port))
+        # Not a port the system hands out: some tests close it, let the
+        # client try it, or put another peer in its place.
+        self.sock.bind(("127.0.0.1", port or own_port()))
         self.sock.listen(4)
         self.sock.settimeout(6)
         self.port = self.sock.getsockname()[1]

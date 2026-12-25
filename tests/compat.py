@@ -6,6 +6,7 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -217,6 +218,72 @@ def run_with_timeout(seconds, argv):
         proc.wait()
         return 124
     return status if status >= 0 else 128 - status
+
+
+def own_port(high=False):
+    """A free loopback port for a test that closes a port and needs it to
+    stay unused, or binds it again.
+
+    The system does not hand it out by itself: it lies outside the range
+    used for that, and run_jobs.py gives each test a number so that tests
+    running side by side take theirs from different parts.  With high, the
+    port is above 32767, to have the top bit of a 16-bit field set; where
+    the system's range leaves no such port, one from that range is used.
+    """
+    try:
+        first, last = map(int, Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split())
+    except (OSError, ValueError):
+        first, last = 32768, 65535      # covers the usual ranges elsewhere
+    ports = list(range(max(last + 1, 32768), 65536))
+    if not high and len(ports) < 4000:
+        ports = list(range(10000, first)) or ports
+    elif high:
+        ports += range(32768, first)
+    job, parts = int(os.environ.get("BX_TEST_JOB", 0)), 128
+    ports = ports[job % parts::parts]
+    for port in ports[own_port.used:] + ports[:own_port.used]:
+        own_port.used = (own_port.used + 1) % len(ports)
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    while True:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        if port > 32767 or not high:
+            return port
+
+
+own_port.used = 0
+
+
+def listens_on(pid, port):
+    """Whether the client still listens on a loopback port.  On Linux this
+    asks for its own sockets, as another test may have been given the port
+    since; elsewhere a connection attempt decides."""
+    if not Path("/proc/net/tcp").exists():
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=5).close()
+        except ConnectionRefusedError:
+            return False
+        return True
+    held = set()
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        try:
+            held.add(os.readlink(fd))
+        except OSError:
+            pass
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        if Path(table).exists():
+            for line in Path(table).read_text().splitlines()[1:]:
+                fields = line.split()
+                if (fields[3] == "0A" and int(fields[1].rsplit(":", 1)[1], 16) == port
+                        and f"socket:[{fields[9]}]" in held):
+                    return True
+    return False
 
 
 if __name__ == "__main__":

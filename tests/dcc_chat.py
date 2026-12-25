@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import client_preload, compiler, cpu_seconds, long_bits, preload_libs, report
+from compat import client_preload, compiler, cpu_seconds, long_bits, own_port, preload_libs, report
 import network_regression
 from network_regression import Client  # consumes binary path from argv
 
@@ -511,10 +511,7 @@ def struct_fields():
     printed unsigned.  $CHANNEL()->NICK and ->NICK->nick read a copy of
     the nick list; a rename onto a listed nick and a ban the server
     lists twice leave one entry each."""
-    probe = socket.socket()
-    probe.bind(("127.0.0.1", 0))
-    port = probe.getsockname()[1]
-    probe.close()
+    port = own_port(high=True)
     c = start_client()
     conn = None
     try:
