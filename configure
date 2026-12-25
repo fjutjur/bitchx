@@ -855,7 +855,6 @@ Optional Packages:
   --with-ssl[=PATH]       Enable SSL support (enabled by default if OpenSSL found)
   --with-termcap          Use termcap in preference to terminfo
   --with-tcl              Enable Tcl support
-  --with-maildir=PATH     Enable QMAIL support
   --with-socks=4|5        Enable external SOCKS4/SOCKS5 support
   --with-plugins[=LIST]   Enable plugin support
                           LIST is a comma separated list of plugins to build
@@ -9559,50 +9558,23 @@ fi;
 
 echo "$as_me:$LINENO: checking for unix mail directory" >&5
 echo $ECHO_N "checking for unix mail directory... $ECHO_C" >&6
-
-# Check whether --with-maildir or --without-maildir was given.
-if test "${with_maildir+set}" = set; then
-  withval="$with_maildir"
-   case "$withval" in
-    no)
-      echo "$as_me:$LINENO: result: none" >&5
-echo "${ECHO_T}none" >&6
-      ;;
-    *)
-      echo "$as_me:$LINENO: result: $withval" >&5
-echo "${ECHO_T}$withval" >&6
-
-cat >>confdefs.h <<\_ACEOF
-#define HAVE_QMAIL 1
-_ACEOF
-
-
-cat >>confdefs.h <<_ACEOF
-#define UNIX_MAIL "$withval"
-_ACEOF
-
-      ;;
-  esac
-else
-  for mdir in /var/spool/mail /usr/spool/mail /var/mail /usr/mail; do
-    if test -d "$mdir"; then
-      echo "$as_me:$LINENO: result: $mdir" >&5
+for mdir in /var/spool/mail /usr/spool/mail /var/mail /usr/mail; do
+  if test -d "$mdir"; then
+    echo "$as_me:$LINENO: result: $mdir" >&5
 echo "${ECHO_T}$mdir" >&6
 
 cat >>confdefs.h <<_ACEOF
 #define UNIX_MAIL "$mdir"
 _ACEOF
 
-      break
-    fi
-  done
-
-  if test ! -d "$mdir"; then
-    echo "$as_me:$LINENO: result: none" >&5
-echo "${ECHO_T}none" >&6
+    break
   fi
+done
 
-fi;
+if test ! -d "$mdir"; then
+  echo "$as_me:$LINENO: result: none" >&5
+echo "${ECHO_T}none" >&6
+fi
 
 echo "$as_me:$LINENO: checking whether to enable IPv6 support" >&5
 echo $ECHO_N "checking whether to enable IPv6 support... $ECHO_C" >&6

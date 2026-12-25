@@ -23,59 +23,8 @@ CVS_REVISION(mail_c)
 
 #include <sys/stat.h>
 
-#if	!defined(HAVE_QMAIL)
 static	char	*mail_path = NULL;
-#endif
 
-#if	defined(HAVE_QMAIL)
-/*
- * count_maildir_mail: counts total # of mails (in cur and new)
- */
-int count_maildir_mail(void)
-{
-	int count = 0;
-	DIR *dp;
-	struct dirent *dir;
-	char *mail_path, *m;
-	
-	m = m_sprintf("%s/cur", UNIX_MAIL);
-	mail_path = expand_twiddle(m);
-	new_free(&m);
-        
-	if ((dp = opendir(mail_path)))
-	{
-		while ((dir = readdir(dp)))
-		{
-			if (!dir->d_ino || (dir->d_name[0] == '.'))
-				continue;
-			count++;
-		}
-	
-		closedir(dp);
-        }
-        
-        new_free(&mail_path);
-        m = m_sprintf("%s/new", UNIX_MAIL);
-	mail_path = expand_twiddle(m);           
-	new_free(&m);
-                                
-	if ((dp = opendir(mail_path)))
-	{
-		while ((dir = readdir(dp)))
-		{
-			if (!dir->d_ino || (dir->d_name[0] == '.'))
-				continue;
-			count++;
-		}
-	
-		closedir(dp);
-        }
-        
-        new_free(&mail_path);
-
-        return count;
-}
-#endif
 
 #ifndef UNIX_MAIL
 #define UNIX_MAIL "/var/spool/mail"
@@ -103,42 +52,18 @@ int check_mail_status(void)
 #else
 int check_mail_status(void)
 {
-#if defined(HAVE_QMAIL)
-	int count = 0;
-	static int c = 0;
-#else
 static time_t old_stat = 0;
 struct stat stat_buf;
-#endif        
 #ifdef WANT_DLL
 	if (check_ext_mail_status)
 		return (*check_ext_mail_status)();
 #endif
 	if (!get_int_var(MAIL_VAR))
 	{
-#if defined(HAVE_QMAIL)
-		c = 0;
-#else
 		old_stat = 0;
-#endif
 		return (0);
 	}
 	
-#if defined(HAVE_QMAIL)
-	count = count_maildir_mail();
-	if (count > c)
-	{
-		c = count;
-		return c;
-	}
-	if (count < c)
-	{
-		int diff;
-		diff = count - c;
-		c = count;
-		return diff;
-	}
-#else
 	if (!mail_path)
 	{
 		char *tmp_mail_path;
@@ -159,7 +84,6 @@ struct stat stat_buf;
 	}
 	if (stat_buf.st_size)
 		return 1;
-#endif		
 	return 0;
 }
 #endif
@@ -187,22 +111,6 @@ static  int	i = 0;
 		case 1:
 		{
 			char this[] = "\\|/-";
-#if defined(HAVE_QMAIL)
-			int count = check_mail_status();
-			if (count > 0)
-			{
-				set_display_target(NULL, LOG_CRAP);
-				if (do_hook(MAIL_LIST, "%s %s", "Mail", "Yes"))
-					put_it("%s", convert_output_format(fget_string_var(FORMAT_MAIL_FSET), "%s %s %s", update_clock(GET_TIME), "Mail", "Yes"));
-				++i;
-				reset_display_target();
-				if (i == 4)
-					i = 0;
-			}
-			snprintf(ret_str, sizeof ret_str, "%c", this[i]);
-
-			return ret_str;
-#else
 			switch(check_mail_status())
 			{
 				case 2:
@@ -221,30 +129,10 @@ static  int	i = 0;
 					i = 0;
 					return NULL;
 			}
-#endif
 		}
 		case 2:
 		{
 			register int count = 0;
-#if defined(HAVE_QMAIL)
-			count = count_maildir_mail();
-			if (count == 0)
-			{
-				old_count = 0;
-				return NULL;
-			}
-			if  (count > old_count)
-			{
-				set_display_target(NULL, LOG_CRAP);
-				if (do_hook(MAIL_LIST, "%d %d", count - old_count, count))
-					say("You have new email.");
-				reset_display_target();
-			}
-
-			old_count = count;
-			snprintf(ret_str, sizeof ret_str, "%d", old_count);
-			return ret_str;
-#else
 			FILE *mail;
 			char buffer[255];
 			switch(check_mail_status())
@@ -279,7 +167,6 @@ static  int	i = 0;
 					if (*ret_str)
 						return ret_str;
 			}
-#endif
 		}
 	}
 	return NULL;
