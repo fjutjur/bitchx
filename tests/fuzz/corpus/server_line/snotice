@@ -1,0 +1,4 @@
+:irc.test NOTICE fuzz :*** Notice -- Client connecting: a (b@c)
+:irc.test NOTICE fuzz :*** Notice -- Received KILL message for a. From b Path: c!d (e)
+:irc.test NOTICE fuzz :*** Notice -- Nick change collision on a
+:irc.test NOTICE fuzz :*** Notice -- a (b@c) is now operator (O)

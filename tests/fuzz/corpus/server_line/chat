@@ -1,0 +1,5 @@
+:peer!user@host.test PRIVMSG #chan :hello bold 04,01red http://x.test/
+:peer!user@host.test PRIVMSG fuzz :hi there
+:peer!user@host.test NOTICE fuzz :a notice
+:peer!user@host.test NOTICE #chan :a notice
+:irc.test NOTICE * :*** Looking up your hostname

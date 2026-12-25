@@ -7,6 +7,8 @@ against loopback peers started by the tests.  Nothing connects to a real
 IRC network, and each client instance gets a temporary HOME, so your own
 ~/.BitchX and ~/.ircrc are not read or written.
 
+The fuzz targets in tests/fuzz are separate; see tests/fuzz/README.
+
 
 ─── What you need ─────────────────────────────────────────── ── ─ ─
 

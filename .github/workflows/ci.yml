@@ -4,6 +4,10 @@
 # and how to re-record a smaller one. check compares the compiler version
 # recorded in the baseline and stops with "compiler changed, re-record
 # baseline" when the runner's compiler is not that one.
+#
+# sanitizers runs the same suite against a client built with ASan and
+# UBSan.  fuzz feeds made-up network input to the client for a few
+# minutes; tests/fuzz/README describes it and longer runs.
 
 name: CI
 
@@ -54,3 +58,45 @@ jobs:
         # The command the README gives. BX_TEST_STRICT=1 would also fail
         # the skips for translation tables that are not installed.
         run: make check
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CC: gcc
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-13 libncurses-dev libssl-dev pkg-config python3 openssl
+
+      - name: Configure and build
+        # ASan does not see what glibc's strlcpy() and strlcat() write;
+        # the client's own copies are used instead.
+        run: |
+          export ac_cv_func_strlcpy=no ac_cv_func_strlcat=no
+          san='-fsanitize=address,undefined -fno-sanitize-recover=undefined'
+          CFLAGS="-g -O1 -fno-omit-frame-pointer $san" LDFLAGS="$san" sh ./configure --with-ssl --disable-hardening
+          make -j"$(nproc)"
+
+      - name: Regression tests
+        run: make check
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang libclang-rt-18-dev libncurses-dev libssl-dev pkg-config
+
+      - name: Build the fuzz targets
+        run: sh tests/fuzz/build.sh
+
+      - name: Fuzz for three minutes
+        run: sh tests/fuzz/run.sh fuzz-build 180
