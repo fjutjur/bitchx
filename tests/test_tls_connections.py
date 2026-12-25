@@ -453,7 +453,7 @@ commonName=supplied
             ("/TLS ACCEPT 127.0.0.1", b"explicit port"),
             (f"/TLS ACCEPT 127.0.0.1:{port} yes", b"Usage: /TLS ACCEPT"),
             (f"/TLS ACCEPT localhost:{port}", b"no certificate from localhost"),
-            (f"/TLS ACCEPT 127.0.0.1:{port + 1}", f"no certificate from 127.0.0.1:{port + 1}".encode()),
+            (f"/TLS ACCEPT 127.0.0.1:{port - 1}", f"no certificate from 127.0.0.1:{port - 1}".encode()),
             (f"/TLS PIN 127.0.0.1:{port} {'0' * 64}", b"that is not the fingerprint"),
         ):
             c.output.clear()

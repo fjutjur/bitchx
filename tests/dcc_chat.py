@@ -3,9 +3,10 @@
 works, an offer whose socket cannot be registered is dropped, and a CHAT
 or BOT peer that stops reading is closed without stopping the client.
 
-Usage: python3 tests/dcc_chat.py /absolute/path/to/BitchX [case ...]
+Usage: python3 tests/dcc_chat.py /absolute/path/to/BitchX [case ... | --list]
 Imports Client from network_regression.
 """
+from functools import partial
 import os
 from pathlib import Path
 import re
@@ -403,33 +404,31 @@ def flood(c, command, lost, batches=120):
     raise AssertionError(f"{batches * 40} KB written to a peer that does not read")
 
 
-def not_reading():
+def not_reading(kind, direction):
     """A peer that stops reading: once its socket takes no more, the chat
     or bot link is closed.  The client never waits on it: it keeps
     answering the server and does not spin afterwards."""
-    for kind, command in (("CHAT", "/msg =peer"), ("BOT", "/csay")):
-        nick = "peer" if kind == "CHAT" else "peerbot"
-        for direction in ("accepted", "connected", "blocking"):
-            c = watched_client()
-            conn = None
-            try:
-                c.command("/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}")
-                conn = stuck_peer(c, kind, nick, direction)
-                batches = flood(c, command, f"DCC-LOST {nick} {kind}".encode())
-                cpu = cpu_seconds(c.process.pid)
-                time.sleep(1)
-                assert cpu_seconds(c.process.pid) - cpu < 0.5, "client busy after closing the link"
-                start = time.monotonic()
-                c.barrier(f"{kind}-{direction}-responsive")
-                assert time.monotonic() - start < 2, "client slow to answer"
-                if kind == "CHAT":
-                    no_active_chat(c, f"{direction}-gone")
-                assert closed_by_client(conn), "socket left open"
-                print(f"PASS {kind} {direction}, peer not reading: closed after {batches} batches", flush=True)
-            finally:
-                if conn:
-                    conn.close()
-                finish(c)
+    command, nick = {"CHAT": ("/msg =peer", "peer"), "BOT": ("/csay", "peerbot")}[kind]
+    c = watched_client()
+    conn = None
+    try:
+        c.command("/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}")
+        conn = stuck_peer(c, kind, nick, direction)
+        batches = flood(c, command, f"DCC-LOST {nick} {kind}".encode())
+        cpu = cpu_seconds(c.process.pid)
+        time.sleep(1)
+        assert cpu_seconds(c.process.pid) - cpu < 0.5, "client busy after closing the link"
+        start = time.monotonic()
+        c.barrier(f"{kind}-{direction}-responsive")
+        assert time.monotonic() - start < 2, "client slow to answer"
+        if kind == "CHAT":
+            no_active_chat(c, f"{direction}-gone")
+        assert closed_by_client(conn), "socket left open"
+        print(f"PASS {kind} {direction}, peer not reading: closed after {batches} batches", flush=True)
+    finally:
+        if conn:
+            conn.close()
+        finish(c)
 
 
 def fanout_not_reading():
@@ -626,11 +625,17 @@ CASES = {
     "e-refused": e_refused,
     "partyline": partyline,
     "high-descriptor": high_descriptor,
-    "not-reading": not_reading,
+    **{f"not-reading-{kind}-{direction}".lower(): partial(not_reading, kind, direction)
+       for kind in ("CHAT", "BOT") for direction in ("accepted", "connected", "blocking")},
     "fanout-not-reading": fanout_not_reading,
     "pending-offer-kept": pending_offer_kept,
     "struct-fields": struct_fields,
 }
+
+if sys.argv[1:] == ["--list"]:
+    print("\n".join(CASES))
+    WORK.cleanup()
+    sys.exit()
 
 try:
     for name in sys.argv[1:] or CASES:

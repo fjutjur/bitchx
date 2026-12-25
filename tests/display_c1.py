@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """C1 controls in network text must not reach a full-screen terminal.
 
-Usage: python3 tests/display_c1.py /absolute/path/to/BitchX
+Usage: python3 tests/display_c1.py /absolute/path/to/BitchX [utf-8 | c]
+With a second argument, only in that locale.
 Full-screen client on a PTY against an ephemeral loopback IRC server.
 Bytes 0x80-0x9f are C1 controls on an 8-bit terminal (0x9d starts an
 OSC, 0x90 a DCS, 0x9b a CSI), and U+0080-U+009F written in UTF-8 are
@@ -202,7 +203,8 @@ def exercise(session, tag):
 
 
 failures = []
-for locale in (UTF8_LOCALE, "C"):
+LOCALES = {"utf-8": UTF8_LOCALE, "c": "C"}
+for locale in [LOCALES[name] for name in sys.argv[2:] or LOCALES]:
     utf8 = locale == UTF8_LOCALE
     settings = [("default", [])]
     settings += [(f"pc{mode}", [f"/set DISPLAY_PC_CHARACTERS {mode}"]) for mode in range(6)]

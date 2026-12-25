@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 
-from compat import run_with_timeout
+from compat import claim_ports, run_with_timeout
 
 
 def read_jobs(data):
@@ -48,8 +48,9 @@ class Job:
         self.report = work / f"job-{number}.report"
         self.report.touch()
         self.time = work / f"job-{number}.time"
+        ports, self.claim = claim_ports()   # held until the test has ended
         env = dict(os.environ, BX_TEST_REPORT=str(self.report),
-                   BX_TEST_JOB=str(number))
+                   BX_TEST_PORTS=str(ports))
         # lib.sh compares the two to tell run.sh's sanitizer probe, which
         # is already reported, from a value set by hand.
         if env.get("BX_SAN_REPORTED") == os.environ.get("BX_TEST_REPORT"):
@@ -70,6 +71,8 @@ class Job:
         except (OSError, ValueError):
             took = time.monotonic() - self.start
         status = self.process.returncode
+        if self.claim:
+            self.claim.close()
         if status == 77 and not self.report.stat().st_size:
             self.report.write_text(f"SKIP: {self.name}: exited 77 without a reason\n")
         with open(os.environ["BX_TEST_REPORT"], "ab") as report:
