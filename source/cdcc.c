@@ -48,7 +48,6 @@ CVS_REVISION(cdcc_c)
 /* external ircII stuff */
 static int l_timer (char *, char *);
 static int r_info (char *, char *);
-static int r_rmsend (char *, char *);
 static int r_queue (char *, char *);
 static int l_tsend (char *, char *);
 static int l_tresend (char *, char *);
@@ -157,9 +156,6 @@ local_cmd local[] = {
 remote_cmd remote[] = {
 	{ "HELP",	r_help,		"help on CDCC commands" },
 	{ "RESEND",	r_rsend,	"have CDCC resend pack #N"},
-#ifdef MIRC_BROKEN_DCC_RESUME
-	{ "RESUME",	r_rmsend,	"have CDCC resume pack #N"},
-#endif
 	{ "SEND",	r_send,		"have CDCC send pack #N" },
 	{ "LIST",	r_list,		"list of offered packs" },
 	{ "INFO",	r_info,		"info on pack #N" },
@@ -560,7 +556,7 @@ static int do_dcc_sends(char *command, char *from, char *args)
 			}
 	
 			put_it("%s: %s %s%s%s pack #\002%d\002 (\002%d\002 file%s)", cparse(get_string_var(CDCC_PROMPT_VAR)),
-				!my_stricmp(command, "SEND")||!my_stricmp(command, "TSEND")?"sending":!my_stricmp(command,"RESUME")?"resuming":"resending", UND_TOG_STR, from, UND_TOG_STR, 
+				!my_stricmp(command, "SEND")||!my_stricmp(command, "TSEND")?"sending":"resending", UND_TOG_STR, from, UND_TOG_STR, 
 				ptr->num, ptr->numfiles, plural(ptr->numfiles));
 			malloc_strcpy(&file, ptr->file);
 			q = file;
@@ -570,10 +566,6 @@ static int do_dcc_sends(char *command, char *from, char *args)
 				malloc_sprintf(&dccinfo, "%s %s", from, p);
 				if (!my_stricmp(command, "RESEND") || !my_stricmp(command, "TRESEND"))
 					dcc_resend(command, dccinfo);
-#ifdef MIRC_BROKEN_DCC_RESUME
-				else if (!my_stricmp(command, "RESUME"))
-					dcc_resume(command, dccinfo);
-#endif
 				else
 					dcc_filesend(command, dccinfo);
 			}
@@ -603,14 +595,6 @@ static int r_rsend(char *from, char *args)
 	do_dcc_sends("RESEND", from, args);
 	return 0;
 }
-
-#ifdef MIRC_BROKEN_DCC_RESUME
-static int r_rmsend(char *from, char *args)
-{
-	do_dcc_sends("RESUME", from, args);
-	return 0;
-}
-#endif
 
 /* senD a pack to the remote user */
 static int r_send(char *from, char *args)
@@ -1491,12 +1475,12 @@ void dcc_sendfrom_queue(void)
 		malloc_sprintf(&dccinfo, "%s %s", ptr->nick, temp);
 		if (ptr->command)
 		{
-			if (!my_stricmp(ptr->command, "RESEND") || !my_stricmp(ptr->command, "TRESEND"))
+			/* A local /CDCC RESUME offers the pack like RESEND, queued
+			 * or not.  dcc_resume() is for files we receive: it accepts
+			 * a pending offer, which only the user may do. */
+			if (!my_stricmp(ptr->command, "RESEND") || !my_stricmp(ptr->command, "TRESEND") ||
+			    !my_stricmp(ptr->command, "RESUME"))
 				dcc_resend(ptr->command, dccinfo);
-#ifdef MIRC_BROKEN_DCC_RESUME
-			else if (!my_stricmp(ptr->command, "RESUME"))
-				dcc_resume(ptr->command, dccinfo);
-#endif
 			else
 				dcc_filesend(NULL, dccinfo);
 		}
