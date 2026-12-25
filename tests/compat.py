@@ -55,6 +55,17 @@ def cpu_seconds(pid):
     return seconds + 86400 * int(days or 0)
 
 
+def acknowledge(sock):
+    """Have the system acknowledge what was just received at once.  It may
+    otherwise wait 40 ms, and the client's next line is held back until
+    then.  Linux only, and to be repeated after each recv()."""
+    if hasattr(socket, "TCP_QUICKACK"):
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_QUICKACK, 1)
+        except OSError:
+            pass
+
+
 def resident_kb(pid):
     """Resident set size of a process in kilobytes."""
     status = Path(f"/proc/{pid}/status")

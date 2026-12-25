@@ -97,6 +97,7 @@ class Client:
         atexit.register(self.reap)
         threading.Thread(target=self.read, daemon=True).start()
         self.send("/set auto_reconnect off")
+        self.send("/set connect_delay 0")
         self.send("/set flood_protection off")
 
     def reap(self):
