@@ -1336,6 +1336,20 @@ static DCC_List *add_dcc_pending(DCC_int *dcc, int flags, void (*func_read)(int)
 	return new_d;
 }
 
+/*
+ * The name in an offer as one word.  The formats count words, so a space in
+ * a name the peer chose would put its text where the nick and host belong.
+ */
+static char *dcc_shown_name(const char *filename)
+{
+	char *name = m_strdup(filename), *p;
+
+	for (p = name; *p; p++)
+		if (isspace((unsigned char)*p))
+			*p = '_';
+	return name;
+}
+
 /* show_dcc_offer()
  * Wrapper to show the user using the default format a non-file (eg. CHAT) DCC offer.
  */
@@ -1343,10 +1357,13 @@ static void show_dcc_offer(const DCC_int *n, const char *dcc_name)
 {
 	if (!dcc_quiet)
 	{
+		char *name = dcc_shown_name(n->filename);
+
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_REQUEST_FSET), 
 			"%s %s %s %s %s %s %d", 
-			update_clock(GET_TIME), dcc_name, n->filename, n->user, n->userhost,
+			update_clock(GET_TIME), dcc_name, name, n->user, n->userhost,
 			inet_ntoa(n->remote), n->remport));
+		new_free(&name);
 	}
 
 	if (beep_on_level & LOG_DCC)
@@ -1361,11 +1378,14 @@ static void show_dcc_fileoffer(const DCC_int *n, const char *dcc_name)
 	if (!dcc_quiet)
 	{
 		char buf[40];
+		char *name = dcc_shown_name(n->filename);
+
 		sprintf(buf, "%2.4g", _GMKv(n->filesize));
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_REQUEST_FSET), 
 			"%s %s \"%s\" %s %s %s %d %s %s", 
-			update_clock(GET_TIME), dcc_name, n->filename, n->user, n->userhost,
+			update_clock(GET_TIME), dcc_name, name, n->user, n->userhost,
 			inet_ntoa(n->remote), n->remport, _GMKs(n->filesize), buf));
+		new_free(&name);
 	}
 
 	if (!n->filesize)
