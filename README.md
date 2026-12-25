@@ -15,7 +15,7 @@ Shown with [TunnelVision 1.2a](https://www.epicsol.org/~brian/got.net-archive/bi
 ─── Changes since upstream ────────────────────────────────── ── ─ ─
  - TLS connections (/server -SSL) verify the server certificate before
    sending IRC traffic; see doc/tls.txt. SASL PLAIN requires verified
-   TLS.
+   TLS; /SASL ADD saves the account to log in with.
  - Fixed overflows, command injection, use after free and terminal
    control bytes found in server, channel, CTCP and DCC paths. See
    NEWS and doc/threat-model.txt for the limits.

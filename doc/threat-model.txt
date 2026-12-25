@@ -141,8 +141,10 @@ server's capabilities and can read everything, including server PASS.
 New entries use plaintext unless you request TLS with -s at startup,
 -SSL on /SERVER or /WINDOW SERVER, or a +port.  There is no built-in
 server list.  The client gives no warning about plaintext.
-SASL PLAIN is never sent on plaintext: p_cap() and p_authenticate()
-in parse.c require is_server_tls_verified().
+SASL PLAIN is never sent on plaintext: sasl_prepare() in sasl.c, and
+p_cap() and p_authenticate() in parse.c, require
+is_server_tls_verified().  An account is used only for the host and
+port it was saved for.
 
 On TLS connections (tls.c, server.c; described in tls.txt):
 
@@ -317,8 +319,10 @@ Not defended:
    (MSGLOG, on by default; logmsg() in lastlog.c), /LASTLOG -FILE,
    the saved URL list (commands2.c) and the CDCC save file (cdcc.c)
    use bx_fopen_private() (private_file.c): mode 0600, regular file,
-   owned by you, one link, no final symlink.  The TLS pins file is
-   replaced atomically with mode 0600 (tls.c).
+   owned by you, one link, no final symlink.  The TLS pins file and
+   the SASL accounts file (sasl.c), which holds passwords, are
+   replaced atomically with mode 0600.  The accounts file is not used
+   while it has group or other permissions.
  - abot and fserv settings, acro scores and named fserv lists use
    bx_fopen_private() too. Other plugins can open files directly.
  - Script files opened with $open(), identd lock files under
@@ -351,7 +355,9 @@ Not defended:
    environment.
  - Server passwords remain in memory.  Both write_server_list() and
    save_servers() in server.c write them in clear text (0600).  Neither
-   writes the separate SASL fields.  Protect copies and backups too.
+   writes SASL accounts.  Those are in clear text in CTOOLZ_DIR/sasl
+   (0600) and in memory only during a login; copies in I/O buffers are
+   not cleared.  Protect copies and backups too.
  - With plugins or scripts loaded, all of the above depends on them.
 
 

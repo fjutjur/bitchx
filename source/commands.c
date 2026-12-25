@@ -157,6 +157,7 @@ AJoinList *ajoin_list = NULL;
 
 BUILT_IN_COMMAND(obits);
 BUILT_IN_COMMAND(tlscmd);	/* tls.c */
+BUILT_IN_COMMAND(saslcmd);	/* sasl.c */
 BUILT_IN_COMMAND(debug_user);
 BUILT_IN_COMMAND(debugmsg);
 BUILT_IN_COMMAND(debughook);
@@ -533,6 +534,7 @@ IrcCommand irc_command[] =
 	/* nuxx requested this command */
 	{ "RMAP",	"MAP",		send_2comm,		SERVERREQ,	"- Sends out a /map command to the server%n" },
 	{ "RPING",	"RPING",	send_comm,		SERVERREQ,	NULL },
+	{ "SASL",	NULL,		saslcmd,		0,	"ADD %Y<%nhost%R[%n:port%R]%Y> <%naccount%Y>%n | LIST | REMOVE %Y<%nhost%R[%n:port%R]%Y>%n\n- Log in to your services account while connecting over TLS (doc/tls.txt)" },
 	{ "SAVE",	"SaveAll",	savelists,		0,	"- Saves ~/.BitchX/BitchX.sav" },
 	{ "SAVEIRC",	NULL,		save_settings,		0,	"- Saves ~/.bitchxrc" },
 	{ "SAVELIST",	NULL, 		savelists,		0,	"- Saves ~/.BitchX/BitchX.sav" },

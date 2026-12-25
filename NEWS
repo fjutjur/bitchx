@@ -9,6 +9,20 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── Next release ──────────────────────────────────────────── ── ─ ─
+ Added
+
+ - /SASL ADD, LIST and REMOVE save services accounts, and BitchX logs in
+   with them (SASL PLAIN) while it connects over verified TLS.  The
+   handlers existed before, but nothing could set an account.  The
+   accounts file ~/.BitchX/sasl is private (mode 0600).  See doc/tls.txt.
+
+ Changed
+
+ - After a failed SASL login BitchX says that you are not logged in.  A
+   902 reply (account locked) no longer leaves the connection waiting.
+ - /XDEBUG OUTBOUND hides the SASL payload.
+
 ─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─
  Security
 
