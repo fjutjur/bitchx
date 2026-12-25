@@ -3,7 +3,7 @@
 at all, or half-close: slow peers get every byte, and no peer stops the
 client or makes it spin.
 
-Usage: python3 tests/dcc_send_stall.py /absolute/path/to/BitchX [case ...]
+Usage: python3 tests/dcc_send_stall.py /absolute/path/to/BitchX [case ... | --list]
 Imports Client from network_regression.
 """
 import os
@@ -519,6 +519,11 @@ CASES = {
     "get-reoffer": get_reoffer,
     "get-not-reading": get_not_reading,
 }
+
+if sys.argv[1:] == ["--list"]:
+    print("\n".join(CASES))
+    WORK.cleanup()
+    sys.exit()
 
 try:
     for name in sys.argv[1:] or CASES:
