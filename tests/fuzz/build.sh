@@ -1,0 +1,62 @@
+#!/bin/sh
+# Build the fuzz targets in DIR (default: fuzz-build).  Needs clang with
+# its libFuzzer runtime and GNU objcopy.  See tests/fuzz/README.
+#
+#   sh tests/fuzz/build.sh [DIR]
+set -eu
+src=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+dir=${1:-$src/fuzz-build}
+CC=${CC:-clang}
+export CC
+if [ -f "$src/include/defs.h" ]; then
+    # The sources would include this file and not the one in DIR.
+    echo "$src is configured; run 'make distclean' there first." >&2
+    exit 1
+fi
+mkdir -p "$dir"
+dir=$(CDPATH= cd -- "$dir" && pwd)
+cd "$dir"
+
+san='-fsanitize=address,undefined -fno-sanitize-recover=undefined'
+flags="-g -O1 -fno-omit-frame-pointer $san"
+if [ ! -f include/defs.h ]; then
+    # ASan does not see what glibc's strlcpy() and strlcat() write, so the
+    # client's own copies are built instead.
+    ac_cv_func_strlcpy=no ac_cv_func_strlcat=no \
+    CFLAGS="$flags -fsanitize=fuzzer-no-link" LDFLAGS="$san" \
+        sh "$src/configure" --with-ssl --disable-hardening >configure.log 2>&1 || {
+        tail -n 20 configure.log >&2
+        exit 1
+    }
+fi
+jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+make -j"$jobs" BitchX >build.log 2>&1 || {
+    tail -n 40 build.log >&2
+    exit 1
+}
+
+# The client's main() becomes a function the harness can call.
+rm -rf objects
+mkdir objects
+for object in source/*.o; do
+    case $object in
+    source/wserv.o) ;;
+    *) cp "$object" objects/ ;;
+    esac
+done
+objcopy --redefine-sym main=bitchx_main objects/irc.o
+libs=$(sed -n 's/^LIBS = //p' source/Makefile)
+
+# Nothing may leave the process; see the __wrap_ functions in client.c.
+wrap=
+for name in connect gethostbyname gethostbyaddr getaddrinfo getnameinfo \
+    fork sleep time BX_set_input_prompt; do
+    wrap="$wrap -Wl,--wrap=$name"
+done
+for target in server_line text_clean dcc_offer; do
+    $CC $flags -fsanitize=fuzzer -Wall -fno-strict-aliasing -DHAVE_CONFIG_H -D_GNU_SOURCE \
+        -I"$dir/include" -I"$src/include" \
+        "$src/tests/fuzz/$target.c" "$src/tests/fuzz/client.c" objects/*.o \
+        $wrap $libs -o "$target"
+done
+echo "Built server_line, text_clean and dcc_offer in $dir."

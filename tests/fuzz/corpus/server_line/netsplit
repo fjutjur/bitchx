@@ -1,0 +1,4 @@
+:peer!u@h QUIT :hub.test leaf.test
+:other!u@h QUIT :hub.test leaf.test
+:peer!u@h JOIN #chan
+:hub.test MODE #chan +o peer

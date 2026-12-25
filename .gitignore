@@ -5,6 +5,7 @@
 /config.log
 /config.status
 /config.cache
+/fuzz-build/
 /stamp-h
 /aclocal.m4
 /dll/Makefile
