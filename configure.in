@@ -606,33 +606,6 @@ AC_ARG_WITH(socks,
 AC_MSG_RESULT(no)
 )
 
-dnl Check for CD-ROM support.
-AC_MSG_CHECKING(whether to enable CD-ROM support)
-AC_ARG_ENABLE(cdrom,
-[  --enable-cdrom          Enable CD-ROM support (tested on Linux only)],
-[ case "$enableval" in
-    yes)
-      case "$(uname -s)" in
-        Linux)
-          AC_MSG_RESULT(yes)
-          CD_SRCS="cdrom.c"
-          CD_OBJS="cdrom.o"
-          AC_SUBST(CD_SRCS)
-          AC_SUBST(CD_OBJS)
-          AC_DEFINE(WANT_CD, 1, Define this if you want CD-ROM support.)
-          ;;
-        *)
-          AC_MSG_RESULT(no (cdrom support can currently be enabled on Linux only))
-          ;;
-      esac
-      ;;
-    no)
-      AC_MSG_RESULT(no)
-      ;;
-  esac ],
-AC_MSG_RESULT(no)
-)
-
 dnl Check for dmalloc.
 AC_MSG_CHECKING(whether to enable dmalloc debugging support)
 AC_ARG_ENABLE(debug,
