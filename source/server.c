@@ -297,6 +297,18 @@ void close_unattached_servers(void)
 	}
 }
 
+/* Has any connection been attempted yet?  See server_connect_delay(). */
+static int connect_attempted = 0;
+
+/*
+ * Seconds to wait before a requested connect.  CONNECT_DELAY keeps
+ * reconnects apart, so the first connection has nothing to wait for.
+ */
+static int server_connect_delay(void)
+{
+	return connect_attempted ? get_int_var(CONNECT_DELAY_VAR) : 0;
+}
+
 /*
  * set_server_bits: Sets the proper bits in the fd_set structure according to
  * which servers in the server list have currently active read descriptors.  
@@ -310,7 +322,7 @@ void set_server_bits (fd_set *rd, fd_set *wr, struct timeval *wake_time)
 		if (server_list[i].reconnect > 0)
 		{
 			struct timeval connect_wake_time = server_list[i].connect_time;
-			connect_wake_time.tv_sec += get_int_var(CONNECT_DELAY_VAR);
+			connect_wake_time.tv_sec += server_connect_delay();
 
 			if (time_cmp(wake_time, &connect_wake_time) > 0)
 				*wake_time = connect_wake_time;
@@ -618,7 +630,7 @@ static void	idle_servers (void)
 		/* We were told to reconnect, to avoid recursion. */
 		if (get_server_reconnect(i) > 0)
 		{
-			int connect_delay = get_int_var(CONNECT_DELAY_VAR);
+			int connect_delay = server_connect_delay();
 
 			if (time_since(&server_list[i].connect_time) > connect_delay)
 			{
@@ -1996,6 +2008,8 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 		say("Connecting to refnum %d.  That makes no sense.", refnum);
 		return -1;		/* XXXX */
 	}
+	/* Set even if this attempt fails: the next one is a retry. */
+	connect_attempted = 1;
 #ifndef HAVE_LIBSSL
 	if (get_server_ssl(refnum))
 	{
