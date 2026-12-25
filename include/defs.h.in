@@ -397,9 +397,6 @@
 /* Define BitchX version number here. */
 #undef VERSION_NUMBER
 
-/* Define this if you want CD-ROM support. */
-#undef WANT_CD
-
 /*
  * Define this if you have shlib support and want plugin support in BitchX
  * Note: Not all systems support this.

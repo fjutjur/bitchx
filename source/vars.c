@@ -42,9 +42,6 @@ CVS_REVISION(vars_c)
 void add_tcl_vars(void);
 
 
-#ifdef WANT_CD
-#include "cdrom.h"
-#endif
 #ifdef TRANSLATE
 #include "translat.h"
 #endif
@@ -147,11 +144,7 @@ static	IrcVariable irc_variable[] =
 	{ "CDCC_FLOOD_RATE",0,		INT_TYPE_VAR,	DEFAULT_CDCC_FLOOD_RATE,NULL, NULL, 0, VF_BITCHX  },
 	{ "CDCC_PROMPT",0,		STR_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX },
 	{ "CDCC_SECURITY",0,		STR_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX  },
-#ifdef WANT_CD
-	{ "CD_DEVICE",0,		STR_TYPE_VAR,	0, NULL, set_cd_device, 0, VF_BITCHX },
-#else
-	{ "CD_DEVICE",0,		STR_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX },
-#endif
+	{ "CD_DEVICE",0,		STR_TYPE_VAR,	0, NULL, NULL, 0, VF_NO_SAVE },
 	{ "CHANGE_NICK_ON_KILL",0,	BOOL_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX },
 	{ "CHANMODE",0,			STR_TYPE_VAR,	0, NULL, NULL, 0, VF_BITCHX },
 	{ "CHANNEL_NAME_WIDTH",0,	INT_TYPE_VAR,	DEFAULT_CHANNEL_NAME_WIDTH, NULL, BX_update_all_status, 0, 0 },
@@ -690,9 +683,6 @@ void init_variables()
 	set_string_var(HELP_PATH_VAR, s);
 	new_free(&s);
 
-#ifdef WANT_CD
-	set_cd_device(current_window, "/dev/cdrom", 0);
-#endif
 	set_string_var(OPER_MODES_VAR, DEFAULT_OPERMODE);	
 
 	set_string_var(MANGLE_INBOUND_VAR, NULL);
