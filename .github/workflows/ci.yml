@@ -44,6 +44,11 @@ jobs:
       - name: Warning gate self-test
         run: python3 ci/warning_baseline.py self-test
 
+      - name: configure matches configure.in
+        run: |
+          sudo apt-get install -y autoconf
+          sh ci/configure_check.sh
+
       - name: Configure and build
         run: sh ci/build.sh
 

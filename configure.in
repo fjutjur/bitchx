@@ -2,12 +2,24 @@ dnl configure.in for BitchX 1.0
 dnl Copyright (c) 1999-2001 David Walluck
 dnl All rights reserved.
 
-AC_PREREQ(2.59)
+dnl After changing this file or macros/*.m4, run "autoconf && autoheader"
+dnl here and commit configure and include/defs.h.in with the change.  CI
+dnl compares them with the output of Autoconf 2.71 (ci/configure_check.sh).
+AC_PREREQ([2.71])
 AC_INIT
+m4_include([macros/check_declaration.m4])
+m4_include([macros/plugins.m4])
+m4_include([macros/pluginsupport.m4])
+m4_include([macros/sanity.m4])
+m4_include([macros/shlib.m4])
 AC_CONFIG_SRCDIR([$srcdir/source/irc.c])
 topdir="`pwd`"
 AC_SUBST(topdir)
 AC_CONFIG_HEADERS(include/defs.h)
+
+dnl Autoconf 2.60 moved the default mandir to share/man.  Keep PREFIX/man,
+dnl so that an upgrade replaces the installed manual page.
+test x"$mandir" = x'${datarootdir}/man' && mandir='${prefix}/man'
 
 _VERSION_="BitchX"
 RELEASE_TAG="bitchx-1.2.1"
@@ -35,8 +47,12 @@ fi
 AC_SUBST(MAKE)
 AC_PROG_MAKE_SET
 AC_PROG_GCC_TRADITIONAL
-AC_ISC_POSIX
-AC_AIX
+dnl Not AC_AIX: it now defines _GNU_SOURCE and more on every system.
+AH_VERBATIM([_ALL_SOURCE],
+[/* AIX hides much of its headers without this. */
+#if defined(_AIX) && !defined(_ALL_SOURCE)
+# define _ALL_SOURCE
+#endif])
 AC_PROG_AWK
 
 dnl Enable -fno-strict-aliasing, if the compiler supports it.
@@ -44,10 +60,10 @@ dnl Hopefully this is a temporary measure, until the code can be fixed.
 AC_MSG_CHECKING(whether compiler understands -fno-strict-aliasing)
 old_CFLAGS="$CFLAGS"
 CFLAGS="$CFLAGS -fno-strict-aliasing"
-AC_TRY_COMPILE([],[],
-  AC_MSG_RESULT(yes),
-  AC_MSG_RESULT(no) 
-  CFLAGS="$old_CFLAGS")
+AC_COMPILE_IFELSE([AC_LANG_PROGRAM([], [])],
+  [AC_MSG_RESULT(yes)],
+  [AC_MSG_RESULT(no)
+  CFLAGS="$old_CFLAGS"])
 
 dnl Checks for libraries.
 AC_CHECK_LIB(sun, getpwnam, LIBS="-lsun $LIBS",)
@@ -90,7 +106,6 @@ AC_CHECK_DECLS([strsignal, sys_siglist, _sys_siglist], , ,
 #include <signal.h>])
 
 dnl Checks for typedefs, structures, and compiler characteristics.
-AC_PROG_CC_STDC
 AC_C_CONST
 AC_TYPE_UID_T
 AC_C_INLINE
@@ -100,7 +115,10 @@ AC_TYPE_PID_T
 AC_TYPE_SIZE_T
 dnl The old signal() probe redeclares it with no arguments under C23.
 AC_DEFINE(RETSIGTYPE, void, Define as the return type of signal handlers.)
-AC_HEADER_TIME
+dnl AC_HEADER_TIME is obsolete: both headers can be included everywhere.
+if test x"$ac_cv_header_sys_time_h" = x"yes"; then
+  AC_DEFINE(TIME_WITH_SYS_TIME, 1, Define to 1 to include both <sys/time.h> and <time.h>.)
+fi
 
 AC_CHECK_TYPES([socklen_t], [], [], [
 AC_INCLUDES_DEFAULT
@@ -108,11 +126,11 @@ AC_INCLUDES_DEFAULT
 #include <sys/socket.h>
 #endif])
 
-AC_CHECK_SIZEOF(unsigned int, 4)
+AC_CHECK_SIZEOF(unsigned int)
 if test x"$ac_cv_sizeof_unsigned_int" = x"4"; then
   AC_DEFINE(UNSIGNED_INT32, 1, Define this if an unsigned int is 32 bits.)
 else
-  AC_CHECK_SIZEOF(unsigned long, 4)
+  AC_CHECK_SIZEOF(unsigned long)
   if test x"$ac_cv_sizeof_unsigned_long" = x"4"; then
     AC_DEFINE(UNSIGNED_LONG32, 1, Define this if an unsigned long is 32 bits.)
   else
@@ -171,7 +189,7 @@ if test x"$bx_cv_lib_resolver" != x"not found"; then
 	AC_MSG_CHECKING([for the iphlpapi library])
 	OLDLIBS="$LIBS"
 	LIBS="-liphlpapi $LIBS"
-	AC_LINK_IFELSE([[
+	AC_LINK_IFELSE([AC_LANG_SOURCE([[
 	#define WIN32_LEAN_AND_MEAN
 	#include <windows.h>
 	#include <iphlpapi.h>
@@ -181,7 +199,7 @@ if test x"$bx_cv_lib_resolver" != x"not found"; then
 		ULONG buflen;
 		GetNetworkParams(0, &buflen);
 		return buflen;
-	}]], [
+	}]])], [
 	AC_MSG_RESULT(yes)
 	AC_DEFINE(HAVE_LIBIPHLPAPI, 1, [Define to 1 if you have the Windows iphlpapi library])
 	],[
@@ -207,13 +225,6 @@ AC_CHECK_FUNC(connect,,
   AC_CHECK_LIB(socket, connect, LIBS="-lsocket $LIBS",))
 AC_CHECK_FUNC(inet_aton, AC_DEFINE(HAVE_INET_ATON, 1, Define this if inet_aton is in the system), AC_CHECK_LIB(resolv, inet_aton, LIBS="-lresolv $LIBS" ; AC_DEFINE(HAVE_INET_ATON, 1, Define this if inet_aton is in the system.),))
 
-dnl Checking this produces a warning from autoconf.
-if test x"$cross_compiling" = x"no"; then
-  AC_FUNC_SETVBUF_REVERSED
-else
-  AC_MSG_RESULT(cross-compiling - assuming setvbuf params are not reversed)
-fi
-
 dnl Select the socket API by linking, not with an alarm-driven probe:
 dnl that also works when cross-compiling.
 AC_CACHE_CHECK([for non-blocking type], [ac_cv_non_blocking_type], [
@@ -224,12 +235,12 @@ AC_CACHE_CHECK([for non-blocking type], [ac_cv_non_blocking_type], [
       bsd) bx_nonblock_code='return fcntl(0, F_SETFL, O_NDELAY);' ;;
       sysv) bx_nonblock_code='int enabled = 1; return ioctl(0, FIONBIO, &enabled);' ;;
     esac
-    AC_TRY_LINK([
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
-], [$bx_nonblock_code], [ac_cv_non_blocking_type=$bx_nonblock_type; break], [])
+]], [$bx_nonblock_code])], [ac_cv_non_blocking_type=$bx_nonblock_type; break], [])
   done
 ])
 case "$ac_cv_non_blocking_type" in

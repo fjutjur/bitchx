@@ -275,7 +275,9 @@ The suite has run on Linux x86_64 with glibc.  CI builds with GCC and
 Clang, compares warnings with each compiler's baseline and runs make
 check.  Both jobs use --with-ssl and allow skips.  Check the summary
 for missing translation tables and unavailable network namespaces.
-IPv6 and plugin builds are outside this matrix.
+IPv6 and plugin builds are outside this matrix.  CI also runs
+ci/configure_check.sh, which fails when configure or include/defs.h.in
+is not what Autoconf 2.71 makes from configure.in and macros/*.m4.
 
 The following checks depend on the platform and installed tools.
 
