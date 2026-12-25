@@ -9,7 +9,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-─── FJUTJUR-2.4.2 (unreleased) ────────────────────────────── ── ─ ─
+─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─
  Security
 
  - CDCC: while packs were offered, another user's CDCC RESUME request
@@ -43,6 +43,8 @@ behavior.
    can no longer look inside items such as %C.
  - A queued local /CDCC RESUME resends the pack, as it does when it is
    not queued.
+ - The tag is not signed with the key in doc/release-signers.  See
+   doc/source-archive.txt.
 
 ─── FJUTJUR-2.4.1 (2026-12-20) ────────────────────────────── ── ─ ─
  Fixed
