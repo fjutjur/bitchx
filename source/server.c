@@ -114,11 +114,6 @@ unsigned long next_server_slot_stamp(void)
 
 	extern	int
 		dgets_errno;
-	int	identd = -1;
-
-#if defined(__CYGWIN__) || defined(WANT_IDENTD)
-	int	already_identd = 0;
-#endif
 
 /* link look and map commands */
 irc_server *map = NULL;
@@ -239,11 +234,6 @@ void	BX_close_server (int cs_index, char *message)
 	if (server_list[cs_index].read > -1)
 		new_close(server_list[cs_index].read);
 	server_list[cs_index].write = server_list[cs_index].read = -1;
-	if (identd != -1)
-		set_socketflags(identd, 0);
-#if defined(WANT_IDENTD)
-	already_identd = 0;
-#endif
 }
 
 int close_all_servers(char *message)
@@ -1980,8 +1970,6 @@ noidentwd:
 	new_open(new_des);
 	server_list[from_server].operator = 0;
 	
-	if (identd != -1)
-		set_socketflags(identd, now);
 	return 0;
 }
 
@@ -3730,93 +3718,6 @@ BUILT_IN_COMMAND(evalserver)
 		parse_line(NULL, args, subargs, 0, 0, 1);
 		from_server = old_server;
 	}
-}
-
-#if defined(__CYGWIN__) || defined(WANT_IDENTD)
-
-/* RFC 1413 request: two decimal port numbers separated by a comma. */
-static int identd_ports(const char *input, unsigned int *local, unsigned int *remote)
-{
-	unsigned int *ports[2] = { local, remote };
-	char *end;
-	unsigned long value;
-	int i;
-
-	for (i = 0; i < 2; i++)
-	{
-		while (*input == ' ' || *input == '\t')
-			input++;
-		if (*input < '0' || *input > '9')
-			return 0;
-		errno = 0;
-		value = strtoul(input, &end, 10);
-		if (errno || value < 1 || value > 65534)
-			return 0;
-		*ports[i] = (unsigned int)value;
-		input = end;
-		while (*input == ' ' || *input == '\t')
-			input++;
-		if (i == 0 && *input++ != ',')
-			return 0;
-	}
-	while (*input == '\r' || *input == '\n' || *input == ' ' || *input == '\t')
-		input++;
-	return *input == '\0';
-}
-
-void identd_read(int s)
-{
-char buffer[100];
-unsigned int lport = 0, rport = 0;
-int received;
-
-	already_identd++;
-	received = recv(s, buffer, sizeof(buffer)-1, 0);
-	if (received <= 0)
-	{
-		put_it("ERROR in identd request");
-		close_socketread(s);
-		already_identd = 0;
-		return;
-	}
-	/* recv does not terminate strings.  Reject full (possibly truncated)
-	 * requests and embedded NULs before parsing. */
-	if (received < (int)sizeof(buffer) - 1 && !memchr(buffer, '\0', received))
-	{
-		buffer[received] = '\0';
-		if (identd_ports(buffer, &lport, &rport))
-		{
-			/* Bound username even if its array lost its terminator. */
-			dcc_printf(s, "%u , %u : USERID : UNIX : %.*s\r\n", lport, rport, NAME_LEN, username);
-			set_socketflags(identd, now);
-		}
-	}
-	close_socketread(s);
-}
-
-void identd_handler(int s)
-{
-struct  sockaddr_in     remaddr;
-socklen_t sra = sizeof(struct sockaddr_in);
-int sock = -1;
-	if ((sock = my_accept(s, (struct sockaddr *) &remaddr, &sra)) > -1)
-	{
-		add_socketread(sock, s, 0, inet_ntoa(remaddr.sin_addr), identd_read, NULL);
-		add_sockettimeout(sock, 20, NULL);
-	}
-}
-
-#endif
-
-void start_identd(void)
-{
-#if defined(__CYGWIN__) || defined(WANT_IDENTD)
-int sock = -1;
-unsigned short port = 113;
-	if ((sock = connect_by_number(NULL, &port, SERVICE_SERVER, PROTOCOL_TCP, 1)) > -1)
-		add_socketread(sock, port, 0, NULL, identd_handler, NULL);
-	identd = sock;
-#endif
 }
 
 void set_server_recv_nick(int server, const char *nick)

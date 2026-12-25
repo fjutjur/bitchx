@@ -129,7 +129,7 @@ for layout and colour.  The test does not compare individual colours.
  - Parsing of hostile input: network_regression (malformed and overlong
    server lines, ANSI expansion), channel_state_duplicates (a NICK onto
    a listed nick, a mask repeated in 367 or 348 replies), display-boundaries (screen and UTF-8
-   width code), identd-request, test_sasl, ban_masks (ban masks
+   width code), test_sasl, ban_masks (ban masks
    made from hostile nicks, users and hosts), botlink_args (bot link
    handlers), help_pager.py and help_show (/EHELP and show_help()),
    chelp_index (the /BHELP and $help() files with and without topics,
@@ -280,8 +280,8 @@ IPv6 and plugin builds are outside this matrix.
 The following checks depend on the platform and installed tools.
 
  - Fixtures that link one client object need the linker's --gc-sections.
-   Without it (macOS) chelp_index, display-boundaries, identd-request,
-   test_sasl, checkpass, ltoa, help_show, translation_table, splitw,
+   Without it (macOS) chelp_index, display-boundaries, test_sasl,
+   checkpass, ltoa, help_show, translation_table, splitw,
    uzfopen_fd, numsort_order, sort_words, nonblocking and
    test_tls_policy are skipped.  uzfopen_fd also needs the linker's
    --wrap option.
