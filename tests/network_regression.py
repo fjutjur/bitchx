@@ -53,7 +53,11 @@ class Client:
         self.reader.start()
         self.connection = None
         try:
+            # The client makes its first connection CONNECT_DELAY seconds
+            # after it starts.  Only that one is hurried.
+            self.command("/set CONNECT_DELAY 0")
             self.connection, _ = self.listener.accept()
+            self.command("/set CONNECT_DELAY 1")
             self.connection.settimeout(0.2)
             self.server_reader = threading.Thread(target=self._read_wire, daemon=True)
             self.server_reader.start()

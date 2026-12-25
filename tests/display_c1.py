@@ -62,7 +62,10 @@ class Session:
         self.connection = None
         self.returncode = None
         try:
+            # The first connection otherwise waits CONNECT_DELAY seconds.
+            self.type("/set CONNECT_DELAY 0")
             self.connection, _ = self.listener.accept()
+            self.type("/set CONNECT_DELAY 1")
             self.connection.setblocking(False)
             self.pump(lambda: b"USER " in self.wire)
             self.send(b":test.local 001 bxreview :Welcome\r\n"
