@@ -9,6 +9,12 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.5.0 (unreleased) ────────────────────────────── ── ─ ─
+ Changed
+
+ - The first connection starts at once.  It used to wait CONNECT_DELAY
+   (one second by default), which now applies only to later connects.
+
 ─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─
  Security
 
