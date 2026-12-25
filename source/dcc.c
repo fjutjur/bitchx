@@ -1578,6 +1578,8 @@ static void dcc_resend_offer(const struct dcc_offer *offer, int server)
 	unsigned long tdcc = 0;
 	DCC_int *n;
 	int autoget = 0;
+	int autoresume = get_int_var(DCC_AUTORESUME_VAR);
+	struct stat sb;
 	char *fullname = NULL;
 
 	if (*offer->type == 'T') 
@@ -1597,6 +1599,14 @@ static void dcc_resend_offer(const struct dcc_offer *offer, int server)
 	fullname = dcc_fullname(n->filename);
 	autoget = do_autoget(offer->nick, n->filesize);
 
+	/* The peer chose the name.  Adding to a file that is already there
+	 * takes DCC_AUTORESUME, as for SEND; without it, ask the user. */
+	if (autoget && fullname && !autoresume && lstat(fullname, &sb) == 0)
+	{
+		autoget = 0;
+		put_it("%s", convert_output_format("$G %RDCC%n Warning: File $0- exists: not accepted automatically", "%s", fullname));
+	}
+
 	n->dccnum = ++dcc_count;
 	add_dcc_pending(n, Ctype|DCC_OFFER|tdcc, start_dcc_get);
 
@@ -1609,7 +1619,7 @@ static void dcc_resend_offer(const struct dcc_offer *offer, int server)
 				convert_output_format("$G %RDCC%n Auto-accepting $0 of file %C$2-%n from %K[%C$1%K]",
 					"%s %s %s", dcc_type_name(Ctype, tdcc), offer->nick, n->filename));
 		}
-		if ((n->file = bx_open_download(fullname, O_CREAT | O_APPEND)) >= 0)
+		if ((n->file = bx_open_download(fullname, O_CREAT | O_APPEND | (autoresume ? 0 : O_EXCL))) >= 0)
 		{
 			if ((new = dcc_create(offer->nick, n->filename, NULL, n->filesize, 0, Ctype, DCC_OFFER|tdcc, start_dcc_get)))
 				new->blocksize = dcc_clamp_blocksize(get_int_var(DCC_BLOCK_SIZE_VAR));
