@@ -36,6 +36,13 @@ that matter:
                         hardening flags; see doc/fjutjur.txt.
  --prefix=DIR           installation prefix, default /usr/local.
 
+configure is generated and checked in, so building does not need
+Autoconf. After changing configure.in or macros/*.m4, run
+
+     autoconf && autoheader
+
+with Autoconf 2.71 and commit configure and include/defs.h.in too.
+
 configure can also be run in a separate build directory, from a source
 tree that has not been configured:
 
