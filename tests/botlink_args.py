@@ -39,6 +39,9 @@ class BotLink(unittest.TestCase):
     def setUp(self):
         self.client = Client()
         self.addCleanup(self.client.close)
+        # the partyline is only open in bot mode, with a password
+        self.client.command("/set BOT_PASSWD sesame")
+        self.client.command("/set BOT_MODE ON")
         self.a = self.offered("bot", "peera")
         self.b = self.offered("bot", "peerb")
         self.client.barrier("linked")
@@ -102,7 +105,7 @@ class BotLink(unittest.TestCase):
     def test_partyline_user_without_userhost(self):
         # No USERHOST reply is ever sent, so the chat has no user@host.
         chat = self.offered("chat", "peerc")
-        chat.send(b".chat")
+        chat.send(b".chat sesame")
         chat.read_until(b"TwilightZone")
         self.b.read_until(b"join bxreview peerc 0\n")
         self.a.send(b"who asker bxreview 0")
@@ -136,7 +139,7 @@ class BotLink(unittest.TestCase):
         sock, _ = listener.accept()
         self.addCleanup(sock.close)
         chat = Peer(sock)
-        chat.send(b".chat")
+        chat.send(b".chat sesame")
         chat.read_until(b"TwilightZone")
         c.barrier("on-partyline")
         before = len(c.received)

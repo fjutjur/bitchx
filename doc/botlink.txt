@@ -165,13 +165,15 @@ e) Finishing touches..
 (3) Using the partyline
 
 To join the partyline, start a dcc chat with one of the bots. After the
-DCC is connected, type .chat   into the DCC to join the partyline. You
+DCC is connected, type .chat <password> into the DCC to join the
+partyline (BOT_MODE must be ON; the password is yours in the bot's
+userlist, or its BOT_PASSWD). You
 can then talk to any other people already there, and use the available
 commands in the DCC:
 
 	.act <action>           - sends <action> to chat line
 	.boot <nick> <msg>      - boot <nick> from network
-	.chat                   - once a dcc is started send .chat to enter
+	.chat <password>        - once a dcc is started send .chat to enter
 	                          the party line
 	.cmsg <nick> <msg>      - sends <msg> to <nick> in chat
 	.echo                   - toggle echo back to you on/off

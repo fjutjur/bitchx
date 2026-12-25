@@ -241,6 +241,8 @@ def partyline():
     """Plaintext BOT link and partyline chats: a join reaches the bot and
     the other chats, .whom answers and asks the bot, /csay reaches both."""
     c = start_client()
+    c.command("/set BOT_PASSWD sesame")
+    c.command("/set BOT_MODE ON")
     socks = []
     try:
         listener, port = chat_listener()
@@ -261,7 +263,7 @@ def partyline():
         socks.append(conn)
         chat = Stream(conn)
         wait_output(c, b"DCC-CONNECTED peer CHAT")
-        conn.sendall(b".chat\n")
+        conn.sendall(b".chat sesame\n")
         chat.expect(b"TwilightZone")
         bot.expect(b"join bxreview peer 0")
 
@@ -270,7 +272,7 @@ def partyline():
         conn = socket.create_connection(("127.0.0.1", int(line.rstrip(b"\x01").split()[-1])), timeout=5)
         socks.append(conn)
         party = Stream(conn)
-        conn.sendall(b".chat\n")
+        conn.sendall(b".chat sesame\n")
         party.expect(b"TwilightZone")
         chat.expect(b"peerc")                   # chanout_but()
         conn.sendall(b".whom\n")
@@ -436,6 +438,8 @@ def fanout_not_reading():
     and the other member, which reads every batch before the next is
     sent, are still served."""
     c = watched_client()
+    c.command("/set BOT_PASSWD sesame")
+    c.command("/set BOT_MODE ON")
     socks = []
     try:
         c.command("/on ^DCC_LOST * {echo $toupper(dcc-lost) $*}")
@@ -443,10 +447,10 @@ def fanout_not_reading():
         socks.append(bot)
         stuck = stuck_peer(c, "CHAT", "stuck", "accepted")
         socks.append(stuck)
-        stuck.sendall(b".chat\n")
+        stuck.sendall(b".chat sesame\n")
         member = Stream(stuck_peer(c, "CHAT", "member", "accepted", rcvbuf=None))
         socks.append(member.sock)
-        member.sock.sendall(b".chat\n")
+        member.sock.sendall(b".chat sesame\n")
         member.expect(b"TwilightZone")
         for batch in range(250):
             bot.sendall(b"".join(b"chan otherbot 0 who@otherbot %03d%03d%s\n" % (batch, i, b"y" * 400)
@@ -473,6 +477,8 @@ def pending_offer_kept():
     the listener of a pending /dcc bot offer.  That write fails, but must
     not end the offer: it can still be accepted afterwards."""
     c = watched_client()
+    c.command("/set BOT_PASSWD sesame")
+    c.command("/set BOT_MODE ON")
     socks = []
     try:
         c.command("/dcc bot peerbot")
@@ -480,7 +486,7 @@ def pending_offer_kept():
         port = int(line.rstrip(b"\x01").split()[-1])
         member = Stream(stuck_peer(c, "CHAT", "member", "accepted"))
         socks.append(member.sock)
-        member.sock.sendall(b".chat\n")
+        member.sock.sendall(b".chat sesame\n")
         member.expect(b"TwilightZone")
         member.sock.sendall(b".whom\n")
         member.expect(b"member")

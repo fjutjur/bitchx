@@ -704,7 +704,7 @@ int cmd_cmsg(int idx, char *par)
 		}
 		if (!s1) return TCL_OK;
 		s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1);
-		if (s) 
+		if (s && (s->flags & DCC_BOTCHAT))	/* partyline only */
 			dcc_printf(s->is_read, "[%s@%s] %s\n", s1->server, user?user:get_server_nickname(from_server), par);
 		else
 			tandout_but(idx, "privmsg %s %s@%s %s\n", nick, s1->server, user?user:get_server_nickname(from_server), par);
@@ -850,7 +850,13 @@ char *pass = NULL;
 		DCC_int *n;
 		n = (DCC_int *)s->info;
 		pass = next_arg(par, &par);
-		if (get_int_var(BOT_MODE_VAR))
+		/* Accepting a chat is not an invitation to the partyline. */
+		if (!get_int_var(BOT_MODE_VAR))
+		{
+			dcc_printf(idx, "The partyline is not open\n");
+			return TCL_OK;
+		}
+		else
 		{
 			char *main_pass;
 			int got_it = 0;
