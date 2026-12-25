@@ -621,6 +621,93 @@ static void justify_status(Window *win, char *buffer, size_t buffer_size)
 	new_free(&str);
 }
 
+/*
+ * STATUS_DOES_EXPANDOS runs the status line through the script expander.
+ * Only the user's own text may go there.  Whatever can hold text from the
+ * network (channel, topic, nicks, server names...) is kept aside, with a
+ * mark in its place, and put back once the expansion is done.
+ */
+#define STATUS_MARK '\036'
+
+struct status_held {
+	char	**value;
+	int	count;
+};
+
+/* Is this what the user typed in a /SET or /WINDOW, and nothing else? */
+static int status_is_user_text(char *(*func)(Window *))
+{
+	size_t	i;
+
+	if (func == status_insert_mode || func == status_overwrite_mode ||
+	    func == status_oper || func == status_chanop ||
+	    func == status_halfop || func == status_voice ||
+	    func == status_windowspec)
+		return 1;
+	for (i = 0; i < NUMBER_OF_EXPANDOS; i++)
+		if (status_expandos[i].callback_function == func)
+			return status_expandos[i].map > 0 ||
+				isdigit((unsigned char)status_expandos[i].key) ||
+				strchr("UXYZ", status_expandos[i].key) != NULL;
+	return 0;
+}
+
+static void status_add(char *line, size_t size, struct status_held *held,
+	char *(*func)(Window *), const char *value)
+{
+	char	mark[32];
+
+	if (status_is_user_text(func))
+	{
+		strlcat(line, value, size);
+		return;
+	}
+	if (!*value)
+		return;
+	snprintf(mark, sizeof mark, "%c%d%c", STATUS_MARK, held->count, STATUS_MARK);
+	/* half a mark would show up as text */
+	if (strlen(line) + strlen(mark) >= size)
+		return;
+	strlcat(line, mark, size);
+	RESIZE(held->value, char *, held->count + 1);
+	held->value[held->count++] = m_strdup(value);
+}
+
+/* Expand line, then put the held values back.  Frees them. */
+static void status_expand(char *line, size_t size, struct status_held *held)
+{
+	int	af = 0, i;
+	size_t	pos = 0;
+	char	*str = expand_alias(line, empty_string, &af, NULL);
+	const char *ptr = str;
+
+	while (*ptr && pos < size - 1)
+	{
+		if (*ptr == STATUS_MARK && isdigit((unsigned char)ptr[1]))
+		{
+			char	*end;
+			unsigned long n = strtoul(ptr + 1, &end, 10);
+
+			if (*end == STATUS_MARK && n < (unsigned long)held->count)
+			{
+				size_t room = size - pos;
+				size_t len = strlcpy(line + pos, held->value[n], room);
+
+				pos += len < room ? len : room - 1;
+				ptr = end + 1;
+				continue;
+			}
+		}
+		line[pos++] = *ptr++;
+	}
+	line[pos] = 0;
+	new_free(&str);
+	for (i = 0; i < held->count; i++)
+		new_free(&held->value[i]);
+	new_free((char **)&held->value);
+	held->count = 0;
+}
+
 void make_status(Window *win)
 {
 	char buffer[BIG_BUFFER_SIZE + 1];
@@ -652,7 +739,37 @@ void make_status(Window *win)
 		else
 			len = 0;
 		str = &buffer[len];                                        
-		snprintf(str, BIG_BUFFER_SIZE - 1, 
+		if (get_int_var(STATUS_DOES_EXPANDOS_VAR))
+		{
+			/*
+			 * If the user wants us to, pass the status bar through the
+			 * expander to pick any variables/function calls.
+			 * This is horribly expensive, but what do i care if you
+			 * want to waste cpu cycles? ;-)
+			 */
+			struct status_held held = { NULL, 0 };
+			const char *f = win->wset->status_format[line];
+			size_t pos = len;
+
+			/* convert_format() leaves no % but the "%s" of each value */
+			for (i = 0, buffer[pos] = 0; *f && pos < sizeof buffer - 1; )
+			{
+				if (f[0] == '%' && f[1] == 's' && i < MAX_FUNCTIONS)
+				{
+					status_add(buffer, sizeof buffer, &held,
+						win->status_func[line][i], func_value[i]);
+					i++;
+					f += 2;
+					pos = strlen(buffer);
+					continue;
+				}
+				buffer[pos++] = *f++;
+				buffer[pos] = 0;
+			}
+			status_expand(buffer, sizeof buffer, &held);
+		}
+		else
+			snprintf(str, BIG_BUFFER_SIZE - 1, 
 			win->wset->status_format[line],
 			func_value[0], func_value[1], func_value[2],
 			func_value[3], func_value[4], func_value[5],
@@ -673,21 +790,6 @@ void make_status(Window *win)
 			 *  after a %>
 			 *  it's also more efficient.
 			 */
-
-		/*
-		 * If the user wants us to, pass the status bar through the
-		 * expander to pick any variables/function calls.
-		 * This is horribly expensive, but what do i care if you
-		 * want to waste cpu cycles? ;-)
-		 */
-		if (get_int_var(STATUS_DOES_EXPANDOS_VAR))
-		{
-			int  af = 0;
-
-			str = expand_alias(buffer, empty_string, &af, NULL);
-			strlcpy(buffer, str, sizeof buffer);
-			new_free(&str);
-		}
 
 		justify_status(win, buffer, sizeof buffer);
 
@@ -733,6 +835,8 @@ char *stat_convert_format(Window *win, char *form)
 	int map, key, i, pos = 0;
 	char *ptr = form;
 	char buffer[2 * BIG_BUFFER_SIZE + 1];
+	int expandos = get_int_var(STATUS_DOES_EXPANDOS_VAR);
+	struct status_held held = { NULL, 0 };
 
 	if (!form || !*form)
 		return m_strdup(empty_string);	
@@ -772,7 +876,12 @@ char *stat_convert_format(Window *win, char *form)
 			if (status_expandos[i].map != map || status_expandos[i].key != key)
 				continue;
 			buffer[pos] = 0;
-			strlcat(buffer, status_expandos[i].callback_function(win), sizeof buffer);
+			if (expandos)
+				status_add(buffer, sizeof buffer, &held,
+					status_expandos[i].callback_function,
+					status_expandos[i].callback_function(win));
+			else
+				strlcat(buffer, status_expandos[i].callback_function(win), sizeof buffer);
 			pos = strlen(buffer);
 			break;
 		}
@@ -780,16 +889,12 @@ char *stat_convert_format(Window *win, char *form)
 
 	buffer[pos] = 0;
 
-	if (get_int_var(STATUS_DOES_EXPANDOS_VAR))
+	if (expandos)
 	{
-		int  af = 0;
-		char *stuff;
 		Window *old = current_window;
 
 		current_window = win;
-		stuff = expand_alias(buffer, empty_string, &af, NULL);
-		strlcpy(buffer, stuff, sizeof buffer);
-		new_free(&stuff);
+		status_expand(buffer, sizeof buffer, &held);
 		current_window = old;
 	}
 
@@ -925,12 +1030,6 @@ static  char	my_buffer[MY_BUFFER+1];
 		mode = get_channel_mode(window->current_channel,window->server);
 		if (mode && *mode && window->wset->mode_format)
 		{
-			if (get_int_var(STATUS_DOES_EXPANDOS_VAR))
-			{
-				char *mode2 = alloca(strlen(mode) * 2 + 1);
-				double_quote(mode, "$", mode2);
-				mode = mode2;
-			}
 			snprintf(my_buffer, MY_BUFFER, window->wset->mode_format, mode);
 		}
 		else
@@ -1198,11 +1297,8 @@ static	char	*status_topic (Window *window)
 			char *t;
 			if ((t = chan->topic))
 			{
-				char *t2 = alloca(strlen(t) * 2 + 1 );
-				if (get_int_var(STATUS_DOES_EXPANDOS_VAR))
-					double_quote(t, "()[]$\"", t2);
-				else
-					strcpy(t2, t);
+				char *t2 = alloca(strlen(t) + 1);
+				strcpy(t2, t);
 				snprintf(my_buffer, sizeof my_buffer, window->wset->topic_format, stripansicodes(t2));
 			}
 			else
