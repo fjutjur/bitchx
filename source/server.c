@@ -1179,59 +1179,51 @@ void server_lag_reply(int s, unsigned long cookie, struct timeval lag_recv, stru
 }	
 
 /*
- * find_in_server_list: given a server name, this tries to match it against
- * names in the server list, returning the index into the list if found, or
- * -1 if not found 
- */
-/*
  * Set while /server -SSL looks up the name typed: only an exact match,
  * as the certificate is checked against the entry's name.
  */
 int server_match_exact = 0;
 
-extern	int	BX_find_in_server_list (char *server, int port)
+/*
+ * lookup_server_name: index of the entry whose name (or, with claimed set,
+ * the name the server gave for itself) is the one given.  An exact match
+ * anywhere in the list comes before a name that only starts the same way.
+ * Returns -1 if there is none.
+ */
+static int lookup_server_name(const char *server, int port, int claimed)
 {
-	int	i,
-		len, hintfound = -1;
-	
-	len = strlen(server);
+	int	i, hintfound = -1;
+	size_t	len = strlen(server);
 
 	for (i = 0; i < number_of_servers; i++)
 	{
+		const char *name = claimed ? server_list[i].itsname : server_list[i].name;
+
+		if (!name)
+			continue;
 		if (port && server_list[i].port && port != server_list[i].port && port != -1)
 			continue;
-
-		if (server_match_exact)
-		{
-			if (!my_stricmp(server, server_list[i].name))
-				return i;
-			continue;
-		}
-
-		/*
-		 * Try to avoid unnecessary string compares. Only compare
-		 * the first part of the string if there's not already a
-		 * possible match set in "hintfound". This enables us to
-		 * search for an exact match even if there's already a
-		 * fuzzy-match, without having to compare twice.
-		 */
-		if ((-1 != hintfound) || !my_strnicmp(server, server_list[i].name, len))
-		{
-			if (!my_stricmp(server, server_list[i].name))
-				return i;
-			else if (-1 == hintfound)
-				hintfound = i;
-		}
-		else if (server_list[i].itsname && ((-1 != hintfound) ||
-			!my_strnicmp(server, server_list[i].itsname, len)))
-		{
-			if (!my_stricmp(server, server_list[i].itsname))
-				return i;
-			else if (-1 == hintfound)
-				hintfound = i;
-		}
+		if (!my_stricmp(server, name))
+			return i;
+		if (hintfound == -1 && !server_match_exact && !my_strnicmp(server, name, len))
+			hintfound = i;
 	}
-	return (hintfound);
+	return hintfound;
+}
+
+/*
+ * find_in_server_list: given a server name, this tries to match it against
+ * names in the server list, returning the index into the list if found, or
+ * -1 if not found.  Falls back to the names servers claim for themselves, so
+ * it must not choose where to connect: use lookup_server_name() for that.
+ */
+extern	int	BX_find_in_server_list (char *server, int port)
+{
+	int	i = lookup_server_name(server, port, 0);
+
+	if (i == -1 && !server_match_exact)
+		i = lookup_server_name(server, port, 1);
+	return i;
 }
 
 /*
@@ -1318,7 +1310,7 @@ int 	BX_find_server_refnum (char *server, char **rest)
 		 * server number.  Do not invent a plaintext entry on port 6667. */
 		old_match = server_match_exact;
 		server_match_exact = ssl;
-		refnum = find_in_server_list(server, 0);
+		refnum = lookup_server_name(server, 0, 0);
 		server_match_exact = old_match;
 		if (refnum >= 0)
 			port = server_list[refnum].port;
@@ -1346,7 +1338,7 @@ int 	BX_find_server_refnum (char *server, char **rest)
 void 	BX_add_to_server_list (char *server, int port, char *password, char *nick, char *snetwork, int ssl, int overwrite)
 {
 extern int default_swatch;
-	if ((from_server = find_in_server_list(server, port)) == -1)
+	if ((from_server = lookup_server_name(server, port, 0)) == -1)
 	{
 		from_server = number_of_servers++;
 		RESIZE(server_list, Server, number_of_servers+1);
@@ -1403,8 +1395,6 @@ extern int default_swatch;
 					new_free(&(server_list[from_server].d_nickname));
 			}
 		}
-		if (strlen(server) > strlen(server_list[from_server].name))
-			malloc_strcpy(&(server_list[from_server].name), server);
 	}
 }
 
