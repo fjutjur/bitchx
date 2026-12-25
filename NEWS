@@ -43,8 +43,6 @@ behavior.
    can no longer look inside items such as %C.
  - A queued local /CDCC RESUME resends the pack, as it does when it is
    not queued.
- - The tag is not signed with the key in doc/release-signers.  See
-   doc/source-archive.txt.
 
 ─── FJUTJUR-2.4.1 (2026-12-20) ────────────────────────────── ── ─ ─
  Fixed
