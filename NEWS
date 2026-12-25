@@ -9,6 +9,24 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.5.0 (unreleased) ────────────────────────────── ── ─ ─
+ Removed
+
+ - The built-in CD player: /CDPLAY, /CDSTOP, /CDEJECT, /CDPAUSE,
+   /CDLIST, /CDVOL and /CDHELP, and the --enable-cdrom option.
+   /SET CD_DEVICE is still accepted, does nothing and is not saved.
+ - Maildir mail counting (--with-maildir=PATH).  /SET MAIL still
+   watches an ordinary mail spool file, $MAIL if it is set.
+ - The built-in ident responder, which Cygwin builds started on port
+   113.  Other builds had it only with WANT_IDENTD defined by hand.
+   Plugins that use the identd variable no longer compile.
+ - Eighteen help pages for commands, functions and /WINDOW options of
+   the old graphical client, such as /MENUITEM and $lastclickx().
+
+ Fixed
+
+ - The help page of $winitem() lists the fields it really returns.
+
 ─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─
  Security
 

@@ -73,7 +73,9 @@ char *_modname_ = NULL;
 Packages *install_pack = NULL;
 #endif /* WANT_DLL */
 
-extern int identd;
+/* The ident responder is gone.  Its table slot stays, reading as "no
+ * socket", so the entries after it keep their numbers. */
+static int no_identd = -1;
 extern int doing_notice;
 
 extern int (*serv_open_func) (int, unsigned long, int);
@@ -655,7 +657,7 @@ static int already_done = 0;
 	global_table[STATUS_UPDATE_FLAG]	= (Function_ptr) &status_update_flag;
 	global_table[TABKEY_ARRAY]		= (Function_ptr) &tabkey_array;
 	global_table[AUTOREPLY_ARRAY]		= (Function_ptr) &autoreply_array;
-	global_table[IDENTD_SOCKET]		= (Function_ptr) &identd;
+	global_table[IDENTD_SOCKET]		= (Function_ptr) &no_identd; /* DEFUNCT */
 		
 	global_table[GUI_MUTEX_LOCK]		= (Function_ptr) null_function;
 	global_table[GUI_MUTEX_UNLOCK]		= (Function_ptr) null_function;

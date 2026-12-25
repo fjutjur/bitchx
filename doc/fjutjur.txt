@@ -63,9 +63,10 @@ are listed below. TLS is in tls.txt.
    for the CI configuration and checks that can be skipped.
  - Support for OS/2, native Windows, the GTK and PM front ends and
    other platforms that no longer exist has been removed from the
-   source. The configure options --with-gtk, --with-win, --with-pm and
-   --enable-sound have also been removed. Cygwin builds use the Unix
-   layout.
+   source. The configure options --with-gtk, --with-win, --with-pm,
+   --enable-sound, --enable-cdrom and --with-maildir have also been
+   removed; configure ignores them without an error. Cygwin builds use
+   the Unix layout.
 
 ─── Differences you may notice ────────────────────────────── ── ─ ─
 

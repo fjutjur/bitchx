@@ -12,17 +12,16 @@
         3 - channel or <none>
         4 - query  or <none>
         5 - waiting channel or <none>
-        6 - menu name or <none> (GUI only)
+        6 - <none>
         7 - 1 window visible 0 if hidden or minimized
         8 - number of columns
         9 - number of rows
-	10 - window font (GUI only)
-	11 - window x coordinate relative to desktop (GUI only)
-	12 - window y coordinate relative to desktop (GUI only)
-	13 - window width (GUI only)
-	14 - window height (GUI only)
-	15 to 18 are <none> 
-        19 and more are window levels
+	10 to 14 are <none>
+	15 - log file name or <none>
+	16 - "L" if the window is being logged, otherwise ""
+	17 - "n" if nicks were added to the window, otherwise ""
+	18 and 19 are <none>
+        20 and more are window levels
 
 See Also:
    window(4) lastlog, level; set(4) lastlog, lastlog_level

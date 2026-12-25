@@ -168,9 +168,6 @@
 /* Define to 1 if you have the <net/if.h> header file. */
 #undef HAVE_NET_IF_H
 
-/* Define this if you want QMAIL support. */
-#undef HAVE_QMAIL
-
 /* Define to 1 if you have the `realpath' function. */
 #undef HAVE_REALPATH
 
@@ -376,7 +373,7 @@
 /* Define to 1 if you can safely include both <sys/time.h> and <time.h>. */
 #undef TIME_WITH_SYS_TIME
 
-/* Define your maildir here. */
+/* Define the mail spool directory here. */
 #undef UNIX_MAIL
 
 /* Define this if you are unsure what is 32 bits. */
@@ -396,9 +393,6 @@
 
 /* Define BitchX version number here. */
 #undef VERSION_NUMBER
-
-/* Define this if you want CD-ROM support. */
-#undef WANT_CD
 
 /*
  * Define this if you have shlib support and want plugin support in BitchX

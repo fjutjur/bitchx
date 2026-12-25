@@ -343,10 +343,8 @@ Not defended:
    searches fail, the system loader can still resolve the given name.
    Explicit paths and code run by a script are outside this search
    policy.  Trust every directory you use.
- - The built-in ident responder (server.c) is compiled only on Cygwin
-   or with WANT_IDENTD.  The fork bounded and tested its request
-   parsing and reply.  On Linux, by default, the client answers no
-   ident queries; the system's identd, if any, does.
+ - The client answers no ident queries; the system's identd, if any,
+   does.  The built-in responder was removed in 2.5.0.
  - /EXEC and compressed-script loading start child processes with your
    environment.
  - Server passwords remain in memory.  Both write_server_list() and
