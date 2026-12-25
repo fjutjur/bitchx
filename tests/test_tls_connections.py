@@ -29,7 +29,7 @@ class Peer:
     def __init__(self, context=None, reject_tls=False, port=0):
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        # Not a port the system hands out: some tests close it, let the
+        # Not left to the system: some tests close the port, let the
         # client try it, or put another peer in its place.
         self.sock.bind(("127.0.0.1", port or own_port()))
         self.sock.listen(4)

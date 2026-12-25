@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def utf8_locale():
@@ -30,9 +31,10 @@ def utf8_locale():
 
 
 def cpu_seconds(pid):
-    """CPU time a process has used so far or, on Linux, wanted: the time it
-    was ready to run but waited for a processor counts too.  A client in a
-    busy loop then shows as one however many tests run beside it."""
+    """CPU time a process has used so far.  Where Linux keeps scheduler
+    statistics, the time it was ready to run but waited for a processor
+    counts too: a client in a busy loop then shows as one however many
+    tests run beside it."""
     sched = Path(f"/proc/{pid}/schedstat")
     if sched.exists():
         running, waiting = sched.read_text().split()[:2]
@@ -192,12 +194,51 @@ def preload_libs(workdir):
     return None
 
 
+def adopt_orphans():
+    """Make this process the parent of descendants whose own parent ends,
+    also of those in another session.  Linux only; False elsewhere.  A
+    Linux system where it fails is an error: tests would leave clients
+    running."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        import ctypes
+        failed = ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+    except (ImportError, OSError, AttributeError) as exc:
+        failed = exc
+    if failed:
+        sys.exit("compat.py: cannot take over the processes a test leaves behind "
+                 f"(prctl through Python's ctypes: {failed})")
+    return True
+
+
+def child_pids():
+    """Direct children of this process, from Linux /proc."""
+    found = []
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                # Bytes: a name cut at 15 bytes need not be valid UTF-8.
+                fields = Path(f"/proc/{entry}/stat").read_bytes().rsplit(b")", 1)[1].split()
+            except OSError:
+                continue
+            if int(fields[1]) == os.getpid():
+                found.append(int(entry))
+    return found
+
+
 def run_with_timeout(seconds, argv):
     """Stand-in for timeout(1): exit status of argv, or 124 after a timeout.
 
-    The command gets its own process group so that a timeout, or a signal
-    sent to this wrapper, reaches its descendants as well.
+    The command gets its own process group.  Whatever is left of the group
+    is killed when the command ends, times out or this wrapper gets a
+    signal.  On Linux that includes descendants that moved to a group or
+    session of their own; elsewhere those are not reached.
     """
+    stopped = []
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(signum, lambda received, frame: stopped.append(received))
+    adopted = adopt_orphans()
     try:
         proc = subprocess.Popen(argv, start_new_session=True)
     except OSError as exc:
@@ -207,45 +248,91 @@ def run_with_timeout(seconds, argv):
     def signal_group(signum):
         try:
             os.killpg(proc.pid, signum)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
 
-    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(signum, lambda received, frame: signal_group(received))
-    try:
-        status = proc.wait(timeout=seconds)
-    except subprocess.TimeoutExpired:
+    end = time.monotonic() + seconds
+    while proc.poll() is None and not stopped and time.monotonic() < end:
+        time.sleep(0.02)
+    status = proc.poll()
+    if status is None:
         signal_group(signal.SIGTERM)
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
-        # Also ends descendants that outlived or ignored SIGTERM.
-        signal_group(signal.SIGKILL)
-        proc.wait()
-        return 124
+    signal_group(signal.SIGKILL)
+    proc.wait()
+    # Killing one can hand its children to this process: until none is left.
+    while adopted:
+        children = child_pids()
+        if not children:
+            break
+        for pid in children:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+            except (ProcessLookupError, ChildProcessError):
+                pass
+    if status is None:
+        return 128 + stopped[0] if stopped else 124
     return status if status >= 0 else 128 - status
+
+
+def system_ports():
+    """First and last port of the range the system assigns by itself."""
+    try:
+        first, last = Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()
+        return int(first), int(last)
+    except (OSError, ValueError):
+        return 32768, 65535      # covers the usual ranges elsewhere
+
+
+def counts_waiting():
+    """Whether cpu_seconds() includes the time spent waiting to run."""
+    try:
+        return int(Path("/proc/self/schedstat").read_text().split()[0]) > 0
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def default_jobs():
+    """Tests to run at once.  More than one only where they cannot disturb
+    each other: Linux, with enough ports above 32767 that the system does
+    not assign by itself and this user may bind, and with busy loops seen on a busy machine."""
+    if not (sys.platform.startswith("linux") and counts_waiting()
+            and Path("/proc/net/tcp").exists()):
+        return 1
+    first, last = system_ports()
+    usable = 0
+    for port in (*range(32768, first), *range(max(last + 1, 32768), 65536)):
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+                usable += 1
+            except OSError:
+                pass
+        if usable == 4000:
+            break
+    else:
+        return 1
+    return min(8, 2 * (os.cpu_count() or 1))
 
 
 def own_port(high=False):
     """A free loopback port for a test that closes a port and needs it to
     stay unused, or binds it again.
 
-    The system does not hand it out by itself: it lies outside the range
-    used for that, and run_jobs.py gives each test a number so that tests
-    running side by side take theirs from different parts.  With high, the
-    port is above 32767, to have the top bit of a 16-bit field set; where
-    the system's range leaves no such port, one from that range is used.
+    It lies outside the range the system assigns by itself, and run_jobs.py
+    gives each test a number so that tests running side by side take theirs
+    from different parts.  With high, the port is above 32767, to have the
+    top bit of a 16-bit field set.  Where no such port can be bound, one
+    from the system's range is used; default_jobs() is 1 there.
     """
-    try:
-        first, last = map(int, Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split())
-    except (OSError, ValueError):
-        first, last = 32768, 65535      # covers the usual ranges elsewhere
-    ports = list(range(max(last + 1, 32768), 65536))
+    first, last = system_ports()
+    ports = [*range(32768, first), *range(max(last + 1, 32768), 65536)]
     if not high and len(ports) < 4000:
         ports = list(range(10000, first)) or ports
-    elif high:
-        ports += range(32768, first)
     job, parts = int(os.environ.get("BX_TEST_JOB", 0)), 128
     ports = ports[job % parts::parts]
     for port in ports[own_port.used:] + ports[:own_port.used]:
@@ -294,6 +381,9 @@ def listens_on(pid, port):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["default-jobs"]:
+        print(default_jobs())
+        sys.exit(0)
     if len(sys.argv) >= 4 and sys.argv[1] == "timeout":
         sys.exit(run_with_timeout(float(sys.argv[2]), sys.argv[3:]))
     if len(sys.argv) == 3 and sys.argv[1] == "preload-libs":
@@ -302,4 +392,4 @@ if __name__ == "__main__":
             sys.exit(77)
         print(" ".join(found))
         sys.exit(0)
-    sys.exit("usage: compat.py timeout SECONDS COMMAND... | preload-libs WORKDIR")
+    sys.exit("usage: compat.py default-jobs | timeout SECONDS COMMAND... | preload-libs WORKDIR")
