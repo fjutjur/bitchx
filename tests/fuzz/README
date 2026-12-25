@@ -1,0 +1,58 @@
+    ┌─ BitchX 1.2.1, the FJUTJUR fork
+    └──» fuzzing ─┐
+
+These targets feed made-up network input to the real client and stop at
+the first memory error, undefined behaviour, hang or broken promise.
+They use libFuzzer with ASan and UBSan.
+
+ - server_line: lines from the server, as parse_server() gets them, on a
+   connection that has logged in and joined one channel.
+ - dcc_offer: DCC requests from another user, with DCC_AUTOGET,
+   DCC_AUTORESUME and DCC_AUTORENAME on and off.
+ - text_clean: strip_ansi(), mangle_line(), prepare_display() and the
+   other functions that make remote text safe to show, log and send.  It
+   also checks that no raw escape comes out and that CTCP quoting can be
+   undone.
+
+
+─── Running ───────────────────────────────────────────────── ── ─ ─
+
+Needs clang with its runtime libraries (libclang-rt-18-dev on Ubuntu
+24.04), GNU binutils and a C.UTF-8 locale.  The source tree must not be
+configured; the build goes to its own directory, fuzz-build by default.
+
+    sh tests/fuzz/build.sh
+    sh tests/fuzz/run.sh fuzz-build 600
+
+The number is seconds per target; the targets run at the same time.  With
+0 the known inputs are replayed and nothing new is tried.  Inputs that
+reach new code are kept in fuzz-build/corpus and used by the next run.
+
+
+─── When it finds something ───────────────────────────────── ── ─ ─
+
+The input is saved in fuzz-build/crashes.  To repeat it, and to see what
+the client prints as well:
+
+    ASAN_OPTIONS=detect_leaks=0 fuzz-build/server_line FILE
+    FUZZ_SHOW=1 ASAN_OPTIONS=detect_leaks=0 fuzz-build/server_line FILE
+
+A finding in a released version may be a security bug; see SECURITY.md
+before you publish it.  Once it is fixed, add the input to
+tests/fuzz/corpus/<target>, so that every later run replays it.
+
+
+─── How it works ──────────────────────────────────────────── ── ─ ─
+
+client.c runs the client's own main() in dumb mode, with a temporary
+HOME, up to its main loop.  Each input then gets a new connection, and
+the connection, its DCCs and downloaded files are gone before the next
+one.  Other state, such as the lastlog, lives on; an input that fails
+only after others is a hint of that.
+
+Nothing leaves the process.  The linker replaces connect(), the name
+lookups and time(); connections seem to succeed and stay silent.  fork()
+is an error, since no network input may start a program.
+
+Not covered: the sockets themselves (reads, TLS, DCC transfers), the
+full-screen display, scripts, hooks and plugins.

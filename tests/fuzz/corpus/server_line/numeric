@@ -1,0 +1,15 @@
+:irc.test 311 fuzz peer user host.test * :Real Name
+:irc.test 319 fuzz peer :@#chan +#two
+:irc.test 312 fuzz peer irc.test :info
+:irc.test 317 fuzz peer 100 1700000000 :idle
+:irc.test 318 fuzz peer :End
+:irc.test 352 fuzz #chan user host.test irc.test peer H@ :0 Real
+:irc.test 315 fuzz #chan :End
+:irc.test 332 fuzz #chan :topic
+:irc.test 333 fuzz #chan peer 1700000000
+:irc.test 367 fuzz #chan *!*@bad.test peer 1700000000
+:irc.test 368 fuzz #chan :End
+:irc.test 302 fuzz :fuzz=+me@home.test peer=-u@h
+:irc.test 303 fuzz :peer other
+:irc.test 322 fuzz #chan 5 :topic
+:irc.test 364 fuzz a.test b.test :1 info

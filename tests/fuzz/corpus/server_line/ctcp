@@ -1,0 +1,10 @@
+:peer!user@host.test PRIVMSG fuzz :VERSION
+:peer!user@host.test PRIVMSG #chan :ACTION waves
+:peer!user@host.test PRIVMSG fuzz :PING 1234 5678
+:peer!user@host.test NOTICE fuzz :PING 1234 5678
+:peer!user@host.test PRIVMSG fuzz :CLIENTINFO SED
+:peer!user@host.test PRIVMSG fuzz :ECHO a b FINGER
+:peer!user@host.test PRIVMSG fuzz :SED abcdef
+:peer!user@host.test PRIVMSG fuzz :UTC 1234567
+:peer!user@host.test PRIVMSG fuzz :INVITE #chan
+:peer!user@host.test PRIVMSG fuzz :USERINFO

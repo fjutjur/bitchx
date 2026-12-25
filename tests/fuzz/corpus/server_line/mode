@@ -1,0 +1,6 @@
+:peer!user@host.test MODE #chan +ovbk-l other peer *!*@bad.test key
+:peer!user@host.test MODE #chan -o+b-v fuzz *!*@* peer
+:fuzz MODE fuzz :+iw
+:peer!user@host.test MODE #chan +eIl a!b@c d!e@f 10
+:peer!user@host.test TOPIC #chan :new topic
+:irc.test 324 fuzz #chan +ntkl key 10
