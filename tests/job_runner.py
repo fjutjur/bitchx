@@ -3,7 +3,7 @@
 left running after a crash, a timeout, a signal or a closed output.
 
 Usage: python3 tests/job_runner.py
-Starts no client and opens no socket.
+Starts no client and makes no connection.
 """
 import os
 from pathlib import Path
@@ -15,7 +15,7 @@ import tempfile
 import time
 import unittest
 
-from compat import counts_waiting, cpu_seconds, report
+from compat import claim_ports, counts_waiting, cpu_seconds, report
 
 RUNNER = str(Path(__file__).with_name("run_jobs.py"))
 LINUX = sys.platform.startswith("linux")
@@ -154,6 +154,34 @@ class Runner(unittest.TestCase):
         self.assertEqual(process.wait(timeout=20), 128 + signal.SIGTERM)
         process.stdout.close()
         self.assert_gone(pid)
+
+    def test_port_sets_differ(self):
+        # Two runners at once; every stand-in waits until all have started.
+        number, claim = claim_ports()
+        if claim is None:
+            report("SKIP", "sets of test ports: this user can bind none")
+            self.skipTest("no ports to claim")
+        claim.close()
+        begun = self.work / "begun"
+        begun.mkdir()
+        text = ('echo "set $BX_TEST_PORTS"; : > "$0/$$"; '
+                'while [ "$(ls "$0" | wc -l)" -lt 6 ]; do sleep 0.05; done')
+        runners = []
+        for name in ("a", "b"):
+            (self.work / name).mkdir()
+            (self.work / name / "report").touch()
+            (self.work / name / "list").write_bytes(
+                entry("any", "sh", "-c", text, str(begun)) * 3)
+            with open(self.work / name / "list", "rb") as listed:
+                runners.append(subprocess.Popen(
+                    [sys.executable, RUNNER, "3", "60", str(self.work / name)], stdin=listed,
+                    env=dict(os.environ, BX_TEST_REPORT=str(self.work / name / "report")),
+                    stdout=subprocess.PIPE))
+        output = b"".join(runner.communicate(timeout=90)[0] for runner in runners)
+        self.assertEqual([runner.returncode for runner in runners], [0, 0], output)
+        sets = re.findall(rb"^set ([0-9]+)", output, re.M)
+        self.assertEqual(len(sets), 6, output)
+        self.assertEqual(len(set(sets)), 6, sets)
 
     def test_time_does_not_include_printing(self):
         # Both end at once; nobody reads the first one's output for a while.

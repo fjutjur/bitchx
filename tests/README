@@ -37,8 +37,8 @@ or, the same thing without make:
 
 A full run ends with "All configured regression tests passed."
 
-run_jobs.py runs the tests several at a time: two for each processor, at
-most 8.  Outside Linux, and where the kernel lacks what keeps the tests
+run_jobs.py runs the tests several at a time: three for each processor,
+at most 12.  Outside Linux, and where the kernel lacks what keeps the tests
 from disturbing each other (default_jobs() in compat.py), they run one by
 one.  BX_TEST_JOBS sets another number:
 
@@ -46,13 +46,16 @@ one.  BX_TEST_JOBS sets another number:
 
 The output of each test is printed in one piece when it ends, with its
 result and the time it took, so the order differs from run to run.
-socks_proxy, nonblocking_runtime and connect_fallback, which hold the
+connect_fallback and the stalling proxy of socks_proxy, which hold the
 client to a time limit or need a port to stay unused, and install_rules,
 which compares listings of the build tree, run one at a time after the
 others.  Some of the others measure time too, with limits that allow for
 a busy machine; where Linux keeps scheduler statistics, the checks for a
 busy client count the time it waited for a processor as well as the time
-it ran.  Each case of dcc_send_stall runs as a test of its own.
+it ran.  The cases of dcc_chat, dcc_send_stall and nonblocking_runtime
+and the two locales of display_c1 run as tests of their own; with --list
+the first three print the names of their cases, which they take as
+arguments.
 Each test may take 240 seconds.  Once the runner has seen a failure it
 starts no further test; those already running finish, and the run ends
 with the list of failed tests and a non-zero status.  What a test leaves

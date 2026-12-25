@@ -1,7 +1,9 @@
 """Platform differences shared by the Python fixtures.  Standard library only."""
+import errno
 import locale
 import os
 from pathlib import Path
+import random
 import re
 import shlex
 import shutil
@@ -53,6 +55,17 @@ def cpu_seconds(pid):
     for part in clock.replace(",", ".").split(":"):
         seconds = seconds * 60 + float(part)
     return seconds + 86400 * int(days or 0)
+
+
+def acknowledge(sock):
+    """Have the system acknowledge what was just received at once.  It may
+    otherwise wait 40 ms, and the client's next line is held back until
+    then.  Linux only, and to be repeated after each recv()."""
+    if hasattr(socket, "TCP_QUICKACK"):
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_QUICKACK, 1)
+        except OSError:
+            pass
 
 
 def resident_kb(pid):
@@ -299,42 +312,87 @@ def counts_waiting():
 def default_jobs():
     """Tests to run at once.  More than one only where they cannot disturb
     each other: Linux, with enough ports above 32767 that the system does
-    not assign by itself and this user may bind, and with busy loops seen on a busy machine."""
+    not assign by itself and this user may bind, and with busy loops seen
+    on a busy machine."""
     if not (sys.platform.startswith("linux") and counts_waiting()
             and Path("/proc/net/tcp").exists()):
         return 1
-    first, last = system_ports()
     usable = 0
-    for port in (*range(32768, first), *range(max(last + 1, 32768), 65536)):
+    for port in high_ports():
         with socket.socket() as probe:
             try:
                 probe.bind(("127.0.0.1", port))
-                usable += 1
+            except PermissionError:
+                continue
             except OSError:
-                pass
+                pass    # in use just now, perhaps by another suite's probe
+            usable += 1
         if usable == 4000:
             break
     else:
         return 1
-    return min(8, 2 * (os.cpu_count() or 1))
+    return min(12, 3 * (os.cpu_count() or 1))
+
+
+def high_ports():
+    """Ports above 32767 that the system does not assign by itself and
+    that need no privilege to bind."""
+    first, last = system_ports()
+    try:
+        low = int(Path("/proc/sys/net/ipv4/ip_unprivileged_port_start").read_text())
+    except (OSError, ValueError):
+        low = 1024
+    low = max(low, 32768)
+    return [*range(low, first), *range(max(last + 1, low), 65536)]
+
+
+PORT_SETS = 256
+
+
+def claim_ports():
+    """Claim one of the sets own_port() takes its ports from.  Returns its
+    number and a socket bound to its first port: as long as that is open
+    no other test, of another suite or user either, gets the same set.
+    Where there are such ports and this user may bind them, waits for a
+    set while all are taken.  Elsewhere returns 0 and None."""
+    ports = high_ports()[:PORT_SETS]
+    end = time.monotonic() + 60
+    while True:
+        taken = False
+        for number in random.sample(range(len(ports)), len(ports)):
+            claim = socket.socket()
+            try:
+                claim.bind(("127.0.0.1", ports[number]))
+                return number, claim
+            except OSError as exc:
+                claim.close()
+                taken = taken or exc.errno == errno.EADDRINUSE
+        if not taken:
+            return 0, None
+        if time.monotonic() > end:
+            sys.exit("compat.py: all sets of test ports are taken; are other suites running?")
+        time.sleep(0.2)
 
 
 def own_port(high=False):
     """A free loopback port for a test that closes a port and needs it to
     stay unused, or binds it again.
 
-    It lies outside the range the system assigns by itself, and run_jobs.py
-    gives each test a number so that tests running side by side take theirs
-    from different parts.  With high, the port is above 32767, to have the
-    top bit of a 16-bit field set.  Where no such port can be bound, one
-    from the system's range is used; default_jobs() is 1 there.
+    It lies outside the range the system assigns by itself, in a set of
+    ports claimed for this test by run_jobs.py, or here when the test runs
+    by itself.  With high, the port is above 32767, to have the top bit of
+    a 16-bit field set.  Where no such port can be bound, one from the
+    system's range is used; default_jobs() is 1 there.
     """
-    first, last = system_ports()
-    ports = [*range(32768, first), *range(max(last + 1, 32768), 65536)]
+    if own_port.set is None:
+        if "BX_TEST_PORTS" in os.environ:
+            own_port.set = int(os.environ["BX_TEST_PORTS"])
+        else:
+            own_port.set, own_port.claim = claim_ports()
+    ports = high_ports()
     if not high and len(ports) < 4000:
-        ports = list(range(10000, first)) or ports
-    job, parts = int(os.environ.get("BX_TEST_JOB", 0)), 128
-    ports = ports[job % parts::parts]
+        ports = list(range(10000, system_ports()[0])) or ports
+    ports = ports[own_port.set::PORT_SETS]
     for port in ports[own_port.used:] + ports[:own_port.used]:
         own_port.used = (own_port.used + 1) % len(ports)
         with socket.socket() as probe:
@@ -351,6 +409,7 @@ def own_port(high=False):
             return port
 
 
+own_port.set = own_port.claim = None
 own_port.used = 0
 
 

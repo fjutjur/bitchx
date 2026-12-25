@@ -15,7 +15,7 @@ import threading
 import time
 import unittest
 
-from compat import utf8_locale
+from compat import acknowledge, utf8_locale
 
 
 BINARY = str(Path(sys.argv.pop(1)).resolve())
@@ -43,6 +43,8 @@ class Client:
         if measure_rss:
             env["ASAN_OPTIONS"] += ":quarantine_size_mb=1"
         self.output = bytearray()
+        self.printed = threading.Event()
+        self.waits = 0
         self.lines = queue.Queue()
         self.received = []
         self.process = subprocess.Popen(
@@ -78,6 +80,7 @@ class Client:
             if not data:
                 return
             self.output.extend(data)
+            self.printed.set()
 
     def _read_wire(self):
         pending = b""
@@ -90,6 +93,7 @@ class Client:
                 return
             if not data:
                 return
+            acknowledge(self.connection)
             pending += data
             while b"\n" in pending:
                 line, pending = pending.split(b"\n", 1)
@@ -133,19 +137,24 @@ class Client:
         # the wire says nothing about what has reached self.output. Have the
         # client print a token after everything it has printed so far and
         # wait for it. The token is upper-cased by the client so that the
-        # command itself can never be mistaken for it.
-        token = f"stdout-{marker}"
+        # command itself can never be mistaken for it, and numbered because
+        # markers are used again and begin like others.
+        self.waits += 1
+        token = f"stdout-{marker}-{self.waits}-end"
         self.command(f"/eval echo $toupper({token})")
         expected = token.upper().encode()
         end = time.monotonic() + timeout
-        while expected not in self.output:
+        while True:
+            self.printed.clear()
+            if expected in self.output:
+                break
             if self.process.poll() is not None:
                 raise AssertionError(f"client exited {self.process.returncode}: "
                                      + self.output[-5000:].decode(errors="replace"))
             if time.monotonic() >= end:
                 raise AssertionError("missing client output marker; output: "
                                      + self.output[-5000:].decode(errors="replace"))
-            time.sleep(0.02)
+            self.printed.wait(0.1)
 
     def close(self):
         if self.process.poll() is None:

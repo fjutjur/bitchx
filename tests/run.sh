@@ -13,8 +13,8 @@
 # tree; its include/defs.h decides which tests apply.  BX_TEST_STRICT=1
 # turns any skipped test or reduced sanitizer coverage into a failure.
 #
-# BX_TEST_JOBS is the number of tests run at once: by default two for each
-# processor, at most 8.  Most tests wait rather than compute.  The default
+# BX_TEST_JOBS is the number of tests run at once: by default three for each
+# processor, at most 12.  Most tests wait rather than compute.  The default
 # is 1 where tests could disturb each other, see default_jobs() in compat.py.
 set -eu
 src=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -127,8 +127,20 @@ list=$work/list
 run() {
     { printf '%s\0' any "$@"; printf '\0'; } >> "$list"
 }
-# For the scripts that take longest: they are started first, so that the
-# others fill the time beside them.
+# run_cases run|run_long SCRIPT [OPTION...]
+# Each case is a test of its own, by the names the script lists.
+run_cases() {
+    how=$1
+    script=$2
+    shift 2
+    cases=$(python3 "tests/$script" "$client" "$@" --list)
+    [ -n "$cases" ]
+    for case in $cases; do
+        "$how" python3 "tests/$script" "$client" "$case" "$@"
+    done
+}
+# For the scripts that take longest while they mostly wait: started first,
+# they leave the processors to the others, which fill the time beside them.
 run_long() {
     { printf '%s\0' long "$@"; printf '\0'; } >> "$list"
 }
@@ -139,11 +151,11 @@ run_long() {
 run_alone() {
     { printf '%s\0' alone "$@"; printf '\0'; } >> "$list"
 }
-run python3 tests/job_runner.py
+run_long python3 tests/job_runner.py
 for test in wavplay private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw glob_directory uzfopen_fd numsort_order sort_words; do
     run sh "tests/$test.sh"
 done
-run sh tests/socks_io.sh
+run_long sh tests/socks_io.sh
 run python3 tests/network_regression.py "$client"
 run python3 tests/channel_state_duplicates.py "$client"
 run python3 tests/server_hook_identity.py "$client"
@@ -181,16 +193,17 @@ macros=$(${CC:-cc} -I"$build/include" -Iinclude -dM -E -include defs.h -x c /dev
 # The built-in SOCKS client must be honoured whichever address family the
 # build can connect to.
 if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
-    run_alone python3 tests/socks_proxy.py "$client" --ipv6
+    run python3 tests/socks_proxy.py "$client" --stall skip --ipv6
 else
-    run_alone python3 tests/socks_proxy.py "$client"
+    run python3 tests/socks_proxy.py "$client" --stall skip
 fi
+run_alone python3 tests/socks_proxy.py "$client" --stall only
 if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
     run sh tests/nonblocking.sh
     if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
-        run_alone python3 tests/nonblocking_runtime.py "$client"
+        run_cases run nonblocking_runtime.py
     else
-        run_alone python3 tests/nonblocking_runtime.py "$client" --without-ssl
+        run_cases run nonblocking_runtime.py --without-ssl
     fi
 fi
 # Only IPv6 builds resolve a server name to more than one address.
@@ -218,14 +231,9 @@ run python3 tests/reload_passwords.py "$client"
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"
-run_long python3 tests/dcc_chat.py "$client"
+run_cases run dcc_chat.py
 run python3 tests/remote_consent.py "$client"
-# Each case starts its own clients, so the cases are listed one by one.
-cases=$(python3 tests/dcc_send_stall.py "$client" --list)
-[ -n "$cases" ]
-for case in $cases; do
-    run python3 tests/dcc_send_stall.py "$client" "$case"
-done
+run_cases run_long dcc_send_stall.py
 if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
     run python3 tests/dcc_offer_address.py "$client" --ipv6
 else
@@ -235,7 +243,8 @@ run python3 tests/ftp_control_family.py "$client"
 run python3 tests/native_display.py "$client"
 run python3 tests/dumb_output.py "$client"
 run python3 tests/xterm_title.py "$client"
-run_long python3 tests/display_c1.py "$client"
+run python3 tests/display_c1.py "$client" utf-8
+run python3 tests/display_c1.py "$client" c
 run python3 tests/detach_removed.py "$client"
 run_alone python3 tests/install_rules.py "$client"
 if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
@@ -249,10 +258,10 @@ if grep -q '^#define HAVE_LIBSSL 1' "$defs"; then
     for test in test_tls_pins test_tls_policy; do
         run sh "tests/$test.sh"
     done
-    run_long python3 tests/test_tls_connections.py "$client"
+    run python3 tests/test_tls_connections.py "$client"
     run python3 tests/test_tls_pending.py "$client"
 else
-    run_long python3 tests/test_tls_connections.py "$client" --without-ssl
+    run python3 tests/test_tls_connections.py "$client" --without-ssl
 fi
 status=0
 # A signal before the runner's pid is known waits until it is.

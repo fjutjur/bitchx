@@ -72,6 +72,19 @@ def wait_for(c, needle, seconds=10):
         time.sleep(0.05)
 
 
+def connection_state(c, port):
+    """Both ends of the client's connection to port and the client's
+    scheduler statistics, for a failure message: what Linux /proc has."""
+    def read(name):
+        try:
+            return Path(name).read_text().splitlines()
+        except OSError as exc:
+            return [str(exc)]
+    # local, remote, state, send:receive queue, timer, retransmits
+    rows = [line.split()[1:7] for line in read("/proc/net/tcp") if f":{port:04X} " in line]
+    return [" ".join(row) for row in rows], read(f"/proc/{c.process.pid}/schedstat")
+
+
 def offered(c, command, fast):
     """/dcc <command> peer of a random file; return its data and a socket
     connected to the offer with a 4 KB receive buffer."""
@@ -325,7 +338,13 @@ def get_slow_acks():
                 conn.sendall(data[i:i + 64])
                 time.sleep(0.0001)
             conn.shutdown(socket.SHUT_WR)
-            wait_for(c, b"TRANSFER COMPLETE")
+            before = connection_state(c, conn.getsockname()[1])
+            try:
+                wait_for(c, b"TRANSFER COMPLETE")
+            except AssertionError:
+                print("connection when all was sent:", before, flush=True)
+                print("connection now:", connection_state(c, conn.getsockname()[1]), flush=True)
+                raise
             responsive(c, f"get-eof-{fast}")       # the EOF is not polled while the last ack waits
             while len(acks) < 4 or len(acks) % 4 or struct.unpack(">I", acks[-4:])[0] != SIZE:
                 block = conn.recv(64)
@@ -369,6 +388,10 @@ def get_linger():
                 time.sleep(0.0001)
             wait_for(c, b"TRANSFER COMPLETE")
             done = time.monotonic()
+            # The line is printed just before the file is closed.  An answer
+            # shows that the client is past both; the wait for the last ack
+            # does not hold it up.
+            c.barrier(f"linger-complete-{kind}")
             assert (c.path / "in.bin").read_bytes() == data, "file differs"
             fds = Path(f"/proc/{c.process.pid}/fd")
             if fds.exists():
@@ -386,8 +409,10 @@ def get_linger():
                 time.sleep(0.5)
                 c.barrier(f"linger-{kind}-{time.monotonic():.1f}")   # the deadline is checked on activity
                 assert time.monotonic() - done < limit, f"socket open {limit}s after completion"
+            took = time.monotonic() - done      # also when the first answer came late
+            assert took < limit, f"socket closed only {took:.1f}s after completion"
             print(f"PASS {'TGET' if kind == 'TSEND' else 'GET'}, sender not reading acks: complete, "
-                  f"file closed, socket closed after {time.monotonic() - done:.1f}s", flush=True)
+                  f"file closed, socket closed after {took:.1f}s", flush=True)
         finally:
             if conn:
                 conn.close()
@@ -434,6 +459,7 @@ def get_reoffer():
         while c.output.count(b"TRANSFER COMPLETE") < 2:
             assert time.monotonic() < end, c.output[-1500:]
             time.sleep(0.05)
+        c.barrier("second-complete")    # the line comes just before the file is closed
         assert (c.path / "in.bin").read_bytes() == again, "second file differs"
         assert client_has_socket(c.process.pid, first.getsockname()[1]), "the wait ended too soon to test"
 

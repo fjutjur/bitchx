@@ -23,6 +23,8 @@ from compat import report
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
 parser.add_argument("--ipv6", action="store_true")
+parser.add_argument("--stall", choices=("only", "skip"),
+                    help="run only, or all but, the case that holds the client to a time limit")
 args = parser.parse_args()
 
 
@@ -79,7 +81,7 @@ class Proxy:
         self.listener.bind(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
         if mode == "down":
-            self.listener.close()   # nothing listens on the port
+            # Bound but not listening: refused, and nobody else gets the port.
             return
         self.listener.listen(8)
         threading.Thread(target=self.accept, daemon=True).start()
@@ -204,6 +206,9 @@ def run(name, family, server, proxy_mode, expect_types, irchost=None):
         client = Client(Path(home), irchost)
         try:
             client.send("/set AUTO_RECONNECT OFF")
+            # The stalling proxy keeps the default, which its time limit includes.
+            if proxy_mode != "stall":
+                client.send("/set CONNECT_DELAY 0")
             client.send("/set CONNECT_TIMEOUT " + ("2" if proxy_mode == "stall" else "5"))
             client.send(f"/set SOCKS_PORT {proxy.port}")
             # A label of more than 63 bytes is refused before any query is sent.
@@ -324,6 +329,15 @@ def run_missing_host(name, family, server, expect_types):
     print("PASS " + name)
 
 
+def stalling_proxy():
+    run("a stalling proxy holds the client for one CONNECT_TIMEOUT", socket.AF_INET,
+        "127.0.0.1:{port}", "stall", ())
+
+
+if args.stall == "only":
+    stalling_proxy()
+    sys.exit()
+
 run_missing_host("-S without SOCKS_HOST refuses direct IPv4 connection",
                  socket.AF_INET, "127.0.0.1:{port}", (1,))
 run("IPv4 server goes through the proxy", socket.AF_INET, "127.0.0.1:{port}", "ok", (1,))
@@ -335,8 +349,10 @@ run("IPv4 server is not contacted and no socket is left open when the proxy name
     socket.AF_INET, "127.0.0.1:{port}", "unresolved", ())
 run("control bytes in the proxy's bound host name are not shown", socket.AF_INET,
     "127.0.0.1:{port}", "hostile", (1,))
-run("a stalling proxy holds the client for one CONNECT_TIMEOUT", socket.AF_INET,
-    "127.0.0.1:{port}", "stall", ())
+if args.stall is None:
+    stalling_proxy()
+
+
 def can_bind(family, address):
     try:
         with socket.socket(family) as probe:
