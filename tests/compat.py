@@ -30,7 +30,14 @@ def utf8_locale():
 
 
 def cpu_seconds(pid):
-    """User plus system CPU time used so far by a process."""
+    """CPU time a process has used so far or, on Linux, wanted: the time it
+    was ready to run but waited for a processor counts too.  A client in a
+    busy loop then shows as one however many tests run beside it."""
+    sched = Path(f"/proc/{pid}/schedstat")
+    if sched.exists():
+        running, waiting = sched.read_text().split()[:2]
+        if int(running):
+            return (int(running) + int(waiting)) / 1e9
     stat = Path(f"/proc/{pid}/stat")
     if stat.exists():
         # The comm field may contain spaces; fields after ')' begin at 3.
