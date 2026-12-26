@@ -105,11 +105,6 @@ unsigned int __wrap_alarm(unsigned int seconds)
 	return 0;
 }
 
-unsigned int __wrap_sleep(unsigned int seconds)
-{
-	return 0;
-}
-
 time_t __wrap_time(time_t *out)
 {
 	if (out)

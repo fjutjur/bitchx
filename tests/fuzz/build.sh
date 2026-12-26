@@ -48,9 +48,12 @@ objcopy --redefine-sym main=bitchx_main objects/irc.o
 libs=$(sed -n 's/^LIBS = //p' source/Makefile)
 
 # Nothing may leave the process; see the __wrap_ functions in client.c.
+# This also replaces libFuzzer's own calls.  sleep() is left alone for that
+# reason: a libFuzzer thread waits with it, and in the client only /SLEEP
+# and the end of /EXEC processes use it, which no input reaches.
 wrap=
 for name in connect gethostbyname gethostbyaddr getaddrinfo getnameinfo \
-    fork alarm sleep time BX_set_input_prompt; do
+    fork alarm time BX_set_input_prompt; do
     wrap="$wrap -Wl,--wrap=$name"
 done
 for target in server_line text_clean dcc_offer; do
