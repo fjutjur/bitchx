@@ -5,8 +5,8 @@
  * every client object with one target.  bitchx_main() runs as it would for a
  * user, and is left with longjmp() at its last call before the main loop.
  *
- * Nothing leaves the process: the linker sends connect(), name lookups,
- * fork() and friends to the __wrap_ functions below, and HOME is a temporary
+ * Nothing leaves the process: the linker sends connect(), sendto(), name
+ * lookups, fork() and friends to the __wrap_ functions below, and HOME is a temporary
  * directory.
  */
 #include "irc.h"
@@ -61,10 +61,38 @@ void fuzz_fail(const char *what)
 
 /* ---- the outside world ---- */
 
+/* The last connection made.  The client asks for the peer right after
+ * connect(), so one is enough. */
+static struct sockaddr_storage peer;
+static socklen_t peer_length;
+static int peer_fd = -1;
+
 /* As a TCP connection that is accepted and then stays silent. */
 int __wrap_connect(int fd, const struct sockaddr *addr, socklen_t len)
 {
+	if (len > sizeof peer)
+		len = sizeof peer;
+	memcpy(&peer, addr, len);
+	peer_length = len;
+	peer_fd = fd;
 	return 0;
+}
+
+int __real_getpeername(int, struct sockaddr *, socklen_t *);
+int __wrap_getpeername(int fd, struct sockaddr *addr, socklen_t *len)
+{
+	if (fd != peer_fd)
+		return __real_getpeername(fd, addr, len);
+	memcpy(addr, &peer, *len < peer_length ? *len : peer_length);
+	*len = peer_length;
+	return 0;
+}
+
+/* The client's own resolver: the query seems sent and is never answered. */
+ssize_t __wrap_sendto(int fd, const void *data, size_t length, int flags,
+	const struct sockaddr *addr, socklen_t len)
+{
+	return length;
 }
 
 struct hostent *__wrap_gethostbyname(const char *name)

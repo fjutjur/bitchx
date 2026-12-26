@@ -50,9 +50,16 @@ the connection, its DCCs and downloaded files are gone before the next
 one.  Other state, such as the lastlog, lives on; an input that fails
 only after others is a hint of that.
 
-Nothing leaves the process.  The linker replaces connect(), the name
-lookups and time(); connections seem to succeed and stay silent.  fork()
-is an error, since no network input may start a program.
+Nothing leaves the process.  The linker replaces connect(),
+getpeername(), sendto() and the name lookups: connections seem to succeed
+and stay silent, names are not found, and queries from the client's own
+resolver are dropped.  fork() is an error, since no network input may
+start a program.  alarm() does nothing, because it shares its timer with
+libFuzzer's -timeout.
+
+time() is replaced too, and moves on by one hour for each input.
+gettimeofday() and /dev/urandom are not replaced, so the start times of
+DCCs and random numbers differ from run to run.
 
 Not covered: the sockets themselves (reads, TLS, DCC transfers), the
 full-screen display, scripts, hooks and plugins.

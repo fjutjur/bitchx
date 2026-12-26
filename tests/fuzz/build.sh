@@ -52,8 +52,8 @@ libs=$(sed -n 's/^LIBS = //p' source/Makefile)
 # reason: a libFuzzer thread waits with it, and in the client only /SLEEP
 # and the end of /EXEC processes use it, which no input reaches.
 wrap=
-for name in connect gethostbyname gethostbyaddr getaddrinfo getnameinfo \
-    fork alarm time BX_set_input_prompt; do
+for name in connect getpeername sendto gethostbyname gethostbyaddr \
+    getaddrinfo getnameinfo fork alarm time BX_set_input_prompt; do
     wrap="$wrap -Wl,--wrap=$name"
 done
 for target in server_line text_clean dcc_offer; do
