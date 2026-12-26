@@ -197,8 +197,8 @@ for layout and colour.  The test does not compare individual colours.
    password handling.  remote_consent covers remote requests that must
    not act for the user: CDCC RESUME, RESEND onto an existing file,
    network text in expanded status bars, claimed server names, names in
-   DCC offers that pose as the sender, and partyline access.  ltoa covers number formatting over the whole
-   range of long.
+   DCC offers that pose as the sender, and partyline access.  ltoa covers
+   number formatting over the whole range of long.
  - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
    client structures give their value and do not grow the client),
    window_levels (/WINDOW LEVEL with DEBUG across two windows, on a

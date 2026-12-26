@@ -1337,12 +1337,13 @@ static DCC_List *add_dcc_pending(DCC_int *dcc, int flags, void (*func_read)(int)
 }
 
 /*
- * The name in an offer as one word.  The formats count words, so a space in
- * a name the peer chose would put its text where the nick and host belong.
+ * Text the peer chose in an offer, as exactly one word.  The formats count
+ * words, so a space in it would put its text where the nick and host belong,
+ * and an empty name would move the nick into its own place.
  */
-static char *dcc_shown_name(const char *filename)
+static char *dcc_shown_name(const char *text)
 {
-	char *name = m_strdup(filename), *p;
+	char *name = m_strdup(*text ? text : "_"), *p;
 
 	for (p = name; *p; p++)
 		if (isspace((unsigned char)*p))
@@ -1710,7 +1711,15 @@ void handle_dcc_offer(struct dcc_offer *offer)
 		dcc_getfile_resume_start (offer->nick, offer->description, offer->address, offer->port);
 #endif
 	else
-		put_it("%s", convert_output_format("$G %RDCC%n Unknown DCC $0 ($1) received from $2", "%s %s %s", offer->type, offer->description, offer->nick));
+	{
+		/* The type is split off at a space only: it can hold a tab. */
+		char *type = dcc_shown_name(offer->type);
+		char *name = dcc_shown_name(offer->description);
+
+		put_it("%s", convert_output_format("$G %RDCC%n Unknown DCC $0 ($1) received from $2", "%s %s %s", type, name, offer->nick));
+		new_free(&type);
+		new_free(&name);
+	}
 
 	reset_display_target();
 }

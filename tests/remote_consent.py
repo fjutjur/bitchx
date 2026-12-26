@@ -113,11 +113,11 @@ class Files(Loopback):
 
 
 class OfferLine(Loopback):
-    def offer_line(self, request, name):
+    def offer_line(self, request, name, marker=b"request from"):
         self.say(f"\x01DCC {request}\x01")
         self.client.barrier("offer-" + name)
         plain = re.sub(rb"\x1b\[[0-9;]*m", b"", bytes(self.client.output))
-        lines = [l for l in plain.splitlines() if b"request from" in l]
+        lines = [l for l in plain.splitlines() if marker in l]
         self.assertEqual(len(lines), 1, plain[-3000:])
         return lines[0]
 
@@ -128,6 +128,37 @@ class OfferLine(Loopback):
     def test_chat_description_cannot_fake_the_sender(self):
         line = self.offer_line('CHAT "a friend ok@good.test" 2130706433 5000', "chat")
         self.assertIn(b"(a_friend_ok@good.test) request from peer[u@h [127.0.0.1:5000]]", line)
+
+    def test_tab_in_a_name_cannot_fake_the_sender(self):
+        line = self.offer_line("SEND a\tfriend\tok@good.test 2130706433 5000 8", "tab")
+        self.assertIn(b'("a_friend_ok@good.test") request from peer[u@h [127.0.0.1:5000]]', line)
+
+    def test_empty_description_keeps_its_place(self):
+        # Only the part after the last slash is kept: here, nothing.
+        self.client.command("/on #-dcc_request 1 * echo HOOK[$*]")
+        for kind in ("CHAT", "BOT"):
+            with self.subTest(kind=kind):
+                line = self.offer_line(f"{kind} dir/ 2130706433 5000", kind,
+                                       b"DCC " + kind.encode() + b" (")
+                self.assertIn(b"(_) request from peer[u@h [127.0.0.1:5000]]", line)
+                # the hook gets the name as it is
+                self.assertIn(b"HOOK[peer " + kind.encode() + b"  0]", self.client.output)
+
+    def test_unknown_offer_names_the_sender(self):
+        for request, shown in (
+                ('SCHAT "a friend"', b"SCHAT (a_friend)"),
+                ("SCHAT a\tfriend", b"SCHAT (a_friend)"),
+                ("SCHAT dir/", b"SCHAT (_)"),
+                ("X\tY\tZ name", b"X_Y_Z (name)")):
+            with self.subTest(request=request):
+                self.client.output.clear()
+                line = self.offer_line(request + " 2130706433 5000", "unknown", b"Unknown DCC")
+                self.assertIn(b"Unknown DCC " + shown + b" received from peer", line)
+
+    def test_hook_gets_the_file_name_unchanged(self):
+        self.client.command("/on #-dcc_request 1 * echo HOOK[$*]")
+        self.offer_line('SEND "a friend.txt" 2130706433 5000 8', "hook")
+        self.assertIn(b"HOOK[peer GET a friend.txt 8]", self.client.output)
 
 
 class Partyline(Loopback):
