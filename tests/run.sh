@@ -248,6 +248,7 @@ run python3 tests/xterm_title.py "$client"
 run python3 tests/display_c1.py "$client" utf-8
 run python3 tests/display_c1.py "$client" c
 run python3 tests/detach_removed.py "$client"
+run sh tests/configure_options.sh
 run_alone python3 tests/install_rules.py "$client"
 if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
     run python3 tests/bind_address.py "$client" --ipv6
