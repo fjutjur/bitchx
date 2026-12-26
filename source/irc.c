@@ -1531,8 +1531,6 @@ int main(int argc, char *argv[], char *envp[])
 		update_input(UPDATE_ALL);
 	}
 
-	start_identd();
-
 #ifdef WANT_TCL
 	tcl_init();
 #ifdef WANT_TK
