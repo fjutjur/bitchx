@@ -37,8 +37,8 @@ behavior.
    The directory options --datadir and --localstatedir can no longer be
    shortened to --data and --local or less: newer options begin the same
    way, and configure refuses them.
- - To regenerate it, run "autoconf && autoheader"; see INSTALL.
-   macros/mkaclocal is gone.  CI checks that configure and
+ - To regenerate it, run "autoconf --force && autoheader --force"; see
+   INSTALL.  macros/mkaclocal is gone.  CI checks that configure and
    include/defs.h.in match configure.in.
 
 ─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─

@@ -39,9 +39,11 @@ that matter:
 configure is generated and checked in, so building does not need
 Autoconf. After changing configure.in or macros/*.m4, run
 
-     autoconf && autoheader
+     autoconf --force && autoheader --force
 
 with Autoconf 2.71 and commit configure and include/defs.h.in too.
+Without --force it can leave an outdated configure in place when git has
+just written that file, as after a merge.
 
 configure can also be run in a separate build directory, from a source
 tree that has not been configured:

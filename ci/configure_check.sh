@@ -20,7 +20,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 # is missed instead of compared with itself.
 mkdir "$work/include"
 cp -R configure.in macros "$work"
-(cd "$work" && autoconf && autoheader)
+(cd "$work" && autoconf --force && autoheader --force)
 
 status=0
 for file in configure include/defs.h.in; do
@@ -32,6 +32,6 @@ for file in configure include/defs.h.in; do
 	diff -u "$file" "$work/$file" || status=1
 done
 if [ "$status" != 0 ]; then
-	echo "Run 'autoconf && autoheader' with Autoconf $want and commit the result." >&2
+	echo "Run 'autoconf --force && autoheader --force' with Autoconf $want and commit the result." >&2
 fi
 exit "$status"

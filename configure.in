@@ -2,8 +2,8 @@ dnl configure.in for BitchX 1.0
 dnl Copyright (c) 1999-2001 David Walluck
 dnl All rights reserved.
 
-dnl After changing this file or macros/*.m4, run "autoconf && autoheader"
-dnl here and commit configure and include/defs.h.in with the change.  CI
+dnl After changing this file or macros/*.m4, run
+dnl "autoconf --force && autoheader --force" here and commit configure and include/defs.h.in with the change.  CI
 dnl compares them with the output of Autoconf 2.71 (ci/configure_check.sh).
 AC_PREREQ([2.71])
 
