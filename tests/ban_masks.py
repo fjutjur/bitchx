@@ -584,6 +584,7 @@ class PtyClient:
         self.lines = queue.Queue()
         self.connection = None
         self.done = False
+        self.waits = 0
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
         try:
@@ -652,6 +653,21 @@ class PtyClient:
         self.wait_wire(lambda line: line == b"PING :" + marker.encode())
         self.send(b"PING :" + marker.encode() + b"\r\n")
         self.wait_wire(lambda line: line.startswith(b"PONG ") and marker.encode() in line)
+        self.wait_output(marker)
+
+    def wait_output(self, marker, timeout=8):
+        # As in network_regression: another thread collects the output, so
+        # what is on the wire may be ahead of it.  Upper case, as the
+        # terminal shows the command too.
+        self.waits += 1
+        token = f"stdout-{marker}-{self.waits}-end"
+        self.command(f"/eval echo $toupper({token})")
+        end = time.monotonic() + timeout
+        while token.upper().encode() not in self.output:
+            if time.monotonic() > end:
+                raise AssertionError(f"missing output after {marker!r}: "
+                                     f"{bytes(self.output[-3000:])!r}")
+            time.sleep(0.01)
 
     def close(self):
         if self.process.poll() is None:
