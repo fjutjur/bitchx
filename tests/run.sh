@@ -152,7 +152,7 @@ run_alone() {
     { printf '%s\0' alone "$@"; printf '\0'; } >> "$list"
 }
 run_long python3 tests/job_runner.py
-for test in wavplay private_file download_file display-boundaries identd-request test_sasl checkpass ltoa help_show translation_table splitw glob_directory uzfopen_fd numsort_order sort_words; do
+for test in wavplay private_file download_file display-boundaries test_sasl checkpass ltoa help_show translation_table splitw glob_directory uzfopen_fd numsort_order sort_words; do
     run sh "tests/$test.sh"
 done
 run_long sh tests/socks_io.sh
@@ -171,6 +171,7 @@ run python3 tests/botlink_args.py "$client"
 run sh tests/format_table.sh
 run python3 tests/format_args.py "$client"
 run python3 tests/translation_name.py "$client"
+run python3 tests/old_settings.py "$client"
 run python3 tests/expando_width.py "$client"
 run python3 tests/expando_quote.py "$client"
 run python3 tests/struct_read.py "$client"

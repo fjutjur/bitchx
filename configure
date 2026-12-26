@@ -309,7 +309,7 @@ ac_includes_default="\
 # include <unistd.h>
 #endif"
 
-ac_subst_vars='SHELL PATH_SEPARATOR PACKAGE_NAME PACKAGE_TARNAME PACKAGE_VERSION PACKAGE_STRING PACKAGE_BUGREPORT exec_prefix prefix program_transform_name bindir sbindir libexecdir datadir sysconfdir sharedstatedir localstatedir libdir includedir oldincludedir infodir mandir build_alias host_alias target_alias DEFS ECHO_C ECHO_N ECHO_T LIBS topdir VERSION_NUMBER CC CFLAGS LDFLAGS CPPFLAGS ac_ct_CC EXEEXT OBJEXT INSTALL_PROGRAM INSTALL_SCRIPT INSTALL_DATA LN_S MAKE SET_MAKE CPP EGREP AWK ALLOCA VERSION _VERSION_ EXTRAS INSTALL_EXTRAS TCL_LIBS TCL_SRCS TCL_OBJS CD_SRCS CD_OBJS PLUGINS SHLIB_CFLAGS SHLIB_LD SHLIB_SUFFIX HARDEN_CFLAGS HARDEN_LDFLAGS RM CP MV GZIP_ENV BZIP2 INSTALL_IRC IRCLIB IRCPATH TRANSLATION_PATH HELPDIR INSTALL_WSERV PLUGINDIR INCLUDES HAVE_INET_ATON DEFAULT_CTOOLZ_DIR DEFAULT_MSGLOGFILE DEFAULT_BITCHX_HELP_FILE DEFAULT_SCRIPT_HELP_FILE DEFAULT_BITCHX_KICK_FILE DEFAULT_BITCHX_KILL_FILE DEFAULT_BITCHX_QUIT_FILE DEFAULT_BITCHX_IRCNAME_FILE HINT_FILE LIBOBJS LTLIBOBJS'
+ac_subst_vars='SHELL PATH_SEPARATOR PACKAGE_NAME PACKAGE_TARNAME PACKAGE_VERSION PACKAGE_STRING PACKAGE_BUGREPORT exec_prefix prefix program_transform_name bindir sbindir libexecdir datadir sysconfdir sharedstatedir localstatedir libdir includedir oldincludedir infodir mandir build_alias host_alias target_alias DEFS ECHO_C ECHO_N ECHO_T LIBS topdir VERSION_NUMBER CC CFLAGS LDFLAGS CPPFLAGS ac_ct_CC EXEEXT OBJEXT INSTALL_PROGRAM INSTALL_SCRIPT INSTALL_DATA LN_S MAKE SET_MAKE CPP EGREP AWK ALLOCA VERSION _VERSION_ EXTRAS INSTALL_EXTRAS TCL_LIBS TCL_SRCS TCL_OBJS PLUGINS SHLIB_CFLAGS SHLIB_LD SHLIB_SUFFIX HARDEN_CFLAGS HARDEN_LDFLAGS RM CP MV GZIP_ENV BZIP2 INSTALL_IRC IRCLIB IRCPATH TRANSLATION_PATH HELPDIR INSTALL_WSERV PLUGINDIR INCLUDES HAVE_INET_ATON DEFAULT_CTOOLZ_DIR DEFAULT_MSGLOGFILE DEFAULT_BITCHX_HELP_FILE DEFAULT_SCRIPT_HELP_FILE DEFAULT_BITCHX_KICK_FILE DEFAULT_BITCHX_KILL_FILE DEFAULT_BITCHX_QUIT_FILE DEFAULT_BITCHX_IRCNAME_FILE HINT_FILE LIBOBJS LTLIBOBJS'
 ac_subst_files=''
 
 # Initialize some variables set by options.
@@ -846,7 +846,6 @@ Optional Features:
   --disable-FEATURE       do not include FEATURE (same as --enable-FEATURE=no)
   --enable-FEATURE[=ARG]  include FEATURE [ARG=yes]
   --enable-ipv6           Enable IPv6 support (Linux only)
-  --enable-cdrom          Enable CD-ROM support (tested on Linux only)
   --enable-debug          Enable dmalloc debugging support (console BX only)
   --disable-hardening     Do not use compiler/linker hardening flags
 
@@ -856,7 +855,6 @@ Optional Packages:
   --with-ssl[=PATH]       Enable SSL support (enabled by default if OpenSSL found)
   --with-termcap          Use termcap in preference to terminfo
   --with-tcl              Enable Tcl support
-  --with-maildir=PATH     Enable QMAIL support
   --with-socks=4|5        Enable external SOCKS4/SOCKS5 support
   --with-plugins[=LIST]   Enable plugin support
                           LIST is a comma separated list of plugins to build
@@ -9560,50 +9558,23 @@ fi;
 
 echo "$as_me:$LINENO: checking for unix mail directory" >&5
 echo $ECHO_N "checking for unix mail directory... $ECHO_C" >&6
-
-# Check whether --with-maildir or --without-maildir was given.
-if test "${with_maildir+set}" = set; then
-  withval="$with_maildir"
-   case "$withval" in
-    no)
-      echo "$as_me:$LINENO: result: none" >&5
-echo "${ECHO_T}none" >&6
-      ;;
-    *)
-      echo "$as_me:$LINENO: result: $withval" >&5
-echo "${ECHO_T}$withval" >&6
-
-cat >>confdefs.h <<\_ACEOF
-#define HAVE_QMAIL 1
-_ACEOF
-
-
-cat >>confdefs.h <<_ACEOF
-#define UNIX_MAIL "$withval"
-_ACEOF
-
-      ;;
-  esac
-else
-  for mdir in /var/spool/mail /usr/spool/mail /var/mail /usr/mail; do
-    if test -d "$mdir"; then
-      echo "$as_me:$LINENO: result: $mdir" >&5
+for mdir in /var/spool/mail /usr/spool/mail /var/mail /usr/mail; do
+  if test -d "$mdir"; then
+    echo "$as_me:$LINENO: result: $mdir" >&5
 echo "${ECHO_T}$mdir" >&6
 
 cat >>confdefs.h <<_ACEOF
 #define UNIX_MAIL "$mdir"
 _ACEOF
 
-      break
-    fi
-  done
-
-  if test ! -d "$mdir"; then
-    echo "$as_me:$LINENO: result: none" >&5
-echo "${ECHO_T}none" >&6
+    break
   fi
+done
 
-fi;
+if test ! -d "$mdir"; then
+  echo "$as_me:$LINENO: result: none" >&5
+echo "${ECHO_T}none" >&6
+fi
 
 echo "$as_me:$LINENO: checking whether to enable IPv6 support" >&5
 echo $ECHO_N "checking whether to enable IPv6 support... $ECHO_C" >&6
@@ -9879,44 +9850,6 @@ echo "$as_me: error: cannot find SOCKS4" >&2;}
    { (exit 1); exit 1; }; }
 fi
 
-      ;;
-  esac
-else
-  echo "$as_me:$LINENO: result: no" >&5
-echo "${ECHO_T}no" >&6
-
-fi;
-
-echo "$as_me:$LINENO: checking whether to enable CD-ROM support" >&5
-echo $ECHO_N "checking whether to enable CD-ROM support... $ECHO_C" >&6
-# Check whether --enable-cdrom or --disable-cdrom was given.
-if test "${enable_cdrom+set}" = set; then
-  enableval="$enable_cdrom"
-   case "$enableval" in
-    yes)
-      case "$(uname -s)" in
-        Linux)
-          echo "$as_me:$LINENO: result: yes" >&5
-echo "${ECHO_T}yes" >&6
-          CD_SRCS="cdrom.c"
-          CD_OBJS="cdrom.o"
-
-
-
-cat >>confdefs.h <<\_ACEOF
-#define WANT_CD 1
-_ACEOF
-
-          ;;
-        *)
-          echo "$as_me:$LINENO: result: no (cdrom support can currently be enabled on Linux only)" >&5
-echo "${ECHO_T}no (cdrom support can currently be enabled on Linux only)" >&6
-          ;;
-      esac
-      ;;
-    no)
-      echo "$as_me:$LINENO: result: no" >&5
-echo "${ECHO_T}no" >&6
       ;;
   esac
 else
@@ -12610,8 +12543,6 @@ s,@INSTALL_EXTRAS@,$INSTALL_EXTRAS,;t t
 s,@TCL_LIBS@,$TCL_LIBS,;t t
 s,@TCL_SRCS@,$TCL_SRCS,;t t
 s,@TCL_OBJS@,$TCL_OBJS,;t t
-s,@CD_SRCS@,$CD_SRCS,;t t
-s,@CD_OBJS@,$CD_OBJS,;t t
 s,@PLUGINS@,$PLUGINS,;t t
 s,@SHLIB_CFLAGS@,$SHLIB_CFLAGS,;t t
 s,@SHLIB_LD@,$SHLIB_LD,;t t

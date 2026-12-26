@@ -3988,7 +3988,7 @@ static window_ops options [] = {
 	{ "LIST",		window_list, 		"\n- Displays a list of windows" },
 	{ "LOG",		window_log, 		"[on|off|toggle]\n- Turns window logging on/off/toggle" },
 	{ "LOGFILE",		window_logfile, 	"[filename]\n- Sets the filename for the current windows logfile" },
-	{ "MENU",		window_menu,		"[name]\n- Associate a menu with a window"},
+	{ "MENU",		window_menu,		"\n- Does nothing. This client has no window menus"},
 	{ "MOVE",		window_move, 		"[number]\n- Moves the current window on the display [number] of times" },
 	{ "NAME",		window_name, 		"[text]\n- Sets the name for the current window" },
 	{ "NEW",		window_new, 		"\n- Creates a new window" },
