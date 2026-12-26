@@ -7,7 +7,8 @@
 #
 # sanitizers runs the same suite against a client built with ASan and
 # UBSan.  fuzz feeds made-up network input to the client for a few
-# minutes; tests/fuzz/README describes it and longer runs.
+# minutes, in private repositories only; tests/fuzz/README describes it
+# and longer runs.
 
 name: CI
 
@@ -85,6 +86,9 @@ jobs:
         run: make check
 
   fuzz:
+    # A crash found here can be an unfixed security bug, and the logs of a
+    # public repository are public.
+    if: github.event.repository.private
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
