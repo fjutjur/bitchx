@@ -97,6 +97,20 @@ int find_server_connection(unsigned long stamp)
 	return refnum >= 0 && server_list[refnum].read != -1 ? refnum : -1;
 }
 
+/*
+ * After a send or a hook: make the connection with this stamp from_server
+ * again, which may have a new refnum.  0 if it is gone.
+ */
+int return_to_server(unsigned long stamp)
+{
+	int refnum = find_server_connection(stamp);
+
+	if (refnum < 0)
+		return 0;
+	from_server = refnum;
+	return 1;
+}
+
 /* close_server() assigns this stamp before calling any close callback. */
 unsigned long next_server_slot_stamp(void)
 {

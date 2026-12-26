@@ -658,10 +658,17 @@ void numbered_command(char *from, int comm, char **ArgList)
  		server_is_connected(from_server, 1);
 		PasteArgs(ArgList, 0);
 		userhostbase(NULL, got_my_userhost, 1, NULL);
+		/* the first line sent: the server may have hung up */
+		if (!return_to_server(source_stamp))
+			break;
 		if (do_hook(current_numeric, "%s %s", from, *ArgList)) 
 			display_msg(from, ArgList);
+		if (!return_to_server(source_stamp))
+			break;
 		if (send_umode && *send_umode == '+')
 			send_to_server("MODE %s %s", user, send_umode);
+		if (!return_to_server(source_stamp))
+			break;
 		if ((s = get_server_cookie(from_server)))
 			send_to_server("COOKIE %s", s);
 		break;
