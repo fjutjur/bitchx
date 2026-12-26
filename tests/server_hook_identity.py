@@ -211,6 +211,70 @@ class ServerHookIdentityTests(unittest.TestCase):
         self.assertIn(":1", servers)
         self.assertIn(":2", servers)
 
+    # A failed write closes the connection as this hook does, and frees
+    # what is queued for its replies.  Its use after that shows only in a
+    # build with sanitizers; a further line sent shows as DISCONNECT.
+    def closed_while_sending(self, pattern, command=None, line=None, close="disconnect"):
+        c = self.client
+        c.command("/set USERMODE +i")
+        c.command('/on ^DISCONNECT "No Connection*" {echo sent-after-close}')
+        c.command(f'/on +SEND_TO_SERVER "{pattern}" {{{close};echo hook-$toupper(closed)}}')
+        c.command("/echo close-hook-ready")
+        wait_output(c, b"close-hook-ready")
+        self.closed_by(b"hook-CLOSED", command, line)
+
+    def closed_by(self, marker, command, line=None):
+        c = self.client
+        start = len(c.output)
+        if line:
+            self.peer.send(line)
+        else:
+            c.command(command)
+        wait_output(c, marker)
+        c.command("/echo after-close")
+        wait_output(c, b"after-close")
+        self.assertNotIn(b"sent-after-close", c.output[start:])
+
+    WELCOME = b":test.local 001 bxreview :Welcome\r\n"
+    DELETE = "disconnect;server -delete 1"
+
+    def test_connection_closed_while_userhost_is_sent(self):
+        self.closed_while_sending("% % USERHOST a *", "/userhost a b c d e f g h")
+
+    def test_server_deleted_while_userhost_is_sent(self):
+        self.closed_while_sending("% % USERHOST a *", "/userhost a b c d e f g h",
+                                  close=self.DELETE)
+
+    def test_connection_closed_while_ison_is_sent(self):
+        self.closed_while_sending("% % ISON *", "/ison " + "nick " * 150)
+
+    def test_server_deleted_while_ison_is_sent(self):
+        self.closed_while_sending("% % ISON *", "/ison " + "nick " * 150, close=self.DELETE)
+
+    def test_connection_closed_while_welcome_is_handled(self):
+        self.closed_while_sending("% % USERHOST *", line=self.WELCOME)
+
+    def test_server_deleted_while_welcome_is_handled(self):
+        self.closed_while_sending("% % USERHOST *", line=self.WELCOME, close=self.DELETE)
+
+    def test_connection_closed_by_a_welcome_hook(self):
+        c = self.client
+        c.command("/set USERMODE +i")
+        c.command('/on ^DISCONNECT "No Connection*" {echo sent-after-close}')
+        c.command('/on +001 "*" {disconnect;echo hook-$toupper(closed)}')
+        c.command("/echo welcome-hook-ready")
+        wait_output(c, b"welcome-hook-ready")
+        self.closed_by(b"hook-CLOSED", None, self.WELCOME)
+
+    def test_connection_closed_by_a_userhost_command(self):
+        # both nicks are known from the channel, so nothing is sent
+        self.peer.send(b":bxreview!u@h JOIN :#c\r\n:one!u@h JOIN :#c\r\n"
+                       b":two!u@h JOIN :#c\r\nPING :joined\r\n")
+        self.peer.wait_wire(lambda line: line.startswith(b"PONG ") and b"joined" in line)
+        self.closed_by(b"command-CLOSED",
+                       "/userhost one two -cmd {disconnect;echo command-$toupper(closed)}")
+        self.assertEqual(self.client.output.count(b"command-CLOSED"), 1)
+
     def test_hook_on_a_queued_line_deletes_a_server(self):
         # QUEUE_SENDS seconds between queued lines, also when the server
         # moves down the list while the first is being sent.

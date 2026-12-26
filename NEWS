@@ -16,6 +16,10 @@ behavior.
    sender: spaces or a tab in the offered name, or an empty one, moved
    the nick and host out of place.  The name is now shown as one word.
    The arguments to the DCC_REQUEST hook are unchanged.
+ - A server that hung up while BitchX was sending USERHOST, which it
+   does after every connect, made it write to freed memory.  After such
+   a hangup, USERHOST, ISON and the welcome reply (001) no longer go on
+   with a connection that is gone.
 
  Added
 

@@ -625,11 +625,13 @@ void BX_isonbase (char *args, void (*line) (char *, char *))
 {
 	IsonEntry 	*new_i;
 	char 		*next = args;
+	unsigned long	stamp;
 
 	/* Maybe should output a warning? */
 	if (from_server <= -1 || !is_server_connected(from_server))
 		return;
 
+	stamp = server_connection_stamp(from_server);
 	while ((args = next))
 	{
 		new_i = get_new_ison_entry();
@@ -646,6 +648,9 @@ void BX_isonbase (char *args, void (*line) (char *, char *))
 
 		malloc_strcpy(&new_i->ison_asked, args);
 		send_to_server("ISON %s", new_i->ison_asked);
+		/* see userhostbase() */
+		if (!return_to_server(stamp))
+			return;
 	}
 }
 
@@ -752,9 +757,11 @@ void BX_userhostbase(char *args, void (*line) (UserhostItem *, char *, char *), 
 	char *nick, *ptr, *next_ptr, *body = NULL;
 	va_list ap;
 	char buffer[BIG_BUFFER_SIZE], text[BIG_BUFFER_SIZE];
+	unsigned long stamp;
 
 	if (from_server < 0 || !is_server_connected(from_server))
 		return;
+	stamp = server_connection_stamp(from_server);
 
 	if (format)
 	{
@@ -819,8 +826,6 @@ void BX_userhostbase(char *args, void (*line) (UserhostItem *, char *, char *), 
 				next_ptr[-1] = 0;
 
 			new_uh->userhost_asked = m_strdup(ptr);
-			send_to_server("%s %s", userhost == 1 ? "USERHOST" : !userhost ? "USERIP" : "USRIP", new_uh->userhost_asked);
-
 			if (userhost_cmd)
 				new_uh->text = m_strdup(body);
 			else if (*text)
@@ -833,6 +838,12 @@ void BX_userhostbase(char *args, void (*line) (UserhostItem *, char *, char *), 
 			else
 				new_uh->func = NULL;
 
+			/* Last: if the write fails, or a hook closes the
+			 * connection, new_uh is freed with the queue. */
+			send_to_server("%s %s", userhost == 1 ? "USERHOST" : !userhost ? "USERIP" : "USRIP", new_uh->userhost_asked);
+			if (!return_to_server(stamp))
+				return;
+
 			ptr = next_ptr;
 		}
 	}
@@ -844,6 +855,10 @@ void BX_userhostbase(char *args, void (*line) (UserhostItem *, char *, char *), 
 			const char *old_uh = fetch_userhost(from_server, nick);
 			UserhostItem item = { 0 };
 
+			/* the callback for the nick before may have left
+			 * the channel, or the server */
+			if (!old_uh)
+				old_uh = "<UNKNOWN>@<UNKNOWN>";
 			uh = LOCAL_COPY(old_uh);
 			item.nick = nick;
 			item.oper = 0;
@@ -862,6 +877,8 @@ void BX_userhostbase(char *args, void (*line) (UserhostItem *, char *, char *), 
 				userhost_cmd_returned(&item, nick, body);
 			else
 				yell("Yowza! I don't know what to do here!");
+			if (!return_to_server(stamp))
+				return;
 		}
 	}
 }
