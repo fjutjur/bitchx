@@ -251,16 +251,17 @@ asks for the password and connects again to log in.  The prompt does not
 show the password and keeps it out of the input history and the cut
 buffer; an empty answer cancels.  You are asked once per session: the
 password stays in memory, so reconnects can log in by themselves.  It is
-not written to disk.
+not written to disk unless you ask for that.
 
 If the login fails, or the server has no SASL, BitchX says "NOT logged in"
 and disconnects, without trying again by itself.  Without the login your
 address could be visible, if you rely on services to hide it.  For the same
 reason a server that needs a login is not replaced, when it can't be
-reached or turns you away, by one in the list that does not.  After a wrong password the next
-/server asks again, also if that password was a saved one; with "stay" in
-the file the saved one is tried again.  Two options, before the
-server name:
+reached or turns you away, by one in the list that does not.
+
+After a wrong password the next /server asks again, also if that password
+was a saved one; with "stay" in the file the saved one is tried again.
+Two options, before the server name:
 
     -STAY        stay connected without the login if it fails
     -SAVEPASS    save the account and password once a password you typed
@@ -284,8 +285,8 @@ clear text, so BitchX writes the file with mode 0600 and does not use it
 while other users have access to it: a server that has an account in it then
 counts as a failed login.  So do a line for the server that is not valid,
 and a connection to that name and port without TLS.  If the file can't be
-read at all, BitchX says so but can't tell which servers need a login.  /SERVER -SAVE and /SAVEIRC write
-neither the account nor its password.
+read at all, BitchX says so but can't tell which servers need a login.
+/SERVER -SAVE and /SAVEIRC write neither the account nor its password.
 
 SASL PLAIN is the only mechanism.  The server gets the password itself, so
 BitchX sends it only over a TLS connection whose certificate or pin has
