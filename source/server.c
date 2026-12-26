@@ -196,7 +196,7 @@ void	BX_close_server (int cs_index, char *message)
 	server_list[cs_index].link_look = 0;
 	server_list[cs_index].login_flags = 0;
 
-	set_server_sasl(cs_index, NULL, NULL);
+	sasl_closed(cs_index);
 	server_list[cs_index].awaytime = 0;
 	new_free(&server_list[cs_index].away);
 	new_free(&server_list[cs_index].recv_nick);
@@ -1426,6 +1426,7 @@ void 	remove_from_server_list (int i)
 
 	clean_server_queues(i);
 
+	sasl_forget(server_list[i].name, server_list[i].port);
 	new_free(&server_list[i].name);
 	new_free(&server_list[i].snetwork);
 	new_free(&server_list[i].itsname);
@@ -2119,12 +2120,14 @@ int next_server(int server)
 {
 	const int original = server;
 	const char *snetwork = NULL;
-	int tls_only;
+	int tls_only, sasl_only;
 
 	if (get_int_var(SERVER_GROUPS_VAR))
 		snetwork = server_list[original].snetwork;
 	/* a failed TLS server gives way only to another TLS server */
 	tls_only = get_server_ssl(original);
+	/* and one that needs a login only to another one that does */
+	sasl_only = sasl_needed(original);
 
 	do {
 		server++;
@@ -2133,6 +2136,7 @@ int next_server(int server)
 			server = 0;
 	} while ((!next_server_ok(server, snetwork)
 		  || (tls_only && !get_server_ssl(server))
+		  || (sasl_only && server != original && !sasl_needed(server))
 		 ) && server != original);
 
 	return server;
@@ -2316,7 +2320,8 @@ BUILT_IN_COMMAND(servercmd)
 {
 	char	*server = NULL;
 	int	i, my_from_server = from_server;
-	int     ssl_connect = 0;
+	int     ssl_connect = 0, stay = 0, savepass = 0;
+	char	*account = NULL;	/* for -SASL */
 
 
 	if (!(server = next_arg(args, &args)))
@@ -2325,16 +2330,46 @@ BUILT_IN_COMMAND(servercmd)
 		return;
 	}
 
-	if (strlen(server) > 1 && !my_strnicmp(server, "-SSL", strlen(server)))
+	/* These come before anything else, in any order. */
+	while (1)
 	{
+		if (strlen(server) > 1 && !my_strnicmp(server, "-SSL", strlen(server)))
+			ssl_connect = 1;
+		else if (!my_stricmp(server, "-SASL"))
+		{
+			account = next_arg(args, &args);
+			if (!account || *account == '-' || !sasl_account_ok(account))
+			{
+				say("/server -SASL needs an account name");
+				return;
+			}
+			/* the login is only ever sent over TLS */
+			ssl_connect = 1;
+		}
+		else if (!my_stricmp(server, "-STAY"))
+			stay = 1;
+		else if (!my_stricmp(server, "-SAVEPASS"))
+			savepass = 1;
+		else
+			break;
 		if (!(server=new_next_arg(args,&args)))
 		{
 			say("Not enough parameters - supply server name");
 			return;
 		}
-		say("Trying to establish ssl connection with server: %s",server);
-		ssl_connect = 1;
 	}
+	if ((stay || savepass) && !account)
+	{
+		say("/server -STAY and -SAVEPASS go with -SASL");
+		return;
+	}
+	if (!my_stricmp(server, "-NOSASL"))
+	{
+		sasl_remove(next_arg(args, &args));
+		return;
+	}
+	if (ssl_connect)
+		say("Trying to establish ssl connection with server: %s",server);
 
 	/*
 	 * Delete an existing server
@@ -2390,6 +2425,8 @@ BUILT_IN_COMMAND(servercmd)
 			server_match_exact = 0;
 			if (ssl_connect && i >= 0)
 				set_server_ssl(i, 1);
+			if (account && i >= 0)
+				sasl_want(i, account, stay, savepass);
 		}
 		else
 			say("Need server info for -ADD");
@@ -2426,6 +2463,8 @@ BUILT_IN_COMMAND(servercmd)
 				return;
 			if(ssl_connect)
 				set_server_ssl(i, 1);
+			if (account)
+				sasl_want(i, account, stay, savepass);
 #ifdef NON_BLOCKING_CONNECTS
 			/* A later request for this same window supersedes its older pending
 			 * connection. Another window's pending request is independent. */
@@ -2507,6 +2546,8 @@ BUILT_IN_COMMAND(servercmd)
 			return;
 		if(ssl_connect)
 			set_server_ssl(i, 1);
+		if (account)
+			sasl_want(i, account, stay, savepass);
 		close_unattached_servers();
 		get_connected(i, my_from_server);
 	}
@@ -3085,9 +3126,7 @@ void	register_server (int ssn_index, char *nick)
 	if (server_list[ssn_index].password)
 		my_send_to_server(ssn_index, "PASS %s", server_list[ssn_index].password);
 
-	/* loads an account only for a verified TLS connection */
-	sasl_prepare(ssn_index);
-	if (server_list[ssn_index].sasl_nick && server_list[ssn_index].sasl_pass)
+	if (sasl_prepare(ssn_index))
 		my_send_to_server(ssn_index, "CAP REQ :sasl");
 		
 	my_send_to_server(ssn_index, "USER %s %s %s :%s", username, 
@@ -3230,9 +3269,14 @@ void 	got_my_userhost (UserhostItem *item, char *nick, char *stuff)
 static int write_to_server(int server, int des, char *buffer)
 {
 	int err = 0;
+	unsigned long stamp = server_list[server].tls_slot_change;
 
 	if (do_hook(SEND_TO_SERVER_LIST, "%d %d %s", server, des, buffer))
 	{
+		/* The hook may have deleted a server: the refnum may now be
+		 * another one's, and the line may be a password. */
+		if ((server = find_server_slot(stamp)) < 0 || server_list[server].write != des)
+			return -1;
 		if (serv_output_func)
 			err = (*serv_output_func)(server, des, buffer, strlen(buffer));
 		else
@@ -3256,8 +3300,12 @@ static int write_to_server(int server, int des, char *buffer)
 		}
 		if ((err == -1) && !get_int_var(NO_FAIL_DISCONNECT_VAR))
 		{
+			int error = errno;
+
 			say("Write to server failed.  Closing connection.");
-			close_server(server, strerror(errno));
+			if ((server = find_server_slot(stamp)) < 0)
+				return err;
+			close_server(server, strerror(error));
 			get_connected(server, server);
 		}
 	}
@@ -3314,7 +3362,7 @@ QueueSend *tmp, *tmp1;
 
 static void vsend_to_server(int server, int type, const char *format, va_list args)
 {
-	int des, len;
+	int des, len, secret;
 	char buffer[IRCD_BUFFER_SIZE + 1];
 
 	if (server == -1)
@@ -3340,17 +3388,20 @@ static void vsend_to_server(int server, int type, const char *format, va_list ar
 		mangle_line(buffer, outbound_line_mangler, sizeof buffer);
 
 	buffer[MAX_PROTOCOL_SIZE] = 0;
+	/* the payload is the account password in base64 */
+	secret = !strncmp(buffer, "AUTHENTICATE ", 13) && strcmp(buffer + 13, "PLAIN");
 	if (x_debug & DEBUG_OUTBOUND)
 	{
-		/* the payload is the account password in base64 */
-		if (!strncmp(buffer, "AUTHENTICATE ", 13) && strcmp(buffer + 13, "PLAIN"))
+		if (secret)
 			debugyell("[%d] -> [%d] [AUTHENTICATE <hidden>]", des, len);
 		else
 			debugyell("[%d] -> [%d] [%s]", des, len, buffer);
 	}
 	strlcat(buffer, "\r\n", sizeof buffer);
 
-	if (oper_command)
+	/* now: a hook on the line may delete the server */
+	server_list[server].sent = 1;
+	if (oper_command || secret)
 	{
 		write_to_server(server, des, buffer);
 		memset(buffer, 0, sizeof buffer);
@@ -3359,8 +3410,6 @@ static void vsend_to_server(int server, int type, const char *format, va_list ar
 		add_to_server_queue(server, des, buffer);
 	else
 		write_to_server(server, des, buffer);
-
-	server_list[server].sent = 1;
 }
 
 /* send_to_server: sends the given info the the server */

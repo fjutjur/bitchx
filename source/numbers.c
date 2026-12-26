@@ -643,6 +643,14 @@ void numbered_command(char *from, int comm, char **ArgList)
 	case 1:	/* #define RPL_WELCOME          001 */
 	{		
 		char *s = NULL;
+		unsigned long source_stamp = server_connection_stamp(from_server);
+		int source_index;
+
+		/* before anything is sent or joined; it may run hooks */
+		if (sasl_welcome(from_server) ||
+		    (source_index = find_server_connection(source_stamp)) < 0)
+			break;
+		from_server = source_index;
 		bitchsay(BITCHXINFO);
 		set_server2_8(from_server, 1);
 		accept_server_nickname(from_server, user);
@@ -656,7 +664,6 @@ void numbered_command(char *from, int comm, char **ArgList)
 			send_to_server("MODE %s %s", user, send_umode);
 		if ((s = get_server_cookie(from_server)))
 			send_to_server("COOKIE %s", s);
-		sasl_welcome(from_server);
 		break;
 	}		
 	case 4:	/* #define RPL_MYINFO           004 */
@@ -1179,8 +1186,11 @@ void numbered_command(char *from, int comm, char **ArgList)
 	/*
 	 * Sometimes the server doesn't catch the USER line, so
 	 * here we send a simplified version again  -lynx 
+	 * Not once SASL is asked for: a server that answers CAP or
+	 * AUTHENTICATE like this would get it again, without end.
 	 */
-		register_server(from_server, NULL);
+		if (!sasl_active(from_server))
+			register_server(from_server, NULL);
 
 		PasteArgs(ArgList, 0);
 		if (do_hook(current_numeric, "%s %s", from, *ArgList))
@@ -1197,12 +1207,14 @@ void numbered_command(char *from, int comm, char **ArgList)
 	}
 	case 463:  /* CDE added for ERR_NOPERMFORHOST */
 	{
+		int needed = sasl_needed(from_server);
+
 		PasteArgs(ArgList, 0);
 		if (do_hook(current_numeric, "%s %s", from, *ArgList))
 			display_msg(from, ArgList);
 		close_server(from_server, empty_string);
 		window_check_servers(from_server);
-		if (from_server == primary_server)
+		if (from_server == primary_server && sasl_may_replace(needed, from_server + 1))
 			get_connected(from_server + 1, from_server);
 		break;
 	}
@@ -1258,7 +1270,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 	{
 		unsigned long source_stamp = server_connection_stamp(from_server);
 		unsigned long closed_stamp;
-		int source_index, was_primary;
+		int source_index, was_primary, needed, next;
 		int show_message;
 
 		PasteArgs(ArgList, 0);
@@ -1276,6 +1288,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			break;
 		from_server = source_index;
 		was_primary = source_index == primary_server;
+		needed = sasl_needed(source_index);
 		closed_stamp = next_server_slot_stamp();
 		close_server(source_index, empty_string);
 		source_index = find_server_slot(closed_stamp);
@@ -1290,8 +1303,10 @@ void numbered_command(char *from, int comm, char **ArgList)
 		if (server_list_size() > 1)
 		{
 			remove_from_server_list(source_index);
-			if (was_primary && primary_server == -1 && server_list_size() > 0)
-				get_connected(source_index < server_list_size() ? source_index : 0, -1);
+			next = source_index < server_list_size() ? source_index : 0;
+			if (was_primary && primary_server == -1 && server_list_size() > 0 &&
+			    sasl_may_replace(needed, next))
+				get_connected(next, -1);
 		}
 		break;
 	}
@@ -1303,16 +1318,15 @@ void numbered_command(char *from, int comm, char **ArgList)
 	case 906:		/* SASL authentication aborted */
 	case 907:		/* You have already completed SASL authentication */
 	{
-		/* Only a login attempt during registration is ours to finish. */
-		if (!is_server_connected(from_server))
-		{
-			/* What is left at 001 did not log in, see sasl_welcome(). */
-			if (current_numeric == -903 || current_numeric == -907)
-				set_server_sasl(from_server, NULL, NULL);
-			my_send_to_server(from_server, "CAP END");
-		}
+		unsigned long source_stamp = server_connection_stamp(from_server);
+		int numeric = -current_numeric, source_index;
+
 		if (do_hook(current_numeric, "%s %s", from, *ArgList))
 			display_msg(from, ArgList);
+		if ((source_index = find_server_connection(source_stamp)) < 0)
+			break;
+		from_server = source_index;
+		sasl_result(from_server, numeric);
 		break;
 	}
 	case 367:

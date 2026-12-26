@@ -878,13 +878,6 @@ REQUEST
 RESET
    %gUsage%n: %W/%nreset
    - Fixes flashed terminals
-SASL
-   %gUsage%n: %W/%nsasl add %Y<%nhost%R[%n:port%R]%Y> <%naccount%Y>%n
-   %gUsage%n: %W/%nsasl list
-   %gUsage%n: %W/%nsasl remove %Y<%nhost%R[%n:port%R]%Y>%n
-   - Logs in to your services account while connecting over TLS.
-     ADD asks for the password. The port is 6697 unless given.
-     See doc/tls.txt.
 SAVE
    %gUsage%n: %W/%nsave
    - Save all settings and lists to ~/.BitchX/BitchX.sav
@@ -914,6 +907,12 @@ SERVER
    - For TLS use /server -SSL hostname:port with the full host name.
      New entries default to plaintext. A server password sent over
      plaintext can be read by anyone on the network path.
+   - %W/%nserver -SASL %Y<%naccount%Y> <%nserver%Y>%n logs in to your services
+     account while connecting, over TLS. It asks for the password and
+     disconnects if the login fails.
+     -STAY stays connected then, -SAVEPASS saves the password.
+     %W/%nserver -NOSASL %Y<%nserver%Y>%n forgets the account.
+     See doc/tls.txt.
 SET
    %gUsage%n: %W/%nset %Y<%Pcommand%Y>%n %R[%nvalue%R]%n
    - Set %Y<%Pcommand%Y>%p with the value of %R[%nvalue%R]%n

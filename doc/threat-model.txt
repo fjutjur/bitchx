@@ -141,10 +141,12 @@ server's capabilities and can read everything, including server PASS.
 New entries use plaintext unless you request TLS with -s at startup,
 -SSL on /SERVER or /WINDOW SERVER, or a +port.  There is no built-in
 server list.  The client gives no warning about plaintext.
-SASL PLAIN is never sent on plaintext: sasl_prepare() in sasl.c, and
-p_cap() and p_authenticate() in parse.c, require
-is_server_tls_verified().  An account is used only for the host and
-port it was saved for.
+SASL PLAIN is never sent on plaintext: sasl_prepare() and
+sasl_may_send() in sasl.c require is_server_tls_verified().  An account
+is used only for the host and port it was given for.  If the login
+fails the connection is closed, unless the account has -STAY.  An
+accounts file that can't be read at all leaves nothing to go by: a
+server not yet used in the session is then connected to without a login.
 
 On TLS connections (tls.c, server.c; described in tls.txt):
 
@@ -353,9 +355,10 @@ Not defended:
    environment.
  - Server passwords remain in memory.  Both write_server_list() and
    save_servers() in server.c write them in clear text (0600).  Neither
-   writes SASL accounts.  Those are in clear text in CTOOLZ_DIR/sasl
-   (0600) and in memory only during a login; copies in I/O buffers are
-   not cleared.  Protect copies and backups too.
+   writes SASL accounts.  A SASL password that was typed stays in memory
+   for the session.  With -SAVEPASS it is also in clear text in
+   CTOOLZ_DIR/sasl (0600).  Copies in I/O buffers are not cleared.
+   Protect copies and backups too.
  - With plugins or scripts loaded, all of the above depends on them.
 
 

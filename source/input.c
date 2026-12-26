@@ -713,6 +713,19 @@ BUILT_IN_KEYBINDING(input_delete_to_previous_space)
 }
 
 
+/* Is this a prompt that does not show what is typed, for a password? */
+static int input_hidden(void)
+{
+	return last_input_screen->promptlist && !last_input_screen->promptlist->echo;
+}
+
+/* To the cut buffer, but not a password: $U and the yank key show that. */
+static void input_cut(const char *text)
+{
+	if (!input_hidden())
+		malloc_strcpy(&cut_buffer, text);
+}
+
 /*
  * input_delete_previous_word: deletes from the cursor backwards to the next
  * space character. 
@@ -730,7 +743,7 @@ BUILT_IN_KEYBINDING(input_delete_previous_word)
 		THIS_POS--;
 	c = INPUT_BUFFER[old_pos];
 	INPUT_BUFFER[old_pos] = (char) 0;
-	malloc_strcpy(&cut_buffer, &THIS_CHAR);
+	input_cut(&THIS_CHAR);
 	INPUT_BUFFER[old_pos] = c;
 	strcpy(&(THIS_CHAR), &(INPUT_BUFFER[old_pos]));
 	update_input(UPDATE_FROM_CURSOR);
@@ -754,7 +767,7 @@ BUILT_IN_KEYBINDING(input_delete_next_word)
 		pos++;
 	c = INPUT_BUFFER[pos];
 	INPUT_BUFFER[pos] = (char) 0;
-	malloc_strcpy(&cut_buffer, &(THIS_CHAR));
+	input_cut(&(THIS_CHAR));
 	INPUT_BUFFER[pos] = c;
 	malloc_strcpy(&ptr, &(INPUT_BUFFER[pos]));
 	strcpy(&(THIS_CHAR), ptr);
@@ -833,7 +846,7 @@ BUILT_IN_KEYBINDING(input_add_character)
 BUILT_IN_KEYBINDING(input_clear_to_eol)
 {
 	cursor_to_input();
-	malloc_strcpy(&cut_buffer, &(THIS_CHAR));
+	input_cut(&(THIS_CHAR));
 	THIS_CHAR = 0;
 	term_clear_to_eol();
 	update_input(NO_UPDATE);
@@ -847,8 +860,9 @@ BUILT_IN_KEYBINDING(input_clear_to_bol)
 {
 	char	*ptr = NULL;
 	cursor_to_input();
-	malloc_strcpy(&cut_buffer, &(MIN_CHAR));
-	cut_buffer[THIS_POS - MIN_POS] = (char) 0;
+	input_cut(&(MIN_CHAR));
+	if (!input_hidden())
+		cut_buffer[THIS_POS - MIN_POS] = (char) 0;
 	malloc_strcpy(&ptr, &(THIS_CHAR));
 	MIN_CHAR = (char) 0;
 	ADD_TO_INPUT(ptr);
@@ -865,7 +879,7 @@ BUILT_IN_KEYBINDING(input_clear_to_bol)
 BUILT_IN_KEYBINDING(input_clear_line)
 {
 	cursor_to_input();
-	malloc_strcpy(&cut_buffer, INPUT_BUFFER + MIN_POS);
+	input_cut(INPUT_BUFFER + MIN_POS);
 	MIN_CHAR = (char) 0;
 	THIS_POS = MIN_POS;
 	term_move_cursor(INPUT_PROMPT_LEN, INPUT_LINE);
@@ -879,6 +893,8 @@ BUILT_IN_KEYBINDING(input_clear_line)
  */
 BUILT_IN_KEYBINDING(input_transpose_characters)
 {
+	if (input_hidden())		/* it would print them */
+		return;
 	cursor_to_input();
 	if (last_input_screen->buffer_pos > MIN_POS)
 	{
@@ -1133,6 +1149,8 @@ BUILT_IN_KEYBINDING(send_line)
 	{
 		OldPrompt = last_input_screen->promptlist;
 		(*OldPrompt->func)(OldPrompt->data, get_input());
+		if (!OldPrompt->echo)
+			memset(get_input(), 0, strlen(get_input()));
 		set_input(empty_string);
 		last_input_screen->promptlist = OldPrompt->next;
 		new_free(&OldPrompt->data);

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""SASL PLAIN login with an account saved by /SASL, on a full-screen client.
+"""SASL PLAIN login with /SERVER -SASL, on a full-screen client.
 
 Usage: python3 tests/test_sasl_login.py path/to/BitchX
-Needs a --with-ssl build.  /SASL ADD asks for the password, so the client
-runs on a pseudo-terminal.  The peers are loopback servers with throwaway
+Needs a --with-ssl build.  The client asks for the password, so it runs on
+a pseudo-terminal.  The peers are loopback servers with throwaway
 certificates; HOME is temporary.
 """
 import base64
@@ -29,56 +29,85 @@ PASSWORD = "hunter2 #\u00e6 %s$N"      # blanks, comment, UTF-8, format, expando
 
 
 class Peer:
-    """One connection.  mode: ok, fail, locked, nak, ignore."""
-    def __init__(self, context, mode="ok"):
+    """A server for several connections, one at a time.  modes: how each
+    treats SASL, the last one also for any that follow.
+    ok, fail, locked, nak, ignore; notreg answers CAP with 451, banned
+    with 465; silent never answers it and keeps waiting."""
+    def __init__(self, context, *modes):
         self.sock = socket.create_server(("127.0.0.1", 0))
-        self.sock.settimeout(8)
         self.port = self.sock.getsockname()[1]
-        self.context, self.mode = context, mode
-        self.lines, self.error = [], None
-        self.registered = threading.Event()
-        self.worker = threading.Thread(target=self.serve, daemon=True)
-        self.worker.start()
+        self.context, self.modes = context, modes or ("ok",)
+        self.connections, self.closed = [], []      # lines of each; ended ones
+        self.registered = []
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    @property
+    def lines(self):
+        return self.connections[-1] if self.connections else []
+
+    def close(self):
+        # wakes up accept(), which close() does not
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.sock.close()
+
+    def drop(self):
+        self.conn.shutdown(socket.SHUT_RDWR)
 
     def serve(self):
-        conn = None
-        try:
-            conn, _ = self.sock.accept()
-            conn.settimeout(8)
-            if self.context:
-                conn = self.context.wrap_socket(conn, server_side=True)
-            reader = conn.makefile("rb")
-            held = user = False
-            for raw in reader:
-                line = raw.rstrip(b"\r\n").decode("latin-1")
-                self.lines.append(line)
-                reply = []
-                if line == "CAP REQ :sasl" and self.mode != "ignore":
-                    held = self.mode != "nak"
-                    reply = [":srv CAP * %s :sasl" % ("ACK" if held else "NAK")]
-                elif line == "AUTHENTICATE PLAIN":
-                    reply = ["AUTHENTICATE +"]
-                elif line.startswith("AUTHENTICATE "):
-                    reply = {"ok": [":srv 900 * review!u@h acct :You are now logged in as acct",
-                                    ":srv 903 * :SASL authentication successful"],
-                             "fail": [":srv 904 * :SASL authentication failed"],
-                             "locked": [":srv 902 * :You must use a nick assigned to you"],
-                             }[self.mode]
-                elif line == "CAP END":
-                    held = False
-                elif line.startswith("USER "):
-                    user = True
-                if user and not held and not self.registered.is_set():
-                    reply += [":srv 001 review :Welcome", ":srv NOTICE review :registration-over"]
-                    self.registered.set()
-                for text in reply:
-                    conn.sendall(text.encode() + b"\r\n")
-        except (OSError, ssl.SSLError) as exc:
-            self.error = str(exc)
-        finally:
-            if conn:
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            n = len(self.connections)
+            self.connections.append([])
+            conn.settimeout(20)
+            try:
+                if self.context:
+                    conn = self.context.wrap_socket(conn, server_side=True)
+                self.conn = conn
+                self.talk(conn, n, self.modes[min(n, len(self.modes) - 1)])
+            except (OSError, ssl.SSLError):
+                pass
+            finally:
                 conn.close()
-            self.sock.close()
+                self.closed.append(n)
+
+    def talk(self, conn, n, mode):
+        held = user = False
+        for raw in conn.makefile("rb"):
+            line = raw.rstrip(b"\r\n").decode("latin-1")
+            self.connections[n].append(line)
+            reply = []
+            if line == "CAP REQ :sasl" and mode == "notreg":
+                reply = [":srv 451 * :You have not registered"]
+            elif line == "CAP REQ :sasl" and mode == "banned":
+                reply = [":srv 465 * :You are banned from this server"]
+            elif line == "CAP REQ :sasl" and mode == "silent":
+                held = True
+            elif line == "CAP REQ :sasl" and mode != "ignore":
+                held = True
+                reply = [":srv CAP * %s :sasl" % ("NAK" if mode == "nak" else "ACK")] * 2
+            elif line == "AUTHENTICATE PLAIN":
+                reply = ["AUTHENTICATE +"] * 2
+            elif line.startswith("AUTHENTICATE ") and len(line) != 413:
+                reply = {"ok": [":srv 900 * review!u@h acct :You are now logged in as acct",
+                                ":srv 903 * :SASL authentication successful"],
+                         "fail": [":srv 904 * :SASL authentication failed"],
+                         "locked": [":srv 902 * :You must use a nick assigned to you"],
+                         }[mode]
+            elif line == "CAP END":
+                held = False
+            elif line.startswith("USER "):
+                user = True
+            if user and not held and n not in self.registered:
+                reply += [":srv 001 review :Welcome", ":srv NOTICE review :registration-over"]
+                self.registered.append(n)
+            for text in reply:
+                conn.sendall(text.encode() + b"\r\n")
 
     def payloads(self):
         return [l[13:] for l in self.lines
@@ -128,6 +157,8 @@ class Client:
         self.wait(marker)
 
     def stop(self):
+        if self.master < 0:
+            return
         if self.proc.poll() is None:
             self.type("/quit")
             self.pump(lambda: self.proc.poll() is not None, 5)
@@ -135,6 +166,7 @@ class Client:
             self.proc.kill()
         self.proc.wait()
         os.close(self.master)
+        self.master = -1
 
 
 class SaslLogin(unittest.TestCase):
@@ -167,110 +199,291 @@ class SaslLogin(unittest.TestCase):
         self.accounts.write_text(text)
         self.accounts.chmod(mode)
 
-    def connect(self, c, peer, marker, tls=True):
-        c.command("/server %s127.0.0.1:%d" % ("-SSL " if tls else "", peer.port), marker)
-        self.assertTrue(peer.registered.wait(5), (peer.lines, peer.error))
+    def peer(self, *modes, tls=True):
+        p = Peer(self.context if tls else None, *modes)
+        self.addCleanup(p.close)
+        return p
+
+    def until(self, c, condition, what, seconds=8):
+        self.assertTrue(c.pump(condition, seconds), (what, bytes(c.output[-3000:])))
+
+    def settle(self, c):
+        c.command("/echo all-done", b"all-done")
 
     def assert_plain(self, peer, account, password):
+        self.assertEqual(peer.lines.count("AUTHENTICATE PLAIN"), 1)
         decoded = base64.b64decode("".join(p for p in peer.payloads() if p != "+"))
         self.assertEqual(decoded, b"\0".join((account.encode(), account.encode(), password.encode())))
 
-    def test_add_login_reload_remove(self):
-        peer = Peer(self.context)
+    @staticmethod
+    def shown(c):
+        # typed characters are echoed one by one with cursor movements between
+        return re.sub(rb"\x1b\[[0-9;]*[A-Za-z]|\x1b\(B", b"", bytes(c.output))
+
+    def test_password_is_asked_once(self):
+        peer = self.peer()
         c = self.client()
-        c.command(f"/sasl add 127.0.0.1:{peer.port} acct", b"SASL password: ")
+        c.command("/xdebug outbound", b"")
+        c.command(f"/server -ssl -sasl acct 127.0.0.1:{peer.port}", b"SASL password: ")
+        self.assertEqual(peer.registered, [])
+        self.assertFalse(peer.payloads())
+        # ^U puts what it deletes in the cut buffer, but not a password
+        c.command("zebra\x15" + PASSWORD, b"registration-over")
+        self.assertEqual(peer.registered, [1])
+        self.assert_plain(peer, "acct", PASSWORD)
+        self.assertEqual(peer.lines.count("CAP END"), 1)
+        c.type("/echo yank=\x19=yank $U")
+        self.settle(c)
+        # kept for a reconnect, nowhere else
+        c.command("/reconnect", b"registration-over")
+        self.assertEqual(peer.registered, [1, 2])
+        self.assert_plain(peer, "acct", PASSWORD)
+        self.assertFalse(self.accounts.exists())
+        text = self.shown(c)
+        self.assertEqual(text.count(b"enter the password"), 1)
+        self.assertIn(b"AUTHENTICATE <hidden>", text)
+        self.assertIn(b"yank=", text)
+        self.assertNotIn(b"hunter2", text)
+        self.assertNotIn(b"zebra", text)
+        self.assertNotIn(peer.payloads()[0].encode(), c.output)
+        self.assertNotIn(b"NOT logged in", text)
+
+    def test_empty_password_cancels(self):
+        peer = self.peer()
+        c = self.client()
+        c.command(f"/server -sasl acct 127.0.0.1:{peer.port}", b"SASL password: ")
+        c.command("", b"no password given")
+        self.settle(c)
+        self.assertEqual(len(peer.connections), 1)
+        self.assertEqual(peer.registered, [])
+
+    def test_savepass_and_nosasl(self):
+        peer = self.peer("fail", "fail", "ok")
+        c = self.client()
+        where = f"127.0.0.1:{peer.port}"
+        c.command(f"/server -savepass -sasl acct -ssl {where}", b"SASL password: ")
+        c.command("wrong", b"did not accept the password")
+        self.settle(c)
+        self.assertFalse(self.accounts.exists())        # only one that worked
+        c.command(f"/server -ssl {where}", b"SASL password: ")
         c.command(PASSWORD, b"saved account acct")
         self.assertEqual(self.accounts.read_text(), f"127.0.0.1 {peer.port} acct {PASSWORD}\n")
         self.assertEqual(self.accounts.stat().st_mode & 0o777, 0o600)
-        c.command("/xdebug outbound", b"")
-        self.connect(c, peer, b"SASL authentication successful")
-        c.wait(b"registration-over")
-        self.assert_plain(peer, "acct", PASSWORD)
-        self.assertEqual(peer.lines.count("CAP END"), 1)
-        c.command("/sasl list", f"127.0.0.1 {peer.port} acct".encode())
-        # neither the prompt, /SASL LIST nor XDEBUG shows the password
-        self.assertIn(b"AUTHENTICATE <hidden>", c.output)
-        # typed characters are echoed one by one with cursor movements between
-        text = re.sub(rb"\x1b\[[0-9;]*[A-Za-z]|\x1b\(B", b"", bytes(c.output))
-        self.assertIn(b"/sasl list", text)
-        self.assertNotIn(b"hunter2", text)
-        self.assertNotIn(peer.payloads()[0].encode(), c.output)
-        self.assertNotIn(b"NOT logged in", c.output)
         c.stop()
-        self._cleanups.clear()
 
-        # a new client uses the saved account
-        peer2 = Peer(self.context)
-        self.write(self.accounts.read_text().replace(str(peer.port), str(peer2.port)))
+        # a new client uses it without being told, until it is removed
         c = self.client()
-        self.connect(c, peer2, b"SASL authentication successful")
-        self.assert_plain(peer2, "acct", PASSWORD)
-        # ADD replaces, an empty answer cancels, REMOVE removes
-        c.command(f"/sasl add 127.0.0.1:+{peer2.port} other", b"SASL password: ")
-        c.command("new", b"replaced the entry")
-        c.command(f"/sasl add 127.0.0.1:{peer2.port} third", b"SASL password: ")
-        c.command("", b"no password given")
-        self.assertEqual(self.accounts.read_text(), f"127.0.0.1 {peer2.port} other new\n")
-        c.command("/sasl add irc.example.net acct", b"SASL password: ")
-        c.command("x", b"saved account")
-        self.assertIn("irc.example.net 6697 acct x\n", self.accounts.read_text())
-        c.command("/sasl remove 127.0.0.1", b"1 account(s) removed")
-        self.assertEqual(self.accounts.read_text(), "irc.example.net 6697 acct x\n")
+        c.command(f"/server -ssl {where}", b"registration-over")
+        self.assert_plain(peer, "acct", PASSWORD)
+        c.command(f"/server -nosasl 127.0.0.1:+{peer.port}", b"1 saved account(s)")
+        self.assertEqual(self.accounts.read_text(), "")
+        c.command("/reconnect", b"registration-over")
+        self.assertFalse([l for l in peer.lines if l.startswith("CAP")], peer.lines)
+        self.assertNotIn(b"hunter2", self.shown(c))
 
-    def test_failures_continue_and_are_reported(self):
-        for mode in ("fail", "locked", "nak", "ignore"):
+    def test_failure_disconnects(self):
+        for mode in ("fail", "locked", "nak", "ignore", "notreg"):
             with self.subTest(mode):
-                peer = Peer(self.context, mode)
+                peer = self.peer(mode)
                 self.write(f"127.0.0.1 {peer.port} acct pw\n")
                 c = self.client()
-                self.connect(c, peer, b"NOT logged in to 127.0.0.1 as acct")
-                self.assertEqual(len(peer.payloads()), 1 if mode in ("fail", "locked") else 0)
+                c.command("/set auto_reconnect on", b"AUTO_RECONNECT")
+                c.command("/set connect_delay 0", b"CONNECT_DELAY")
+                c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"SASL: disconnected")
+                self.until(c, lambda: peer.closed, "connection still open")
+                # and stays away
+                c.pump(lambda: len(peer.connections) > 1, 1.5)
+                self.assertEqual(len(peer.connections), 1)
+                self.assertEqual(peer.lines.count("CAP REQ :sasl"), 1, peer.lines)
+                self.assertNotIn("CAP END", peer.lines)
+                self.assertEqual(peer.registered, [0] if mode in ("ignore", "notreg") else [])
+                self.assertFalse([l for l in peer.lines if l.startswith(("JOIN", "MODE"))])
+                c.stop()
 
-    def test_plaintext_never_gets_credentials(self):
-        peer = Peer(None)
+    def test_stay_keeps_the_connection(self):
+        for mode in ("fail", "locked", "nak", "ignore", "notreg"):
+            with self.subTest(mode):
+                peer = self.peer(mode)
+                self.write(f"stay 127.0.0.1 {peer.port} acct pw\n")
+                c = self.client()
+                c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"registration-over")
+                self.assertIn(b"NOT logged in to 127.0.0.1", self.shown(c))
+                self.settle(c)
+                self.assertEqual(peer.closed, [])
+                self.assertEqual(peer.lines.count("CAP REQ :sasl"), 1, peer.lines)
+                self.assertEqual(peer.lines.count("CAP END"), 0 if mode in ("ignore", "notreg") else 1)
+                c.stop()
+        # the same from the command
+        peer = self.peer("nak")
+        c = self.client()
+        c.command(f"/server -sasl acct -stay 127.0.0.1:{peer.port}", b"registration-over")
+        self.assertIn(b"NOT logged in", self.shown(c))
+
+    def test_plaintext_never_gets_the_password(self):
+        peer = self.peer(tls=False)
         self.write(f"127.0.0.1 {peer.port} acct pw\n")
         c = self.client()
-        self.connect(c, peer, b"credentials were not sent", tls=False)
+        c.command(f"/server 127.0.0.1:{peer.port}", b"SASL: disconnected")
+        self.assertIn(b"needs TLS", self.shown(c))
         self.assertFalse([l for l in peer.lines if l.startswith(("CAP", "AUTH"))], peer.lines)
 
-    def test_other_port_gets_no_credentials(self):
-        peer = Peer(self.context)
+    def test_broken_file_later_or_for_this_server(self):
+        # The server is known to need a login, so none without.
+        peer = self.peer()
+        self.write(f"127.0.0.1 {peer.port} acct pw\n")
+        c = self.client()
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"registration-over")
+        self.write("nonsense\n")
+        c.command("/reconnect", b"SASL: disconnected")
+        self.assertIn(b"line 1 of", self.shown(c))
+        self.assertFalse([l for l in peer.lines if l.startswith("CAP")], peer.lines)
+        c.stop()
+        for line in ("127.0.0.1 {} my acct\x01", "127.0.0.1 {}", "stay 127.0.0.1 {}x acct",
+                     "127.0.0.1:{} acct pw", "[127.0.0.1]:+{} acct pw", "127.0.0.1,{} acct pw",
+                     "STAY 127.0.0.1 {} acct pw"):
+            with self.subTest(line):
+                self.write(line.format(peer.port) + "\n")
+                c = self.client()
+                c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"SASL: disconnected")
+                # the account can still be given by command
+                c.command(f"/server -sasl acct 127.0.0.1:{peer.port}", b"SASL password: ")
+                c.type("")
+                c.stop()
+
+    def test_stay_tries_a_saved_password_again(self):
+        peer = self.peer("fail", "ok")
+        self.write(f"stay 127.0.0.1 {peer.port} acct pw\n")
+        c = self.client()
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"registration-over")
+        c.command("/reconnect", b"SASL authentication successful")
+        self.assertNotIn(b"enter the password", self.shown(c))
+
+    def test_ban_does_not_lead_to_a_server_without_a_login(self):
+        peer, other = self.peer("banned"), self.peer()
+        self.write(f"127.0.0.1 {peer.port} acct pw\n")
+        c = self.client()
+        c.command("/set connect_delay 0", b"CONNECT_DELAY")
+        c.command(f"/server -ssl -add 127.0.0.1:{peer.port}", b"ssl connection")
+        c.command(f"/server -ssl -add 127.0.0.1:{other.port}", b"ssl connection")
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"not going on to the next server")
+        c.pump(lambda: other.connections, 1.5)
+        self.assertEqual(other.connections, [])
+
+    def test_wrong_saved_password_is_asked_for(self):
+        peer = self.peer("fail", "fail", "ok")
+        self.write(f"127.0.0.1 {peer.port} acct stale\n")
+        c = self.client()
+        where = f"127.0.0.1:{peer.port}"
+        c.command(f"/server -ssl {where}", b"SASL: disconnected")
+        c.command(f"/server -sasl acct -savepass {where}", b"SASL password: ")
+        c.command("fresh", b"saved account acct")
+        self.assertEqual(self.accounts.read_text(), f"127.0.0.1 {peer.port} acct fresh\n")
+        self.assert_plain(peer, "acct", "fresh")
+
+    def test_hook_that_deletes_a_server(self):
+        # The refnums move while the password is on its way.
+        peer, other = self.peer(), self.peer()
+        account, password = "a" * 100, "p" * 250        # two lines
+        self.write(f"127.0.0.1 {peer.port} {account} {password}\n")
+        c = self.client()
+        c.command(f"/server -ssl -add 127.0.0.1:{peer.port}", b"ssl connection")
+        c.command(f"/server -ssl -add 127.0.0.1:{other.port}", b"ssl connection")
+        c.command(f"/server -ssl +127.0.0.1:{other.port}", b"registration-over")
+        c.type('/on send_to_server "*" {if ([$2]==[AUTHENTICATE]) '
+               '{if ([$3]!=[PLAIN]) {/server -delete 0}}}')
+        self.settle(c)
+        c.type("/window new")
+        self.settle(c)
+        c.type(f"/server -ssl +127.0.0.1:{peer.port}")
+        self.until(c, lambda: any(l == "CAP END" for l in peer.lines), "no login")
+        # the hook did run: the peer was entry 1
+        c.command("/server", b" 0) 127.0.0.1 %d" % peer.port)
+        self.assertEqual(len(peer.payloads()), 2)
+        self.assert_plain(peer, account, password)
+        self.assertFalse([l for l in other.lines if l.startswith("AUTH")], other.lines)
+
+    def test_no_replacement_without_a_login(self):
+        peer, other = self.peer(), self.peer()
+        self.write(f"127.0.0.1 {peer.port} acct pw\n")
+        c = self.client()
+        c.command(f"/server -ssl -add 127.0.0.1:{other.port}", b"ssl connection")
+        c.command("/set auto_reconnect on", b"AUTO_RECONNECT")
+        c.command("/set connect_delay 0", b"CONNECT_DELAY")
+        c.command("/set max_server_reconnect 1", b"MAX_SERVER_RECONNECT")
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"registration-over")
+        peer.close()
+        peer.drop()
+        c.pump(lambda: other.connections, 3)
+        self.assertEqual(other.connections, [])
+
+    def test_nosasl_during_the_login(self):
+        peer = self.peer("silent")
+        self.write(f"127.0.0.1 {peer.port} acct pw\n")
+        c = self.client()
+        c.type(f"/server -ssl 127.0.0.1:{peer.port}")
+        self.until(c, lambda: "CAP REQ :sasl" in peer.lines, "no CAP REQ")
+        c.command(f"/server -nosasl 127.0.0.1:{peer.port}", b"1 saved account(s)")
+        self.until(c, lambda: peer.closed, "connection still open")
+        self.assertEqual(peer.registered, [])
+
+    def test_other_port_and_no_account(self):
+        peer = self.peer()
         self.write("127.0.0.1 6697 acct pw\n")
         c = self.client()
-        self.connect(c, peer, b"is for port 6697")
-        self.assertFalse([l for l in peer.lines if l.startswith("CAP")], peer.lines)
-
-    def test_no_account_is_silent(self):
-        peer = Peer(self.context)
-        c = self.client()
-        self.connect(c, peer, b"registration-over")
-        c.command("/echo all-done", b"all-done")
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"registration-over")
+        self.settle(c)
         self.assertNotIn(b"SASL", c.output)
         self.assertFalse([l for l in peer.lines if l.startswith("CAP")], peer.lines)
 
-    def test_unsafe_or_broken_file(self):
-        for text, mode, message in (
-                ("127.0.0.1 {} acct pw\n", 0o644, b"chmod 600 it"),
-                ("127.0.0.1 {} acct\n", 0o600, b"is not a valid entry")):
-            with self.subTest(message):
-                peer = Peer(self.context)
-                self.write(text.format(peer.port), mode)
-                c = self.client()
-                self.connect(c, peer, message)
-                self.assertFalse(peer.payloads())
-        c.command("/sasl remove 127.0.0.1", b"nothing changed")
-        c.command("/sasl add irc.example.net acct secret", b"don't type the password")
+    def test_unsafe_file(self):
+        peer = self.peer()
+        self.write(f"127.0.0.1 {peer.port} acct pw\n", 0o644)
+        c = self.client()
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"SASL: disconnected")
+        self.assertIn(b"chmod 600 it", self.shown(c))
+        self.assertFalse(peer.payloads())
+        # the file's password stays unused, but one can be typed
+        c.command(f"/server -sasl other 127.0.0.1:{peer.port}", b"SASL password: ")
+        c.command("typed", b"registration-over")
+        self.assert_plain(peer, "other", "typed")
+
+    def test_broken_file_is_reported_once(self):
+        peer = self.peer()
+        self.write("nonsense\n")
+        c = self.client()
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"registration-over")
+        self.assertIn(b"line 1 of", self.shown(c))
+        c.command("/reconnect", b"registration-over")
+        self.settle(c)
+        self.assertEqual(self.shown(c).count(b"is not a valid entry"), 1)
+
+    def test_saved_account_without_password(self):
+        peer = self.peer()
+        self.write(f"127.0.0.1 {peer.port} acct\n")
+        c = self.client()
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"SASL password: ")
+        c.command(PASSWORD, b"registration-over")
+        self.assert_plain(peer, "acct", PASSWORD)
+        c.command("/reconnect", b"registration-over")
+        self.assertEqual(self.shown(c).count(b"enter the password"), 1)
+        self.assertEqual(self.accounts.read_text(), f"127.0.0.1 {peer.port} acct\n")
 
     def test_long_password_is_split(self):
-        peer = Peer(self.context)
+        peer = self.peer()
         password = "p" * 255
         self.write(f"# comment\n\n127.0.0.1\t{peer.port}  {'a' * 127} {password}\r\n")
-        # The peer answers each chunk, so only look at what was sent.
         c = self.client()
-        self.connect(c, peer, b"SASL authentication successful")
-        c.wait(b"registration-over")
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"registration-over")
         self.assertEqual(len(peer.payloads()[0]), 400)
         self.assert_plain(peer, "a" * 127, password)
+
+    def test_usage(self):
+        c = self.client()
+        c.command("/server -sasl", b"needs an account name")
+        c.command("/server -sasl -ssl irc.example.net", b"needs an account name")
+        c.command("/server -stay irc.example.net", b"go with -SASL")
+        c.command("/server -nosasl", b"Usage: /SERVER -NOSASL")
+        c.command("/server -nosasl irc.example.net", b"no account for irc.example.net")
 
 
 if __name__ == "__main__":
