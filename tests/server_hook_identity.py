@@ -78,8 +78,11 @@ class ServerHookIdentityTests(unittest.TestCase):
         self.addCleanup(self.peer.close)
         c = self.client
         c.command(f"/server -add 127.0.0.1:{self.peer.port}")
+        # Only this connection is made without the usual second's delay.
+        c.command("/set CONNECT_DELAY 0")
         c.command("/server 1")
         self.peer.accept()
+        c.command("/set CONNECT_DELAY 1")
         # The original connection is now a closed entry before this source.
         c.server_reader.join(timeout=5)
         self.assertFalse(c.server_reader.is_alive(), "old server was not closed")

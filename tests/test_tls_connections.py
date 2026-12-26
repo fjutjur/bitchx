@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import client_preload, compiler, preload_libs, report
+from compat import client_preload, compiler, own_port, preload_libs, report
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda s: str(Path(s).resolve()))
@@ -29,7 +29,9 @@ class Peer:
     def __init__(self, context=None, reject_tls=False, port=0):
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind(("127.0.0.1", port))
+        # Not left to the system: some tests close the port, let the
+        # client try it, or put another peer in its place.
+        self.sock.bind(("127.0.0.1", port or own_port()))
         self.sock.listen(4)
         self.sock.settimeout(6)
         self.port = self.sock.getsockname()[1]
@@ -91,7 +93,8 @@ def only_offer(c, line):
 
 
 class Client:
-    def __init__(self, home, servers="127.0.0.1:1", serverfile=None, cert=None, preload=None):
+    def __init__(self, home, servers="127.0.0.1:1", serverfile=None, cert=None, preload=None,
+                 connect_delay=0):
         self.output = bytearray()
         env = dict(os.environ, HOME=str(home), TERM="xterm")
         for key in ("IRCSERVER", "IRC_SERVERS_FILE", "IRCPATH", "IRCLOAD"):
@@ -110,6 +113,9 @@ class Client:
         atexit.register(self.cleanup)
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
+        # By default each first connection waits CONNECT_DELAY, one second.
+        if connect_delay != 1:
+            self.send(f"/set CONNECT_DELAY {connect_delay}")
         self.send("/echo test-client-ready")
         self.wait(b"test-client-ready")
 
@@ -215,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         else:
             p = Peer()
             fallback = Peer()
-            c = Client(home, preload=preload)
+            c = Client(home, preload=preload, connect_delay=1)
             c.send("/set max_server_reconnect 1")
             c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
             c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
@@ -234,7 +240,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
             p = Peer()
             fallback = Peer()
             updated = home / "ctx-same-slot-servers"
-            c = Client(home, preload=preload)
+            c = Client(home, preload=preload, connect_delay=1)
             c.send("/set max_server_reconnect 1")
             c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
             c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
@@ -447,7 +453,7 @@ commonName=supplied
             ("/TLS ACCEPT 127.0.0.1", b"explicit port"),
             (f"/TLS ACCEPT 127.0.0.1:{port} yes", b"Usage: /TLS ACCEPT"),
             (f"/TLS ACCEPT localhost:{port}", b"no certificate from localhost"),
-            (f"/TLS ACCEPT 127.0.0.1:{port + 1}", f"no certificate from 127.0.0.1:{port + 1}".encode()),
+            (f"/TLS ACCEPT 127.0.0.1:{port - 1}", f"no certificate from 127.0.0.1:{port - 1}".encode()),
             (f"/TLS PIN 127.0.0.1:{port} {'0' * 64}", b"that is not the fingerprint"),
         ):
             c.output.clear()

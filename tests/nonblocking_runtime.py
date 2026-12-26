@@ -21,12 +21,14 @@ import threading
 import time
 import fcntl
 
-from compat import cpu_seconds
+from compat import cpu_seconds, own_port
 
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda value: str(Path(value).resolve()))
 parser.add_argument("--without-ssl", action="store_true")
+parser.add_argument("--list", action="store_true", help="print the names of the cases")
+parser.add_argument("cases", nargs="*", metavar="case")
 args = parser.parse_args()
 
 
@@ -162,7 +164,8 @@ class Peer:
     def __init__(self, context=None, mode="normal", port=0):
         self.listener = socket.socket()
         self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.listener.bind(("127.0.0.1", port))
+        # Not left to the system: a case may close it and bind it again.
+        self.listener.bind(("127.0.0.1", port or own_port()))
         self.listener.listen(1)
         self.listener.settimeout(8)
         self.port = self.listener.getsockname()[1]
@@ -303,9 +306,15 @@ class LatePeer(Pending):
 
 
 def unused_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+    """A port that refuses connections: bound until this script ends, so
+    that no other test is given it, and not listening."""
+    sock = socket.socket()
+    held.append(sock)
+    sock.bind(("127.0.0.1", 0))
+    return sock.getsockname()[1]
+
+
+held = []
 
 
 def case_refused_silent_closed(root):
@@ -805,30 +814,43 @@ def case_tls(root):
         p.close()
 
 
+CASES = {
+    "refused-silent-closed": case_refused_silent_closed,
+    "refused-hook": case_refused_hook,
+    "pending-timeout": case_pending_timeout,
+    "pending-commands": case_pending_commands,
+    "two-servers": case_two_servers,
+    "status-hook-deletes-tls-target": case_status_hook_deletes_tls_target,
+    "status-hook-pauses": case_status_hook_pauses,
+    "delete-shifts-pending-change": case_delete_shifts_pending_change,
+    "pending-exit": case_pending_exit,
+    "pending-detach-rejected": case_pending_detach_rejected,
+    "reconnect": case_reconnect,
+    "connect-hooks": case_connect_hooks,
+    "disconnect-hook": case_disconnect_hook,
+    "plus-tls-refusal-keeps-plain": case_plus_tls_refusal_keeps_plain,
+    "pending-window-order": case_pending_window_order,
+    "repeat-pending-tls": case_repeat_pending_tls,
+    "independent-windows": case_independent_windows,
+    "tls": case_tls,
+}
+NEED_TLS = {
+    "status-hook-deletes-tls-target",
+    "pending-window-order",
+    "repeat-pending-tls",
+    "independent-windows",
+    "tls",
+}
+
+
 def main():
+    cases = [name for name in CASES if not (args.without_ssl and name in NEED_TLS)]
+    if args.list:
+        print("\n".join(cases))
+        return
     with tempfile.TemporaryDirectory(prefix="bitchx-nonblocking-") as temp:
-        root = Path(temp)
-        case_refused_silent_closed(root)
-        case_refused_hook(root)
-        case_pending_timeout(root)
-        case_pending_commands(root)
-        case_two_servers(root)
-        if not args.without_ssl:
-            case_status_hook_deletes_tls_target(root)
-        case_status_hook_pauses(root)
-        case_delete_shifts_pending_change(root)
-        case_pending_exit(root)
-        case_pending_detach_rejected(root)
-        case_reconnect(root)
-        case_connect_hooks(root)
-        case_disconnect_hook(root)
-        case_plus_tls_refusal_keeps_plain(root)
-        if not args.without_ssl:
-            case_pending_window_order(root)
-            case_repeat_pending_tls(root)
-            case_independent_windows(root)
-        if not args.without_ssl:
-            case_tls(root)
+        for name in args.cases or cases:
+            CASES[name](Path(temp))
 
 
 if __name__ == "__main__":

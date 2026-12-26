@@ -16,7 +16,7 @@ The fuzz targets in tests/fuzz are separate; see tests/fuzz/README.
    --without-ssl; the suite adapts to either).
  - A POSIX sh, a C compiler reachable as cc (or set CC), and Python 3.8 or
    later as python3.  Only the Python standard library is used; its ssl
-   module is needed.
+   module is needed, and on Linux ctypes.
  - The openssl command, to make throwaway certificates.  It must accept
    req -addext (OpenSSL 1.1.1 or later, or a current LibreSSL).
  - A UTF-8 locale named C.UTF-8 or en_US.UTF-8.
@@ -37,9 +37,32 @@ or, the same thing without make:
 
     sh tests/run.sh [path/to/BitchX]
 
-The 2.4.0 Linux runs took about twelve minutes.  A full run ends with
-"All configured regression tests passed."  The first failing test
-stops the run with a non-zero status.
+A full run ends with "All configured regression tests passed."
+
+run_jobs.py runs the tests several at a time: three for each processor,
+at most 12.  Outside Linux, and where the kernel lacks what keeps the tests
+from disturbing each other (default_jobs() in compat.py), they run one by
+one.  BX_TEST_JOBS sets another number:
+
+    BX_TEST_JOBS=1 sh tests/run.sh
+
+The output of each test is printed in one piece when it ends, with its
+result and the time it took, so the order differs from run to run.
+connect_fallback and the stalling proxy of socks_proxy, which hold the
+client to a time limit or need a port to stay unused, and install_rules,
+which compares listings of the build tree, run one at a time after the
+others.  Some of the others measure time too, with limits that allow for
+a busy machine; where Linux keeps scheduler statistics, the checks for a
+busy client count the time it waited for a processor as well as the time
+it ran.  The cases of dcc_chat, dcc_send_stall and nonblocking_runtime
+and the two locales of display_c1 run as tests of their own; with --list
+the first three print the names of their cases, which they take as
+arguments.
+Each test may take 240 seconds.  Once the runner has seen a failure it
+starts no further test; those already running finish, and the run ends
+with the list of failed tests and a non-zero status.  What a test leaves
+running is killed when it ends; processes that moved to a process group
+or session of their own are reached on Linux only.
 
 A build in a separate directory (mkdir b && cd b && ../configure && make)
 is supported: make check in that directory tests that build with its own
@@ -85,6 +108,7 @@ The Python tests take the client to test:
     python3 tests/network_regression.py source/BitchX
     python3 tests/test_tls_connections.py source/BitchX
 
+job_runner.py, the test of run_jobs.py, takes no argument.
 nonblocking_runtime.py and test_tls_connections.py need --without-ssl
 after the client path when the client was built that way.  The shell
 tests honour CC, and most of them CFLAGS.  run.sh shows the order and the
@@ -296,7 +320,8 @@ The following checks depend on the platform and installed tools.
    translation_name skips its CP437 case where no CP437 file is in the
    TRANSLATION_PATH named in the build tree's source/Makefile; where one
    is, the client must load it.
- - CPU time of the client is read from /proc on Linux and from ps
+ - CPU time of the client is read from /proc on Linux, with the time it
+   waited for a processor where the kernel keeps that, and from ps
    elsewhere.  detach_removed compares listening sockets only where Linux
    /proc exists.
  - dcc_downloads and nonblocking_runtime fill a listen queue to make a
