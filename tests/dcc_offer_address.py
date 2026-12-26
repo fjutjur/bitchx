@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import report
+from compat import listens_on, report
 
 
 parser = argparse.ArgumentParser()
@@ -97,6 +97,7 @@ class Client:
         atexit.register(self.reap)
         threading.Thread(target=self.read, daemon=True).start()
         self.send("/set auto_reconnect off")
+        self.send("/set connect_delay 0")
         self.send("/set flood_protection off")
 
     def reap(self):
@@ -246,11 +247,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
              description="refused repeat")
     flushed(server, client, "MARK-REPEAT")
     assert len(server.requests("peer")) == 1, server.requests("peer")
-    try:
-        socket.create_connection(("127.0.0.1", waiting), timeout=5).close()
-        raise AssertionError("the refused DCC is still listening")
-    except ConnectionRefusedError:
-        pass
+    assert not listens_on(client.proc.pid, waiting), "the refused DCC is still listening"
     client.send("/set NAT_ADDRESS 192.0.2.7")
     client.send("/dcc chat peer")
     wait_for(lambda: len(server.requests("peer")) == 2, description="new DCC CHAT")
@@ -271,11 +268,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     client.send("/set NAT_ADDRESS 1.2.3")
     client.send("/dcc chat peer")
     client.wait(b"HOOK-RAN")
-    try:
-        socket.create_connection(("127.0.0.1", waiting), timeout=5).close()
-        raise AssertionError("the refused DCC is still listening")
-    except ConnectionRefusedError:
-        pass
+    assert not listens_on(client.proc.pid, waiting), "the refused DCC is still listening"
     client.send("/^on ^DCC_STAT * {echo DCC-NUMBER $0}")
     server.conn.sendall(b":other!u@h PRIVMSG review :\x01DCC SEND next.bin 2130706433 5000 1\x01\r\n")
     client.wait(b"next.bin")
@@ -330,10 +323,6 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
             client.wait(b"No IPv4 address to offer " + nick.encode())
             client.send(f"/echo closed-{nick}")
             client.wait(f"closed-{nick}".encode())
-            try:
-                socket.create_connection(("127.0.0.1", waiting), timeout=5).close()
-                raise AssertionError(f"the refused DCC to {nick} is still listening")
-            except ConnectionRefusedError:
-                pass
+            assert not listens_on(client.proc.pid, waiting), f"the refused DCC to {nick} is still listening"
         client.close()
         print("PASS IPv6 server connection: without NAT_ADDRESS a waiting DCC is closed on repeat")

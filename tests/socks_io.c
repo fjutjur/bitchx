@@ -663,8 +663,16 @@ static void run_refused_connect(void)
 {
 	struct sockaddr_in addr;
 	struct timespec end;
-	int listener = loopback_listener(&addr, 1), client;
-	close(listener);
+	socklen_t len = sizeof addr;
+	int unused, client;
+	/* Bound but not listening: refused, and no one else gets the port. */
+	unused = socket(AF_INET, SOCK_STREAM, 0);
+	assert(unused >= 0);
+	memset(&addr, 0, sizeof addr);
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	assert(bind(unused, (struct sockaddr *)&addr, sizeof addr) == 0);
+	assert(getsockname(unused, (struct sockaddr *)&addr, &len) == 0);
 	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
 	assert(socks_deadline(&end) == 0);
@@ -672,6 +680,7 @@ static void run_refused_connect(void)
 	assert(socks_connect_proxy(client, (struct sockaddr *)&addr, sizeof addr, &end) == 0);
 	assert(errno == ECONNREFUSED);
 	close(client);
+	close(unused);
 }
 
 /* CONNECT_TIMEOUT at its largest still gives a deadline the clock holds. */
