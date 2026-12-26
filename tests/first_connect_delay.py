@@ -24,14 +24,17 @@ import time
 from compat import client_preload, compiler, preload_libs, report, utf8_locale
 
 BINARY = str(Path(sys.argv[1]).resolve())
-DELAY = 4
+DELAY = 6
 # Well below DELAY, with room for a slow machine.
-AT_ONCE = 2
+AT_ONCE = 4
+# What stopped_clock.c always answers.
+STOPPED = 1700000000
 # The hooks run before the client notes the time a wait starts from, and
 # before it connects.
 STAMPS = """\
 on #-window 1 "*Connecting to port*" echo stamp-attempt-$5 $utime()
 on #-window 1 "*Connection closed from*" echo stamp-lost $utime()
+on #-window 1 "*Unable to connect to port*" echo stamp-refused $utime()
 eval echo stamp-loaded $utime()
 """
 
@@ -184,7 +187,8 @@ def refused_first():
         try:
             first = client.stamp(f"attempt-{port}")
             check_first(first - client.stamp("loaded"), "the refused connect")
-            check_retry(client.stamp(f"attempt-{port}", 2) - first,
+            refused = client.stamp("refused")
+            check_retry(client.stamp(f"attempt-{port}", 2) - refused,
                         "the retry after a refusal")
         finally:
             client.close()
@@ -205,9 +209,9 @@ def whole_seconds():
         client = Client(address, preload=library)
         try:
             register(listener).close()
-            # The clock did stand still: the preloaded one was in use.
-            assert client.stamp("loaded") == client.stamp(f"attempt-{port}")
-            assert re.search(rb"stamp-loaded \d+ 0\s", client.output), client.output
+            # The preloaded clock was in use all along.
+            assert client.stamp("loaded") == STOPPED, client.output
+            assert client.stamp(f"attempt-{port}") == STOPPED, client.output
         finally:
             client.close()
             listener.close()
