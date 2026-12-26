@@ -123,6 +123,11 @@ are listed below. TLS is in tls.txt.
    so IPv6 destinations have no SOCKS4 retry. IPv6 builds now use the
    proxy; they used to skip it without a message. Nothing falls back to
    a direct connection. The proxy itself is reached over IPv4.
+ - The first connection attempt after startup no longer waits
+   CONNECT_DELAY seconds.  Retries after a failed or dropped connection
+   and a later plain /SERVER still do.  /RECONNECT, /SERVER +host,
+   /WINDOW SERVER and the reconnect after a KILL connect directly, as
+   before.
  - If the local address you set (IRCHOST, -H, /HOSTNAME) cannot be
    used, the connect fails ("Cannot assign requested address"). It
    used to connect from the default address. Using /HOSTNAME with a
