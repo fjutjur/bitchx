@@ -6,8 +6,8 @@
  * user, and is left with longjmp() at its last call before the main loop.
  *
  * Nothing leaves the process: the linker sends connect(), sendto(), name
- * lookups, fork() and friends to the __wrap_ functions below, and HOME is a temporary
- * directory.
+ * lookups, fork() and friends to the __wrap_ functions below, and HOME is a
+ * temporary directory.
  */
 #include "irc.h"
 #include "struct.h"
@@ -50,7 +50,7 @@ static char downloads[sizeof home + 8];
 static pid_t owner;
 static jmp_buf started;
 static int starting;
-/* One hour passes per input, so no flood or lag timer spans two of them. */
+/* One hour passes per input, so that nothing timed with time() spans two. */
 static time_t fuzz_clock = 1766000000;
 
 void fuzz_fail(const char *what)
