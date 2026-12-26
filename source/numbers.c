@@ -656,6 +656,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			send_to_server("MODE %s %s", user, send_umode);
 		if ((s = get_server_cookie(from_server)))
 			send_to_server("COOKIE %s", s);
+		sasl_welcome(from_server);
 		break;
 	}		
 	case 4:	/* #define RPL_MYINFO           004 */
@@ -1295,13 +1296,21 @@ void numbered_command(char *from, int comm, char **ArgList)
 		break;
 	}
 
+	case 902:		/* The account is locked or unavailable */
 	case 903:		/* SASL authentication successful */
 	case 904:		/* SASL authentication failed */
 	case 905:		/* SASL message too long */
 	case 906:		/* SASL authentication aborted */
 	case 907:		/* You have already completed SASL authentication */
 	{
-		my_send_to_server(from_server, "CAP END");
+		/* Only a login attempt during registration is ours to finish. */
+		if (!is_server_connected(from_server))
+		{
+			/* What is left at 001 did not log in, see sasl_welcome(). */
+			if (current_numeric == -903 || current_numeric == -907)
+				set_server_sasl(from_server, NULL, NULL);
+			my_send_to_server(from_server, "CAP END");
+		}
 		if (do_hook(current_numeric, "%s %s", from, *ArgList))
 			display_msg(from, ArgList);
 		break;

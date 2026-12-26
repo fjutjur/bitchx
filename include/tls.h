@@ -24,6 +24,16 @@ void	tls_note_refusal(const char *, int, const unsigned char [32], int);
 void	tls_forget_refusal(const char *, int);
 int	tls_refusal_find(const char *, int, unsigned char [32], int *, int *);
 
+/* Editing a private settings file; also used for the SASL accounts (sasl.c) */
+int	tls_open_locked(const char *, int, char *, size_t);
+int	tls_read_file(int, char **, size_t *);
+int	tls_write_tmp(const char *, const char *, size_t, char **, char *, size_t);
+#ifndef TLS_UNIT_TEST
+int	tls_split_hostport(char *, char **, int *);
+void	tls_hostport(char *, size_t, const char *, int);
+void	tls_server_arg(char *, size_t, const char *, int);
+#endif
+
 #if defined(HAVE_LIBSSL) && !defined(IN_MODULE) && !defined(TLS_UNIT_TEST)
 int	tls_require_tls12(SSL_CTX *);
 SSL_CTX	*tls_client_ctx(void);

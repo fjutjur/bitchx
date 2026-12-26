@@ -238,12 +238,43 @@ The server list may contain passwords.  /SERVER -SAVE writes it with mode
 0600 and refuses unsafe file destinations (see fjutjur.txt).
 
 
-─── SASL PLAIN credentials ────────────────────────────────── ── ─ ─
+─── Logging in with SASL ──────────────────────────────────── ── ─ ─
 
-The existing SASL PLAIN handlers send credentials only over a TLS connection
-whose certificate or pin has passed verification.  An encrypted connection
-still waiting for verification does not qualify.  Authentication payloads
-are split into the protocol's 400-character chunks.
+If you have a services (NickServ) account, BitchX can log in to it while
+it connects, before you join channels.  Save the account once:
+
+    /SASL ADD irc.example.net:6697 account     asks for the password
+    /server -SSL irc.example.net:6697
+
+    /SASL LIST                                 show the saved accounts
+    /SASL REMOVE host[:port]                   remove saved accounts
+
+The port is 6697 if you leave it out.  The password is typed at a prompt
+that does not show it, so it stays out of the input history; an empty
+answer cancels.  Adding an account for a server that has one replaces it.
+Use the server name exactly as you give it to /server: the account is
+sent only to that name and port.  A saved server entry (+port) logs in on
+every connection, reconnects included.
+
+Accounts are stored in a file named sasl in your BitchX directory (the
+CTOOLZ_DIR setting, normally ~/.BitchX/sasl).  One entry per line:
+
+    # host                port  account  password
+    irc.example.net       6697  mynick   my password
+
+The password is the rest of the line after one blank and may contain
+blanks and '#'.  It is stored in clear text, so BitchX writes the file with
+mode 0600 and refuses to use it while other users have access to it.
+/SERVER -SAVE, /SAVEIRC and /SASL LIST never write or show the password.
+It is kept in memory only while a login is in progress.  Scripts you load
+can see it, for example with /ON SEND_TO_SERVER.
+
+SASL PLAIN is the only mechanism.  BitchX sends the credentials only over
+a TLS connection whose certificate or pin has passed verification, never
+over plaintext.  If the login fails, or the server has no SASL, BitchX
+says "NOT logged in" and stays connected without the login.  Your host is
+then visible if you rely on services to hide it; leave with /disconnect
+if that matters.
 
 ─── TLS record buffering ──────────────────────────────────── ── ─ ─
 
