@@ -3,7 +3,7 @@
 at all, or half-close: slow peers get every byte, and no peer stops the
 client or makes it spin.
 
-Usage: python3 tests/dcc_send_stall.py /absolute/path/to/BitchX [case ...]
+Usage: python3 tests/dcc_send_stall.py /absolute/path/to/BitchX [case ... | --list]
 Imports Client from network_regression.
 """
 import os
@@ -70,6 +70,19 @@ def wait_for(c, needle, seconds=10):
         assert c.process.poll() is None, c.output[-2500:]
         assert time.monotonic() < end, (needle, c.output[-1500:])
         time.sleep(0.05)
+
+
+def connection_state(c, port):
+    """Both ends of the client's connection to port and the client's
+    scheduler statistics, for a failure message: what Linux /proc has."""
+    def read(name):
+        try:
+            return Path(name).read_text().splitlines()
+        except OSError as exc:
+            return [str(exc)]
+    # local, remote, state, send:receive queue, timer, retransmits
+    rows = [line.split()[1:7] for line in read("/proc/net/tcp") if f":{port:04X} " in line]
+    return [" ".join(row) for row in rows], read(f"/proc/{c.process.pid}/schedstat")
 
 
 def offered(c, command, fast):
@@ -308,26 +321,37 @@ def get_slow_acks():
     send buffer is small (small_sndbuf.c), so its acks back up and the
     last one is still waiting when the file is complete and the sender's
     EOF arrives.  The file arrives intact, the acks are whole 4-byte
-    counts that only grow, and the last one is the file size."""
+    counts that only grow, and the last one is the file size.
+
+    With the acks left unread, larger transfers could stall in TCP long
+    enough to time out under load.  256 KB in small paced writes still
+    backs the acks up."""
     library = small_sndbuf()
     if library is None:
         return
+    size = 256 << 10
     for fast in ("OFF", "ON"):
         c = start_client({"LD_PRELOAD": library, "BX_TEST_SNDBUF": "4096"})
         conn = None
         try:
-            conn = get_offer(c, fast)
+            conn = get_offer(c, fast, size=size)
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             conn.settimeout(10)
-            data = os.urandom(SIZE)
+            data = os.urandom(size)
             acks = bytearray()
-            for i in range(0, SIZE, 64):        # paced: many small reads, many acks
-                conn.sendall(data[i:i + 64])
+            for i in range(0, size, 16):        # paced: many small reads, many acks
+                conn.sendall(data[i:i + 16])
                 time.sleep(0.0001)
             conn.shutdown(socket.SHUT_WR)
-            wait_for(c, b"TRANSFER COMPLETE")
+            before = connection_state(c, conn.getsockname()[1])
+            try:
+                wait_for(c, b"TRANSFER COMPLETE")
+            except AssertionError:
+                print("connection when all was sent:", before, flush=True)
+                print("connection now:", connection_state(c, conn.getsockname()[1]), flush=True)
+                raise
             responsive(c, f"get-eof-{fast}")       # the EOF is not polled while the last ack waits
-            while len(acks) < 4 or len(acks) % 4 or struct.unpack(">I", acks[-4:])[0] != SIZE:
+            while len(acks) < 4 or len(acks) % 4 or struct.unpack(">I", acks[-4:])[0] != size:
                 block = conn.recv(64)
                 assert block, f"closed before the last ack: {len(acks)} bytes of acks"
                 acks += block
@@ -335,7 +359,7 @@ def get_slow_acks():
             assert len(acks) % 4 == 0, f"{len(acks)} bytes of acks"
             values = [v for (v,) in struct.iter_unpack(">I", acks)]
             assert all(a < b for a, b in zip(values, values[1:])), "acks out of order"
-            assert values[-1] == SIZE
+            assert values[-1] == size
             assert (c.path / "in.bin").read_bytes() == data, "file differs"
             assert c.output.count(b"TRANSFER COMPLETE") == 1, c.output[-1500:]
             print(f"PASS GET, DCC_FAST {fast}: late ack reader, file intact, "
@@ -369,6 +393,10 @@ def get_linger():
                 time.sleep(0.0001)
             wait_for(c, b"TRANSFER COMPLETE")
             done = time.monotonic()
+            # The line is printed just before the file is closed.  An answer
+            # shows that the client is past both; the wait for the last ack
+            # does not hold it up.
+            c.barrier(f"linger-complete-{kind}")
             assert (c.path / "in.bin").read_bytes() == data, "file differs"
             fds = Path(f"/proc/{c.process.pid}/fd")
             if fds.exists():
@@ -386,8 +414,10 @@ def get_linger():
                 time.sleep(0.5)
                 c.barrier(f"linger-{kind}-{time.monotonic():.1f}")   # the deadline is checked on activity
                 assert time.monotonic() - done < limit, f"socket open {limit}s after completion"
+            took = time.monotonic() - done      # also when the first answer came late
+            assert took < limit, f"socket closed only {took:.1f}s after completion"
             print(f"PASS {'TGET' if kind == 'TSEND' else 'GET'}, sender not reading acks: complete, "
-                  f"file closed, socket closed after {time.monotonic() - done:.1f}s", flush=True)
+                  f"file closed, socket closed after {took:.1f}s", flush=True)
         finally:
             if conn:
                 conn.close()
@@ -434,6 +464,7 @@ def get_reoffer():
         while c.output.count(b"TRANSFER COMPLETE") < 2:
             assert time.monotonic() < end, c.output[-1500:]
             time.sleep(0.05)
+        c.barrier("second-complete")    # the line comes just before the file is closed
         assert (c.path / "in.bin").read_bytes() == again, "second file differs"
         assert client_has_socket(c.process.pid, first.getsockname()[1]), "the wait ended too soon to test"
 
@@ -519,6 +550,11 @@ CASES = {
     "get-reoffer": get_reoffer,
     "get-not-reading": get_not_reading,
 }
+
+if sys.argv[1:] == ["--list"]:
+    print("\n".join(CASES))
+    WORK.cleanup()
+    sys.exit()
 
 try:
     for name in sys.argv[1:] or CASES:
