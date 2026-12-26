@@ -11,12 +11,13 @@ dnl Autoconf 2.60 moved the default mandir to share/man.  Keep PREFIX/man,
 dnl so that an upgrade replaces the installed manual page.  There is no
 dnl macro for this, and once the options are read an explicit --mandir can
 dnl look like the default, so change Autoconf's default and its help text.
-m4_define([_AC_INIT_PARSE_ARGS],
-  m4_bpatsubst(m4_dquote(m4_defn([_AC_INIT_PARSE_ARGS])),
-    [{datarootdir}/man'], [{prefix}/man']))
-m4_define([_AC_INIT_HELP],
-  m4_bpatsubst(m4_dquote(m4_defn([_AC_INIT_HELP])),
-    [DATAROOTDIR/man], [PREFIX/man]))
+dnl Stop if another Autoconf words them differently.
+m4_define([BX_REPLACE_IN],
+[m4_if(m4_index(m4_defn([$1]), [$2]), [-1],
+  [m4_fatal([$1 has no "$2": the mandir default in configure.in needs adapting to this Autoconf])])dnl
+m4_define([$1], m4_bpatsubst(m4_dquote(m4_defn([$1])), [$2], [$3]))])dnl
+BX_REPLACE_IN([_AC_INIT_PARSE_ARGS], [{datarootdir}/man'], [{prefix}/man'])dnl
+BX_REPLACE_IN([_AC_INIT_HELP], [DATAROOTDIR/man], [PREFIX/man])dnl
 AC_INIT
 m4_include([macros/check_declaration.m4])
 m4_include([macros/plugins.m4])
