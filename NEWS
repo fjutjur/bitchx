@@ -9,7 +9,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-─── FJUTJUR-2.5.0 (unreleased) ────────────────────────────── ── ─ ─
+─── FJUTJUR-2.5.0 (2026-12-26) ────────────────────────────── ── ─ ─
  Security
 
  - The line that announces a DCC offer could name someone else as the
@@ -25,7 +25,8 @@ behavior.
    asks for the password once per session and disconnects if the login
    fails.  -STAY stays connected, -SAVEPASS saves the password in
    ~/.BitchX/sasl (mode 0600) and -NOSASL forgets the account.  See
-   doc/tls.txt.
+   doc/tls.txt.  Tested with the Ergo 2.19.1 server and the suite's own
+   test servers, all on loopback; not yet on a public network.
 
  Removed
 
@@ -53,6 +54,10 @@ behavior.
  - A password typed at a prompt that hides it no longer reaches the cut
    buffer ($U and the yank key).
  - /XDEBUG OUTBOUND hides the SASL payload.
+ - With QUEUE_SENDS set, a SEND_TO_SERVER hook that deleted a server
+   while a queued line was sent made BitchX note the time for the wrong
+   server, or outside the server list.  The next line went out without
+   the wait.
  - The help page of $winitem() lists the arguments it takes and the
    fields it really returns.
  - /WINDOW HELP MENU says that /WINDOW MENU does nothing.
