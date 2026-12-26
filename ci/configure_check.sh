@@ -16,13 +16,19 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
+# Start without the generated files, so that one which is no longer made
+# is missed instead of compared with itself.
 mkdir "$work/include"
 cp -R configure.in macros "$work"
-cp include/defs.h.in "$work/include"
 (cd "$work" && autoconf && autoheader)
 
 status=0
 for file in configure include/defs.h.in; do
+	if [ ! -f "$work/$file" ]; then
+		echo "Autoconf $have did not make $file from configure.in." >&2
+		status=1
+		continue
+	fi
 	diff -u "$file" "$work/$file" || status=1
 done
 if [ "$status" != 0 ]; then
