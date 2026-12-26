@@ -124,6 +124,19 @@ int sasl_account_ok(const char *s)
 	return sasl_text_ok(s, SASL_ACCOUNT_MAX) && !strchr(s, ' ');
 }
 
+/*
+ * A plain host name or address.  "[host]", "+host" and "host:port" are
+ * easy to write here but never match a server: the line would be ignored
+ * and the login left out without a word.
+ */
+static int sasl_host_ok(const char *host)
+{
+	const char *colon = strchr(host, ':');
+
+	return tls_pin_host_ok(host) && !strpbrk(host, "[],+") &&
+		(!colon || strchr(colon + 1, ':'));	/* or IPv6 */
+}
+
 /* One line: 0 blank or comment, 1 an entry, -1 neither. */
 static int sasl_parse_line(const char *line, size_t len, SaslEntry *e)
 {
@@ -161,7 +174,7 @@ static int sasl_parse_line(const char *line, size_t len, SaslEntry *e)
 	field[3] = p;
 	errno = 0;
 	port = strtol(field[1], &end, 10);
-	if (*end || errno || port < 1 || port > 65535 || !tls_pin_host_ok(field[0]) ||
+	if (*end || errno || port < 1 || port > 65535 || !sasl_host_ok(field[0]) ||
 	    !sasl_account_ok(field[2]) || (*field[3] && !sasl_text_ok(field[3], SASL_PASS_MAX)))
 		goto done;
 	strlcpy(e->host, field[0], sizeof e->host);
@@ -238,8 +251,7 @@ static int sasl_line_names(const char *line, size_t len, const char *host, int p
 		line += 4;
 		SKIP(" \t");
 	}
-	if (line < end && *line == '[')
-		line++;
+	SKIP("+[");
 	if ((size_t)(end - line) < hostlen || my_strnicmp(line, host, hostlen))
 		return 0;
 	line += hostlen;
@@ -478,9 +490,10 @@ int sasl_prepare(int server)
 			l->e.stay = e.stay;
 		}
 		/* With "stay", try a refused one again and don't wait at a
-		 * prompt: the services may just have been down. */
+		 * prompt: the services may just have been down.  But not in
+		 * place of one that was typed since. */
 		if (found == 1 && *e.pass && !strcmp(l->e.account, e.account) &&
-		    ((l->from_file && l->e.stay) || strcmp(l->refused, e.pass)))
+		    ((l->from_file && l->e.stay && !*l->e.pass) || strcmp(l->refused, e.pass)))
 		{
 			strlcpy(l->e.pass, e.pass, sizeof l->e.pass);
 			l->pass_from_file = 1;
