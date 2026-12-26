@@ -1567,21 +1567,3 @@ NOCHAT
 PARTALL
     %gUsage%n: %W/%npartall
     - Leaves all channels
-CDPLAY
-    %gUsage%n: %W/%ncdplay
-    - Plays an audio CD
-CDSTOP
-    %gUsage%n: %W/%ncdstop
-    - Stops a currently playing audio CD
-CDEJECT
-    %gUsage%n: %W/%ncdpeject
-    - Eject the CD from the cdrom drive
-CDPAUSE
-    %gUsage%n: %W/%ncdpause
-    - Pauses a currently playing CD
-CDLIST
-    %gUsage%n: %W/%ncdlist
-    - List track info on CD
-CDVOL
-    %gUsage%n: %W/%ncdvol
-    - Sets CD playback volume

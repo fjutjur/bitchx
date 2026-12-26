@@ -677,8 +677,6 @@ SHLIB_SUFFIX
 SHLIB_LD
 SHLIB_CFLAGS
 PLUGINS
-CD_OBJS
-CD_SRCS
 TCL_OBJS
 TCL_SRCS
 TCL_LIBS
@@ -751,10 +749,8 @@ enable_option_checking
 with_ssl
 with_termcap
 with_tcl
-with_maildir
 enable_ipv6
 with_socks
-enable_cdrom
 enable_debug
 with_plugins
 enable_hardening
@@ -1390,7 +1386,6 @@ Optional Features:
   --disable-FEATURE       do not include FEATURE (same as --enable-FEATURE=no)
   --enable-FEATURE[=ARG]  include FEATURE [ARG=yes]
   --enable-ipv6           Enable IPv6 support (Linux only)
-  --enable-cdrom          Enable CD-ROM support (tested on Linux only)
   --enable-debug          Enable dmalloc debugging support (console BX only)
   --disable-hardening     Do not use compiler/linker hardening flags
 
@@ -1400,7 +1395,6 @@ Optional Packages:
   --with-ssl[=PATH]       Enable SSL support (enabled by default if OpenSSL found)
   --with-termcap          Use termcap in preference to terminfo
   --with-tcl              Enable Tcl support
-  --with-maildir=PATH     Enable QMAIL support
   --with-socks=4|5        Enable external SOCKS4/SOCKS5 support
   --with-plugins[=LIST]   Enable plugin support
                           LIST is a comma separated list of plugins to build
@@ -7352,45 +7346,21 @@ fi
 
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for unix mail directory" >&5
 printf %s "checking for unix mail directory... " >&6; }
-
-# Check whether --with-maildir was given.
-if test ${with_maildir+y}
-then :
-  withval=$with_maildir;  case "$withval" in
-    no)
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: none" >&5
-printf "%s\n" "none" >&6; }
-      ;;
-    *)
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $withval" >&5
-printf "%s\n" "$withval" >&6; }
-
-printf "%s\n" "#define HAVE_QMAIL 1" >>confdefs.h
-
-
-printf "%s\n" "#define UNIX_MAIL \"$withval\"" >>confdefs.h
-
-      ;;
-  esac
-else $as_nop
-  for mdir in /var/spool/mail /usr/spool/mail /var/mail /usr/mail; do
-    if test -d "$mdir"; then
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $mdir" >&5
+for mdir in /var/spool/mail /usr/spool/mail /var/mail /usr/mail; do
+  if test -d "$mdir"; then
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $mdir" >&5
 printf "%s\n" "$mdir" >&6; }
 
 printf "%s\n" "#define UNIX_MAIL \"$mdir\"" >>confdefs.h
 
-      break
-    fi
-  done
-
-  if test ! -d "$mdir"; then
-    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: none" >&5
-printf "%s\n" "none" >&6; }
+    break
   fi
+done
 
+if test ! -d "$mdir"; then
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: none" >&5
+printf "%s\n" "none" >&6; }
 fi
-
 
 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether to enable IPv6 support" >&5
 printf %s "checking whether to enable IPv6 support... " >&6; }
@@ -7572,43 +7542,6 @@ else $as_nop
   as_fn_error $? "cannot find SOCKS4" "$LINENO" 5
 fi
 
-      ;;
-  esac
-else $as_nop
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf "%s\n" "no" >&6; }
-
-fi
-
-
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether to enable CD-ROM support" >&5
-printf %s "checking whether to enable CD-ROM support... " >&6; }
-# Check whether --enable-cdrom was given.
-if test ${enable_cdrom+y}
-then :
-  enableval=$enable_cdrom;  case "$enableval" in
-    yes)
-      case "$(uname -s)" in
-        Linux)
-          { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
-printf "%s\n" "yes" >&6; }
-          CD_SRCS="cdrom.c"
-          CD_OBJS="cdrom.o"
-
-
-
-printf "%s\n" "#define WANT_CD 1" >>confdefs.h
-
-          ;;
-        *)
-          { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no (cdrom support can currently be enabled on Linux only)" >&5
-printf "%s\n" "no (cdrom support can currently be enabled on Linux only)" >&6; }
-          ;;
-      esac
-      ;;
-    no)
-      { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
-printf "%s\n" "no" >&6; }
       ;;
   esac
 else $as_nop
