@@ -1,0 +1,8 @@
+:irc.test 433 fuzz newnick :Nickname in use
+:irc.test 401 fuzz nobody :No such nick
+:irc.test 471 fuzz #full :full
+:irc.test 475 fuzz #key :key
+:irc.test 442 fuzz #chan :not on channel
+:irc.test 421 fuzz FOO :Unknown
+ERROR :Closing Link: fuzz (bye)
+:peer!user@host.test KILL fuzz :irc.test!oper (reason)
