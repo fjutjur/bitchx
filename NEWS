@@ -10,6 +10,13 @@ behavior.
 
 
 ─── FJUTJUR-2.5.0 (unreleased) ────────────────────────────── ── ─ ─
+ Security
+
+ - The line that announces a DCC offer could name someone else as the
+   sender: spaces or a tab in the offered name, or an empty one, moved
+   the nick and host out of place.  The name is now shown as one word.
+   The DCC_REQUEST hook still gets it as sent.
+
  Removed
 
  - The built-in CD player: /CDPLAY, /CDSTOP, /CDEJECT, /CDPAUSE,
