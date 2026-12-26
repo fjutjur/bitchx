@@ -632,7 +632,11 @@ static void	idle_servers (void)
 		{
 			int connect_delay = server_connect_delay();
 
-			if (time_since(&server_list[i].connect_time) > connect_delay)
+			/* Do not look at the clock for the first connection: if it
+			 * has whole seconds, no time has passed until the next one,
+			 * and the main loop would spin until then. */
+			if (!connect_attempted ||
+			    time_since(&server_list[i].connect_time) > connect_delay)
 			{
 				set_server_reconnect(i, 0);
 				reconnect_server(i);

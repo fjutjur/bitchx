@@ -123,7 +123,9 @@ are listed below. TLS is in tls.txt.
    proxy; they used to skip it without a message. Nothing falls back to
    a direct connection. The proxy itself is reached over IPv4.
  - The first connection after startup no longer waits CONNECT_DELAY
-   seconds.  Every later connect that used to wait still does.
+   seconds.  Automatic reconnects and a later plain /SERVER still do.
+   /RECONNECT, /SERVER +host and /WINDOW SERVER connect directly, as
+   before.
  - If the local address you set (IRCHOST, -H, /HOSTNAME) cannot be
    used, the connect fails ("Cannot assign requested address"). It
    used to connect from the default address. Using /HOSTNAME with a

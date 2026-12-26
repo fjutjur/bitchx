@@ -13,7 +13,9 @@ behavior.
  Changed
 
  - The first connection starts at once.  It used to wait CONNECT_DELAY
-   (one second by default), which now applies only to later connects.
+   (one second by default).  Automatic reconnects and a later plain
+   /SERVER still wait.  /RECONNECT, /SERVER +host and /WINDOW SERVER
+   connect directly, as before.
 
 ─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─
  Security

@@ -211,8 +211,9 @@ for layout and colour.  The test does not compare individual colours.
    server_hook_identity (hooks that delete or replace servers),
    server_high_fd (sockets above FD_SETSIZE), nonblocking and
    nonblocking_runtime (pending connects, timeouts, reconnects),
-   first_connect_delay (CONNECT_DELAY holds back reconnects, not the
-   first connect).
+   first_connect_delay (CONNECT_DELAY holds back reconnects and later
+   /SERVER switches, not the first connect; timed by the client's own
+   clock).
  - Connects: connect_fallback (a server name with several addresses),
    bind_address (the configured local address), socks_io and
    socks_proxy (the built-in SOCKS client against fake proxies),
@@ -314,7 +315,8 @@ The following checks depend on the platform and installed tools.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of
-   test_tls_connections are skipped.
+   test_tls_connections are skipped.  So is the case of
+   first_connect_delay with a clock that has whole seconds.
  - xterm_title reports a skip for each translation table (CP437, SWEDISH)
    that is not installed at the client's compiled-in install path.
    translation_name skips its CP437 case where no CP437 file is in the
