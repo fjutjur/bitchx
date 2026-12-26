@@ -397,10 +397,24 @@ struct sockaddr_foobar	get_server_uh_addr		(int);
 	void	clean_split_server_list		(int, time_t);
 	void write_server_list(char *);
 	void write_server_file (char *);
-//	void set_server_sasl_nick(int, const char *);
 	char *get_server_sasl_nick(int);
-//	void set_server_sasl_pass(int, const char *);
+	void set_server_sasl(int, const char *, const char *);
 	char *get_server_sasl_pass(int);
+	/* sasl.c */
+	int sasl_account_ok(const char *);
+	void sasl_want(int, const char *, int, int);
+	int sasl_forget(const char *, int);
+	void sasl_remove(char *);
+	int sasl_prepare(int);
+	int sasl_active(int);
+	int sasl_needed(int);
+	int sasl_may_replace(int, int);
+	void sasl_cap(int, int);
+	int sasl_may_send(int);
+	void sasl_clear(void *, size_t);
+	void sasl_result(int, int);
+	int sasl_welcome(int);
+	void sasl_closed(int);
 				
 #define SF_LOGGED_IN	0x0001U
 

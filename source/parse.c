@@ -879,11 +879,7 @@ static	void p_cap(char *from, char **ArgList)
 			/* Only AUTHENTICATE before registration */
 			if (!strcmp(p, "sasl") && !is_server_connected(from_server))
 			{
-				if (is_server_tls_verified(from_server) &&
-				    get_server_sasl_nick(from_server) && get_server_sasl_pass(from_server))
-					my_send_to_server(from_server, "AUTHENTICATE PLAIN");
-				else
-					my_send_to_server(from_server, "CAP END");
+				sasl_cap(from_server, 1);
 				break;
 			}
 		}
@@ -893,10 +889,9 @@ static	void p_cap(char *from, char **ArgList)
 		caps = LOCAL_COPY(ArgList[2]);
 		while ((p = next_arg(caps, &caps)) != NULL)
 		{
-			/* End capability negotiation to continue registration */
 			if (!strcmp(p, "sasl") && !is_server_connected(from_server))
 			{
-				my_send_to_server(from_server, "CAP END");
+				sasl_cap(from_server, 0);
 				break;
 			}
 		}
@@ -909,7 +904,7 @@ static	void p_authenticate(char *from, char **ArgList)
 	if (is_server_connected(from_server) || !ArgList[0])
 		return;
 
-	if (!strcmp(ArgList[0], "+"))
+	if (!strcmp(ArgList[0], "+") && sasl_may_send(from_server))
 	{
 		/* Message is BASE64(nick\0nick\0pass) */
 		char buf[IRCD_BUFFER_SIZE];
@@ -920,6 +915,7 @@ static	void p_authenticate(char *from, char **ArgList)
 		size_t pass_len = pass ? strlen(pass) : 0;
 		size_t len, off;
 		int server = from_server;
+		unsigned long stamp = server_connection_stamp(server);
 
 		/* "The client can abort an authentication by sending an asterisk as the data" */
 		if (!is_server_tls_verified(server) || !nick || !pass ||
@@ -938,9 +934,15 @@ static	void p_authenticate(char *from, char **ArgList)
 		 * multiple needs an extra '+' to signal the end of the payload. */
 		len = strlen(output);
 		for (off = 0; off < len && is_server_tls_verified(server); off += 400)
+		{
 			my_send_to_server(server, "AUTHENTICATE %.400s", output + off);
+			/* a hook on it may have moved the server */
+			server = find_server_connection(stamp);
+		}
 		if (len % 400 == 0 && is_server_tls_verified(server))
 			my_send_to_server(server, "AUTHENTICATE +");
+		sasl_clear(buf, sizeof buf);
+		sasl_clear(output, len);
 		new_free(&output);
 	}
 }

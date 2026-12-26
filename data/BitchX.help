@@ -907,6 +907,12 @@ SERVER
    - For TLS use /server -SSL hostname:port with the full host name.
      New entries default to plaintext. A server password sent over
      plaintext can be read by anyone on the network path.
+   - %W/%nserver -SASL %Y<%naccount%Y> <%nserver%Y>%n logs in to your services
+     account while connecting, over TLS. It asks for the password and
+     disconnects if the login fails.
+     -STAY stays connected then, -SAVEPASS saves the password.
+     %W/%nserver -NOSASL %Y<%nserver%Y>%n forgets the account.
+     See doc/tls.txt.
 SET
    %gUsage%n: %W/%nset %Y<%Pcommand%Y>%n %R[%nvalue%R]%n
    - Set %Y<%Pcommand%Y>%p with the value of %R[%nvalue%R]%n

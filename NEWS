@@ -17,6 +17,16 @@ behavior.
    the nick and host out of place.  The name is now shown as one word.
    The arguments to the DCC_REQUEST hook are unchanged.
 
+ Added
+
+ - /SERVER -SASL account host:port logs in to a services (NickServ)
+   account while connecting, with SASL PLAIN over verified TLS.  The
+   handlers existed before, but nothing could set an account.  BitchX
+   asks for the password once per session and disconnects if the login
+   fails.  -STAY stays connected, -SAVEPASS saves the password in
+   ~/.BitchX/sasl (mode 0600) and -NOSASL forgets the account.  See
+   doc/tls.txt.
+
  Removed
 
  - The built-in CD player: /CDPLAY, /CDSTOP, /CDEJECT, /CDPAUSE,
@@ -40,6 +50,9 @@ behavior.
 
  Fixed
 
+ - A password typed at a prompt that hides it no longer reaches the cut
+   buffer ($U and the yank key).
+ - /XDEBUG OUTBOUND hides the SASL payload.
  - The help page of $winitem() lists the arguments it takes and the
    fields it really returns.
  - /WINDOW HELP MENU says that /WINDOW MENU does nothing.

@@ -535,7 +535,7 @@ IrcCommand irc_command[] =
 	{ "SCANV",	"ScanV",	do_scan,		0,	"%R[%Bchannel%R]%n\n- Scans %R[%Bchannel%R]%n or current channel for voice" },
 	{ "SEND",	NULL,		do_send_text,		0,	NULL },
 	{ "SENDLINE",	empty_string,	sendlinecmd,		0,	NULL },
-	{ "SERVER",	NULL,		servercmd_user,		0,	"%Y<%nserver%Y>%n\n- Changes to %Y<%nserver%Y>%n" },
+	{ "SERVER",	NULL,		servercmd_user,		0,	"%R[%n-ssl%R] [%n-sasl %Y<%naccount%Y>%R]%n %Y<%nserver%Y>%n\n- Changes to %Y<%nserver%Y>%n" },
 	{ "SERVLIST",	"SERVLIST",	send_comm,		SERVERREQ,	"- Displays available services" },
 	{ "SET",	NULL,		setcmd,			0,	"- Set Variables" },
 	{ "SETAR",	NULL,		set_autoreply,		0,	"%Y<%n-|d|pat1 pat2 ..%Y>%n\n- Adds or removes from your auto-response" },
