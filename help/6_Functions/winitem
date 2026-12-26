@@ -1,9 +1,11 @@
 Synopsis:
-   $winitem(<window name/refnum>)
+   $winitem([<number>|%<refnum>])
 
 Technical:
-   This function takes a window description as an argument and returns that
-   window's information.
+   This function returns information about one window.  <number> counts
+   through all windows, visible ones first: 1 is the first.  %<refnum>
+   takes the window with that reference number.  Without an argument, or
+   with 0, it is the current window.  A window name is not accepted.
 
 Returns:
 	0 - refnum
