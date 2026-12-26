@@ -211,6 +211,34 @@ class ServerHookIdentityTests(unittest.TestCase):
         self.assertIn(":1", servers)
         self.assertIn(":2", servers)
 
+    def test_hook_on_a_queued_line_deletes_a_server(self):
+        # QUEUE_SENDS seconds between queued lines, also when the server
+        # moves down the list while the first is being sent.
+        c = self.client
+        c.command("/set FLOOD_PROTECTION OFF")
+        c.command("/set QUEUE_SENDS 2")
+        c.command('/on +SEND_TO_SERVER "% % PRIVMSG % *" {push sent $utime();server -delete 0}')
+        # /BACK queues one line for each channel on this kind of server
+        self.peer.send(b":test.local 004 bxreview test.local 2.8/hybrid-6.0 iow ovbnt\r\n"
+                       b":bxreview!u@h JOIN :#a\r\n:bxreview!u@h JOIN :#b\r\n"
+                       b"PING :joined\r\n")
+        self.peer.wait_wire(lambda line: line.startswith(b"PONG ") and b"joined" in line)
+        c.command("/away lunch")
+        c.command("/set SEND_AWAY_MSG ON")
+        c.command("/back")
+        self.peer.wait_wire(lambda line: line.startswith(b"PRIVMSG #"))
+        self.peer.wait_wire(lambda line: line.startswith(b"PRIVMSG #"))
+        c.command("/eval echo sent=$sent=")
+        wait_output(c, b"sent=")
+        c.command("/echo sent-shown")
+        wait_output(c, b"sent-shown")
+        times = bytes(c.output).split(b"sent=")[1].split(b"=")[0].split()
+        # The client's own times: seconds and microseconds of each line.
+        # It compares whole seconds, so two can be little more than one.
+        first, second = (int(s) + int(u) / 1e6 for s, u in zip(times[::2], times[1::2]))
+        self.assertGreater(second - first, 0.9, times)
+        wait_output(c, b"Deleting server [0]")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -3326,15 +3326,21 @@ QueueSend *tmp;
 	{
 		if (now - server_list[tmp->server].last_sent >= get_int_var(QUEUE_SENDS_VAR))
 		{
+#ifdef QUEUE_DEBUG
+			int waited = now - server_list[tmp->server].last_sent;
+#endif
+
 			serverqueue = tmp->next;
+			/* First: a hook on the line may delete a server, and
+			 * this refnum is no longer in the queue to be kept right. */
+			server_list[tmp->server].last_sent = now;
 			if (is_server_open(tmp->server))
 				write_to_server(tmp->server, tmp->des, tmp->buffer);
 			else
 				put_it("ERR in server queue. not connected.");
 #ifdef QUEUE_DEBUG
-			put_it("sending 1 at %d", now - server_list[tmp->server].last_sent);
+			put_it("sending 1 at %d", waited);
 #endif
-			server_list[tmp->server].last_sent = now;
 			new_free(&tmp->buffer);
 			new_free(&tmp);
 		}
