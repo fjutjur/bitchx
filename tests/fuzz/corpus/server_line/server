@@ -1,0 +1,10 @@
+PING :irc.test
+:irc.test PONG irc.test :12345 1 2
+:irc.test CAP * LS :sasl multi-prefix
+:irc.test CAP fuzz ACK :sasl
+AUTHENTICATE +
+:irc.test 903 fuzz :ok
+:irc.test 005 fuzz NICKLEN=30 CHANMODES=beI,k,l,imnpst NETWORK=Test WATCH=128 :are supported
+:irc.test WALLOPS :text
+:irc.test SILENCE +a!b@c
+:irc.test RPONG fuzz a.test 12 :1 2

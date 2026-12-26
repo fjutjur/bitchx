@@ -75,6 +75,7 @@ Shown with [TunnelVision 1.2a](https://www.epicsol.org/~brian/got.net-archive/bi
  doc/advisories.txt      published BitchX advisories and their status in
                          this tree
  tests/README            running the regression suite
+ tests/fuzz/README       fuzzing the code that reads network input
  dll/README              status of the inherited plugins
  doc/README-1.2.1        original 1.2.1 release notes and acknowledgements
  INSTALL                 building and installing
