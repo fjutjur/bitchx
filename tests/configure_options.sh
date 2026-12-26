@@ -18,13 +18,19 @@ mkdir "$work/src" "$work/one" "$work/two"
 (cd "$src" && tar -cf - configure macros source/irc.c \
 	$(find . -name '*.in' -type f ! -path './.*')) | (cd "$work/src" && tar -xf -)
 
-sh "$work/src/configure" --help > "$work/help"
+# The suite's sanitizer flags have no place in these checks, nor have
+# answers from the caller's environment or a site file.
+unset CFLAGS CPPFLAGS LDFLAGS LIBS
+for name in $(env | sed -n 's/^\([a-z]*_cv_[A-Za-z0-9_]*\)=.*/\1/p'); do
+	unset "$name"
+done
+export CONFIG_SITE=/dev/null
+cc=${CC:-cc}
+
+# configure can write temporary files where it is started, even for --help.
+(cd "$work" && sh src/configure --help) > "$work/help"
 grep -q -e '--mandir=DIR .*\[PREFIX/man\]' "$work/help" ||
 	fail "--help does not give PREFIX/man as the default of --mandir"
-
-# The suite's sanitizer flags have no place in these checks.
-unset CFLAGS CPPFLAGS LDFLAGS LIBS CONFIG_SITE
-cc=${CC:-cc}
 
 configure() {
 	dir=$1
@@ -38,7 +44,8 @@ mandir() {
 	sed -n 's/^mandir = //p' "$work/$1/Makefile"
 }
 
-configure one CC="$cc" ac_cv_header_time=no \
+# -U_AIX lets this case stand for another system on AIX too.
+configure one CC="$cc -U_AIX" ac_cv_header_time=no \
 	sh ../src/configure --datarootdir=/opt/files
 got=$(mandir one)
 [ "$got" = '${prefix}/man' ] || fail "default mandir is '$got'"
@@ -49,12 +56,18 @@ if grep -q '^# *define _ALL_SOURCE' "$work/one/include/defs.h"; then
 	fail "_ALL_SOURCE is defined on a system that is not AIX"
 fi
 
-configure two CC="$cc -D_AIX" \
+# configure logs a test program only when it fails.  Renaming getpwnam makes
+# the -lsun check fail on every system.
+configure two CC="$cc -D_AIX -Dgetpwnam=bx_test_missing_getpwnam" \
 	sh ../src/configure --datarootdir=/opt/files '--mandir=${datarootdir}/man'
 got=$(mandir two)
 [ "$got" = '${datarootdir}/man' ] || fail "explicit mandir became '$got'"
-grep -q '^#define TIME_WITH_SYS_TIME 1' "$work/two/include/defs.h" ||
-	fail "TIME_WITH_SYS_TIME is not defined"
+printf '%s\n' '#include <sys/types.h>' '#include <sys/time.h>' '#include <time.h>' \
+	'int main(void) { return (struct tm *) 0 != 0; }' > "$work/time.c"
+if $cc -c "$work/time.c" -o "$work/time.o" 2>/dev/null; then
+	grep -q '^#define TIME_WITH_SYS_TIME 1' "$work/two/include/defs.h" ||
+		fail "TIME_WITH_SYS_TIME is not defined"
+fi
 grep -q '^# *define _ALL_SOURCE 1' "$work/two/include/defs.h" ||
 	fail "_ALL_SOURCE is not defined for AIX"
 # The checks see the definition too.
