@@ -321,21 +321,26 @@ def get_slow_acks():
     send buffer is small (small_sndbuf.c), so its acks back up and the
     last one is still waiting when the file is complete and the sender's
     EOF arrives.  The file arrives intact, the acks are whole 4-byte
-    counts that only grow, and the last one is the file size."""
+    counts that only grow, and the last one is the file size.
+
+    With the acks left unread, larger transfers could stall in TCP long
+    enough to time out under load.  256 KB in small paced writes still
+    backs the acks up."""
     library = small_sndbuf()
     if library is None:
         return
+    size = 256 << 10
     for fast in ("OFF", "ON"):
         c = start_client({"LD_PRELOAD": library, "BX_TEST_SNDBUF": "4096"})
         conn = None
         try:
-            conn = get_offer(c, fast)
+            conn = get_offer(c, fast, size=size)
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             conn.settimeout(10)
-            data = os.urandom(SIZE)
+            data = os.urandom(size)
             acks = bytearray()
-            for i in range(0, SIZE, 64):        # paced: many small reads, many acks
-                conn.sendall(data[i:i + 64])
+            for i in range(0, size, 16):        # paced: many small reads, many acks
+                conn.sendall(data[i:i + 16])
                 time.sleep(0.0001)
             conn.shutdown(socket.SHUT_WR)
             before = connection_state(c, conn.getsockname()[1])
@@ -346,7 +351,7 @@ def get_slow_acks():
                 print("connection now:", connection_state(c, conn.getsockname()[1]), flush=True)
                 raise
             responsive(c, f"get-eof-{fast}")       # the EOF is not polled while the last ack waits
-            while len(acks) < 4 or len(acks) % 4 or struct.unpack(">I", acks[-4:])[0] != SIZE:
+            while len(acks) < 4 or len(acks) % 4 or struct.unpack(">I", acks[-4:])[0] != size:
                 block = conn.recv(64)
                 assert block, f"closed before the last ack: {len(acks)} bytes of acks"
                 acks += block
@@ -354,7 +359,7 @@ def get_slow_acks():
             assert len(acks) % 4 == 0, f"{len(acks)} bytes of acks"
             values = [v for (v,) in struct.iter_unpack(">I", acks)]
             assert all(a < b for a, b in zip(values, values[1:])), "acks out of order"
-            assert values[-1] == SIZE
+            assert values[-1] == size
             assert (c.path / "in.bin").read_bytes() == data, "file differs"
             assert c.output.count(b"TRANSFER COMPLETE") == 1, c.output[-1500:]
             print(f"PASS GET, DCC_FAST {fast}: late ack reader, file intact, "
