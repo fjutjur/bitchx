@@ -171,6 +171,7 @@ run python3 tests/botlink_args.py "$client"
 run sh tests/format_table.sh
 run python3 tests/format_args.py "$client"
 run python3 tests/translation_name.py "$client"
+run python3 tests/old_settings.py "$client"
 run python3 tests/expando_width.py "$client"
 run python3 tests/expando_quote.py "$client"
 run python3 tests/struct_read.py "$client"
