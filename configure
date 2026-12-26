@@ -817,7 +817,7 @@ pdfdir='${docdir}'
 psdir='${docdir}'
 libdir='${exec_prefix}/lib'
 localedir='${datarootdir}/locale'
-mandir='${datarootdir}/man'
+mandir='${prefix}/man'
 
 ac_prev=
 ac_dashdash=
@@ -1364,7 +1364,7 @@ Fine tuning of the installation directories:
   --datadir=DIR           read-only architecture-independent data [DATAROOTDIR]
   --infodir=DIR           info documentation [DATAROOTDIR/info]
   --localedir=DIR         locale-dependent data [DATAROOTDIR/locale]
-  --mandir=DIR            man documentation [DATAROOTDIR/man]
+  --mandir=DIR            man documentation [PREFIX/man]
   --docdir=DIR            documentation root [DATAROOTDIR/doc/PACKAGE]
   --htmldir=DIR           html documentation [DOCDIR]
   --dvidir=DIR            dvi documentation [DOCDIR]
@@ -2858,8 +2858,6 @@ topdir="`pwd`"
 
 ac_config_headers="$ac_config_headers include/defs.h"
 
-
-test x"$mandir" = x'${datarootdir}/man' && mandir='${prefix}/man'
 
 _VERSION_="BitchX"
 RELEASE_TAG="bitchx-1.2.1"
@@ -4471,6 +4469,28 @@ printf "%s\n" "$ac_cv_prog_gcc_traditional" >&6; }
 fi
 
 
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for AIX" >&5
+printf %s "checking for AIX... " >&6; }
+cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#ifndef _AIX
+# error not AIX
+#endif
+int bx_aix;
+
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+  printf "%s\n" "#define _ALL_SOURCE 1" >>confdefs.h
+
+else $as_nop
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; }
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
 for ac_prog in gawk mawk nawk awk
 do
   # Extract the first word of "$ac_prog", so it can be a program name with args.
@@ -5617,7 +5637,40 @@ fi
 
 printf "%s\n" "#define RETSIGTYPE void" >>confdefs.h
 
-if test x"$ac_cv_header_sys_time_h" = x"yes"; then
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking whether time.h and sys/time.h may both be included" >&5
+printf %s "checking whether time.h and sys/time.h may both be included... " >&6; }
+if test ${ac_cv_header_time+y}
+then :
+  printf %s "(cached) " >&6
+else $as_nop
+
+  cat confdefs.h - <<_ACEOF >conftest.$ac_ext
+/* end confdefs.h.  */
+
+#include <sys/types.h>
+#include <sys/time.h>
+#include <time.h>
+
+int
+main (void)
+{
+if ((struct tm *) 0) return 0;
+  ;
+  return 0;
+}
+_ACEOF
+if ac_fn_c_try_compile "$LINENO"
+then :
+  ac_cv_header_time=yes
+else $as_nop
+  ac_cv_header_time=no
+fi
+rm -f core conftest.err conftest.$ac_objext conftest.beam conftest.$ac_ext
+
+fi
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_header_time" >&5
+printf "%s\n" "$ac_cv_header_time" >&6; }
+if test x"$ac_cv_header_time" = x"yes"; then
 
 printf "%s\n" "#define TIME_WITH_SYS_TIME 1" >>confdefs.h
 

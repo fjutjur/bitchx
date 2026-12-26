@@ -6,6 +6,17 @@ dnl After changing this file or macros/*.m4, run "autoconf && autoheader"
 dnl here and commit configure and include/defs.h.in with the change.  CI
 dnl compares them with the output of Autoconf 2.71 (ci/configure_check.sh).
 AC_PREREQ([2.71])
+
+dnl Autoconf 2.60 moved the default mandir to share/man.  Keep PREFIX/man,
+dnl so that an upgrade replaces the installed manual page.  There is no
+dnl macro for this, and once the options are read an explicit --mandir can
+dnl look like the default, so change Autoconf's default and its help text.
+m4_define([_AC_INIT_PARSE_ARGS],
+  m4_bpatsubst(m4_dquote(m4_defn([_AC_INIT_PARSE_ARGS])),
+    [{datarootdir}/man'], [{prefix}/man']))
+m4_define([_AC_INIT_HELP],
+  m4_bpatsubst(m4_dquote(m4_defn([_AC_INIT_HELP])),
+    [DATAROOTDIR/man], [PREFIX/man]))
 AC_INIT
 m4_include([macros/check_declaration.m4])
 m4_include([macros/plugins.m4])
@@ -16,10 +27,6 @@ AC_CONFIG_SRCDIR([$srcdir/source/irc.c])
 topdir="`pwd`"
 AC_SUBST(topdir)
 AC_CONFIG_HEADERS(include/defs.h)
-
-dnl Autoconf 2.60 moved the default mandir to share/man.  Keep PREFIX/man,
-dnl so that an upgrade replaces the installed manual page.
-test x"$mandir" = x'${datarootdir}/man' && mandir='${prefix}/man'
 
 _VERSION_="BitchX"
 RELEASE_TAG="bitchx-1.2.1"
@@ -48,11 +55,22 @@ AC_SUBST(MAKE)
 AC_PROG_MAKE_SET
 AC_PROG_GCC_TRADITIONAL
 dnl Not AC_AIX: it now defines _GNU_SOURCE and more on every system.
+dnl Define this here, so that the checks below see what the build will see.
 AH_VERBATIM([_ALL_SOURCE],
 [/* AIX hides much of its headers without this. */
-#if defined(_AIX) && !defined(_ALL_SOURCE)
-# define _ALL_SOURCE
+#ifndef _ALL_SOURCE
+# undef _ALL_SOURCE
 #endif])
+AC_MSG_CHECKING([for AIX])
+AC_COMPILE_IFELSE([AC_LANG_SOURCE([[
+#ifndef _AIX
+# error not AIX
+#endif
+int bx_aix;
+]])],
+  [AC_MSG_RESULT(yes)
+  AC_DEFINE(_ALL_SOURCE)],
+  [AC_MSG_RESULT(no)])
 AC_PROG_AWK
 
 dnl Enable -fno-strict-aliasing, if the compiler supports it.
@@ -115,8 +133,17 @@ AC_TYPE_PID_T
 AC_TYPE_SIZE_T
 dnl The old signal() probe redeclares it with no arguments under C23.
 AC_DEFINE(RETSIGTYPE, void, Define as the return type of signal handlers.)
-dnl AC_HEADER_TIME is obsolete: both headers can be included everywhere.
-if test x"$ac_cv_header_sys_time_h" = x"yes"; then
+dnl AC_HEADER_TIME no longer tries whether the two headers get along.
+AC_CACHE_CHECK([whether time.h and sys/time.h may both be included],
+  [ac_cv_header_time], [
+  AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#include <sys/types.h>
+#include <sys/time.h>
+#include <time.h>
+]], [[if ((struct tm *) 0) return 0;]])],
+    [ac_cv_header_time=yes], [ac_cv_header_time=no])
+])
+if test x"$ac_cv_header_time" = x"yes"; then
   AC_DEFINE(TIME_WITH_SYS_TIME, 1, Define to 1 to include both <sys/time.h> and <time.h>.)
 fi
 

@@ -211,6 +211,9 @@ for layout and colour.  The test does not compare individual colours.
    malformed /DO; /FOREACH alone and nested with /WHILE and /FOR).
  - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
+ - configure_options runs configure twice on a copy of its files: the
+   default and an explicit --mandir, a cached answer about the time
+   headers, and _ALL_SOURCE where the compiler defines _AIX.
  - Installation: install_rules (make install_local installs every
    configured plugin; installscript, installtranslation and installman
    fail, and stop, when a file cannot be copied).  It runs make in the
