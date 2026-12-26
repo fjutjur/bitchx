@@ -100,3 +100,21 @@ jobs:
 
       - name: Fuzz for three minutes
         run: sh tests/fuzz/run.sh fuzz-build 180
+
+      - name: Print the inputs that failed
+        # libFuzzer prints only small ones.  They are at most 4096 bytes;
+        # the check keeps anything else from flooding the log.
+        if: failure()
+        run: |
+          for file in fuzz-build/crashes/*; do
+            [ -f "$file" ] || continue
+            case $file in *-slow-unit-*) continue ;; esac
+            size=$(wc -c <"$file")
+            echo "$file, $size bytes:"
+            if [ "$size" -le 8192 ]; then
+              base64 -w 0 "$file"
+              echo
+            else
+              echo 'too large to print'
+            fi
+          done

@@ -37,6 +37,12 @@ the client prints as well:
     ASAN_OPTIONS=detect_leaks=0 fuzz-build/server_line FILE
     FUZZ_SHOW=1 ASAN_OPTIONS=detect_leaks=0 fuzz-build/server_line FILE
 
+The CI job prints the saved input as base64 when it fails; "base64 -d"
+turns that back into FILE.
+
+A target that crashes or hangs cannot clean up, and leaves its temporary
+HOME, /tmp/bitchx-fuzz-*, behind.  It can be deleted.
+
 A finding in a released version may be a security bug; see SECURITY.md
 before you publish it.  Once it is fixed, add the input to
 tests/fuzz/corpus/<target>, so that every later run replays it.
