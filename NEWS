@@ -27,6 +27,7 @@ behavior.
 
  - The help page of $winitem() lists the arguments it takes and the
    fields it really returns.
+ - /WINDOW HELP MENU says that /WINDOW MENU does nothing.
 
 ─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─
  Security
