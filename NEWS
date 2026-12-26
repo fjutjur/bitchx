@@ -37,6 +37,18 @@ behavior.
    fields it really returns.
  - /WINDOW HELP MENU says that /WINDOW MENU does nothing.
 
+ Build
+
+ - configure is now made by Autoconf 2.71 instead of 2.59 (2003).  The
+   default installation paths are unchanged, and so are the BitchX
+   options apart from those removed above.
+   The directory options --datadir and --localstatedir can no longer be
+   shortened to --data and --local or less: newer options begin the same
+   way, and configure refuses them.
+ - To regenerate it, run "autoconf --force && autoheader --force"; see
+   INSTALL.  macros/mkaclocal is gone.  CI checks that configure and
+   include/defs.h.in match configure.in.
+
 ─── FJUTJUR-2.4.2 (2026-12-25) ────────────────────────────── ── ─ ─
  Security
 

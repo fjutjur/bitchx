@@ -83,7 +83,7 @@ AC_DEFUN(AC_CHECK_PLUGIN_SUPPORT,
         SHLIB_CFLAGS="-KPIC"
         SHLIB_LD="$CC -G"
         hold_ldflags="$LDFLAGS"
-        AC_TRY_LINK(, , [
+        AC_LINK_IFELSE([AC_LANG_PROGRAM([], [])], [
         LDFLAGS="-Wl,-Bexport"
         AC_MSG_RESULT(yes)
         ], [
