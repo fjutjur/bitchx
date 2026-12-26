@@ -1,0 +1,10 @@
+:new!u@h.test JOIN #chan
+:new!u@h.test JOIN :#other
+:fuzz!me@home.test JOIN #two
+:peer!user@host.test PART #chan :bye
+:new!u@h.test QUIT :a.test b.test
+:other!o@h NICK :newnick
+:fuzz!me@home.test NICK fuzz2
+:newnick!o@h KICK #chan new :out
+:peer!u@h KICK #chan fuzz :out
+:peer!u@h INVITE fuzz :#secret

@@ -92,10 +92,6 @@ CVS_REVISION(commands_c)
 #include "translat.h"
 #endif
 
-#ifdef WANT_CD
-#include "cdrom.h"
-#endif
-
 #define MAIN_SOURCE
 #include "modval.h"
 
@@ -240,15 +236,6 @@ IrcCommand irc_command[] =
 	{ "CD",		NULL,		cd,			0,	"%Y<%ndir%Y>%n\n - Changes current directory to %Y<%ndir%Y>%n or prints current directory" },
 #ifdef WANT_CDCC
 	{ "CDCC",	NULL,		cdcc,			0,	"%Y<%ncommand%Y>%n\n- Channel, DOffer, Echo, Load, List, MinSpeed, Notice, Offer, PList, Queue, ReSend, Save, Type Describe Note" },
-#endif
-#ifdef WANT_CD
-	{ "CDEJECT",	NULL,		cd_eject,		0,	NULL },
-	{ "CDHELP",	NULL,		cd_help,		0,	NULL },
-	{ "CDLIST",	NULL,		cd_list,		0,	NULL },
-	{ "CDPAUSE",	NULL,		cd_pause,		0,	NULL },
-	{ "CDPLAY",	NULL,		cd_play,		0,	NULL },
-	{ "CDSTOP",	NULL,		cd_stop,		0,	NULL },
-	{ "CDVOL",	NULL,		cd_volume,		0,	NULL },
 #endif
 	{ "CHANNEL",	"JOIN",		e_channel,		SERVERREQ,	"- Shows information on the channels, modes and server you are on" },
 	{ "CHANSERV",	"CHANSERV",	send_comm,		SERVERREQ,	"- Network services command" },
