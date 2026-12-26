@@ -23,6 +23,14 @@ behavior.
  - Eighteen help pages for commands, functions and /WINDOW options of
    the old graphical client, such as /MENUITEM and $lastclickx().
 
+ Changed
+
+ - The first connection attempt starts at once.  It used to wait
+   CONNECT_DELAY (one second by default).  Retries after a failed or
+   dropped connection and a later plain /SERVER still wait.  /RECONNECT,
+   /SERVER +host, /WINDOW SERVER and the reconnect after a KILL connect
+   directly, as before.
+
  Fixed
 
  - The help page of $winitem() lists the arguments it takes and the
