@@ -98,6 +98,13 @@ pid_t __wrap_fork(void)
 	return -1;
 }
 
+/* alarm() and libFuzzer's -timeout share one timer: the client's alarm(0)
+ * after a connect() would end the watch for hangs. */
+unsigned int __wrap_alarm(unsigned int seconds)
+{
+	return 0;
+}
+
 unsigned int __wrap_sleep(unsigned int seconds)
 {
 	return 0;

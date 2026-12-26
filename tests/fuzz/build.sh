@@ -50,7 +50,7 @@ libs=$(sed -n 's/^LIBS = //p' source/Makefile)
 # Nothing may leave the process; see the __wrap_ functions in client.c.
 wrap=
 for name in connect gethostbyname gethostbyaddr getaddrinfo getnameinfo \
-    fork sleep time BX_set_input_prompt; do
+    fork alarm sleep time BX_set_input_prompt; do
     wrap="$wrap -Wl,--wrap=$name"
 done
 for target in server_line text_clean dcc_offer; do
