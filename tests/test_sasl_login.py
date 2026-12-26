@@ -340,7 +340,8 @@ class SaslLogin(unittest.TestCase):
         c.stop()
         for line in ("127.0.0.1 {} my acct\x01", "127.0.0.1 {}", "stay 127.0.0.1 {}x acct",
                      "127.0.0.1:{} acct pw", "[127.0.0.1]:+{} acct pw", "127.0.0.1,{} acct pw",
-                     "STAY 127.0.0.1 {} acct pw"):
+                     "STAY 127.0.0.1 {} acct pw", "[127.0.0.1] {} acct pw",
+                     "+127.0.0.1 {0} acct pw", "127.0.0.1:{0} {0} acct pw", "127.0.0.1:{} 12345 pw"):
             with self.subTest(line):
                 self.write(line.format(peer.port) + "\n")
                 c = self.client()
@@ -357,6 +358,17 @@ class SaslLogin(unittest.TestCase):
         c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"registration-over")
         c.command("/reconnect", b"SASL authentication successful")
         self.assertNotIn(b"enter the password", self.shown(c))
+
+    def test_stay_does_not_replace_a_typed_password(self):
+        peer = self.peer("fail", "ok")
+        self.write(f"127.0.0.1 {peer.port} acct stale\n")
+        c = self.client()
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"SASL: disconnected")
+        c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"SASL password: ")
+        c.command("typed", b"registration-over")
+        self.write(f"stay 127.0.0.1 {peer.port} acct stale\n")
+        c.command("/reconnect", b"registration-over")
+        self.assert_plain(peer, "acct", "typed")
 
     def test_ban_does_not_lead_to_a_server_without_a_login(self):
         peer, other = self.peer("banned"), self.peer()
