@@ -137,7 +137,7 @@ BUILT_IN_COMMAND(csay)
 {
 int found = 0;
 SocketList *s;
-char *t = NULL;
+const char *me = own_server_nickname(from_server);
 int i;
 	if (!args || !*args)
 		return;
@@ -151,22 +151,21 @@ int i;
 			n = get_socketinfo(i);
 			if ((s->flags & DCC_TYPES) == DCC_BOTMODE)
 			{
-				n->bytes_sent += dcc_printf(i, "chan %s %d %s@%s %s\n", get_server_nickname(from_server), 0, get_server_nickname(from_server), get_server_nickname(from_server), args);
+				n->bytes_sent += dcc_printf(i, "chan %s %d %s@%s %s\n", me, 0, me, me, args);
 				found++;
 			}
 			else if (((s->flags & DCC_TYPES) == DCC_CHAT) && (s->flags & DCC_BOTCHAT))
 			{
-				n->bytes_sent += dcc_printf(i, "[%s@%s] %s\n", get_server_nickname(from_server), get_server_nickname(from_server), args);
+				n->bytes_sent += dcc_printf(i, "[%s@%s] %s\n", me, me, args);
 				found++;
 			}
 		}
 	}
-	new_free(&t);
 
 	if (!found)
 		bitchsay("No Active bot link");
 	else
-		put_it("%s", convert_output_format("%K(%R$1%K(%rxlink%K))%n $2-", "%s %s %s", update_clock(GET_TIME), get_server_nickname(from_server), args));
+		put_it("%s", convert_output_format("%K(%R$1%K(%rxlink%K))%n $2-", "%s %s %s", update_clock(GET_TIME), me, args));
 }
 
 BUILT_IN_COMMAND(cwho)
@@ -185,9 +184,12 @@ int i;
 			if ((s->flags & DCC_TYPES) == DCC_BOTMODE)
 			{
 				if (whom)
+				{
+					const char *me = own_server_nickname(from_server);
 					dcc_printf(i, "whom %d:%s@%s %s %d\n",
-						-1, get_server_nickname(from_server), get_server_nickname(from_server), args?args:empty_string, 0);
-				else			
+						-1, me, me, args?args:empty_string, 0);
+				}
+				else
 					send_who(-1, empty_string);
 			}
 		}
@@ -210,7 +212,7 @@ SocketList *s;
 		if (s->flags & DCC_ACTIVE)
 		{
 			if ((s->flags & DCC_TYPES) == DCC_CHAT && (s->flags & DCC_BOTCHAT))
-				dcc_printf(i, ".boot %s %s %s\n", get_server_nickname(from_server), nick, reason);
+				dcc_printf(i, ".boot %s %s %s\n", own_server_nickname(from_server), nick, reason);
 		}
 	}
 }
@@ -278,8 +280,9 @@ int i = 0;
 
 int handle_tcl_chan(int idx, char *user, char *host, char *text)
 {
-	tandout_but(idx, "chan %s %d %s@%s %s\n", get_server_nickname(from_server), 0, user, get_server_nickname(from_server), text);
-	chanout_but(idx, "[%s@%s] %s\n", user, get_server_nickname(from_server), text);
+	const char *me = own_server_nickname(from_server);
+	tandout_but(idx, "chan %s %d %s@%s %s\n", me, 0, user, me, text);
+	chanout_but(idx, "[%s@%s] %s\n", user, me, text);
 	put_it("%s", convert_output_format("%K(%R$1%K(%rxlink%K))%n $2-", "%s %s %s", update_clock(GET_TIME), user, text));
 	return 0;
 }
@@ -298,7 +301,7 @@ char *uhost;
 	who = next_arg(par, &par);
 	if (!who || !chan || !bot)
 		return 0;
-	tandout_but(idx, "chan %s %d %s %s\n", get_server_nickname(from_server), 0, who, par);
+	tandout_but(idx, "chan %s %d %s %s\n", own_server_nickname(from_server), 0, who, par);
 	chanout_but(idx, "%s %s\n", who, par);
 	if ((uhost = strchr(who, '@')))
 		*uhost++ = '\0';
@@ -320,7 +323,7 @@ char *opcode;
 	if (!(s = find_dcc(from, "chat", NULL, DCC_BOTMODE, 0, 1, -1)) || s->is_read != idx)
 		return 0;
 #ifdef WANT_TCL
-	if (!my_stricmp(to, get_server_nickname(from_server)))
+	if (!my_stricmp(to, own_server_nickname(from_server)))
 	{
 		if (!(opcode = next_arg(par, &par)))	/* the bind lookup compares it */
 			return 0;
@@ -408,6 +411,7 @@ int send_who_to(int idx, char *from, int arg)
 {
 /*	dcc_printf(idx, "priv %s %s testing\n", get_server_nickname(from_server), from);*/
 SocketList *s;
+const char *me = own_server_nickname(from_server);
 int found = 0;
 int i;
 	for (i = 0; i < get_max_fd()+1; i++)
@@ -418,8 +422,8 @@ int i;
 		{
 			DCC_int *n = (DCC_int *)s->info;
 			if (!found++)
-				dcc_printf(idx, "priv %s %s %-10s  %-10s  %-25s\n", get_server_nickname(from_server), from, "Who", "Bot", "Host");
-			dcc_printf(idx, "priv %s %s %-10s  %-10s  %-25s\n", get_server_nickname(from_server), from, s->server, get_server_nickname(from_server), n->userhost?n->userhost:"Unknown");
+				dcc_printf(idx, "priv %s %s %-10s  %-10s  %-25s\n", me, from, "Who", "Bot", "Host");
+			dcc_printf(idx, "priv %s %s %-10s  %-10s  %-25s\n", me, from, s->server, me, n->userhost?n->userhost:"Unknown");
 		}
 	} 
 	return 0;
@@ -435,12 +439,12 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	if (!(p = strchr(from, '@')))
 	{
 		*buffer = 0;	/* strmopencat() appends; do not send stack contents */
-		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
+		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", own_server_nickname(from_server), NULL);
 		from = buffer;
 	}
 	if ((to = next_arg(args, &args)))
 	{
-		if (!my_stricmp(to, get_server_nickname(from_server)))
+		if (!my_stricmp(to, own_server_nickname(from_server)))
 			send_who_to(idx, from, atoi(args));
 		else
 			tandout_but(idx, "who %s %s %s\n", from, to, args);
@@ -464,13 +468,13 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	if (!(p = strchr(from, '@')))
 	{
 		*buffer = 0;	/* strmopencat() appends; do not send stack contents */
-		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
+		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", own_server_nickname(from_server), NULL);
 		from = buffer;
 	}
 	if ((to = next_arg(args, &args)))
 	{
 		if (!args) return 0;
-		if (!my_stricmp(to, get_server_nickname(from_server)))
+		if (!my_stricmp(to, own_server_nickname(from_server)))
 			do_command(idx, from, args);
 		else
 			tandout_but(idx, "command %s %s %s\n", from, to, args);
@@ -488,7 +492,7 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	if (!(p = strchr(from, '@')))
 	{
 		*buffer = 0;	/* strmopencat() appends; do not send stack contents */
-		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
+		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", own_server_nickname(from_server), NULL);
 		from = buffer;
 	}
 	nick = next_arg(args, &args);
@@ -511,7 +515,7 @@ int found = 0;
 		{
 			if (!found++)
 				dcc_printf(idx, "%-10s  %-10s\n", "Who", "Bot");
-			dcc_printf(idx, "%-10s  %-10s\n", s->server, get_server_nickname(from_server));
+			dcc_printf(idx, "%-10s  %-10s\n", s->server, own_server_nickname(from_server));
 		}
 	} 
 	if (!found)
@@ -525,7 +529,7 @@ int found = 0;
 		{
 			if (!found++)
 				dcc_printf(idx, "%-10s  %-15s\n", "Bots", "Connected");
-			dcc_printf(idx, "%-10s  %10s\n", s->server, get_server_nickname(from_server));
+			dcc_printf(idx, "%-10s  %10s\n", s->server, own_server_nickname(from_server));
 		}
 	} 
 	if (!found)
@@ -538,7 +542,7 @@ int send_who(int idx, char *arg)
 int found = 0;
 	if (arg && *arg)
 	{
-		if (!my_stricmp(arg, get_server_nickname(from_server)))
+		if (!my_stricmp(arg, own_server_nickname(from_server)))
 			tell_who(idx, NULL);
 		else
 		{
@@ -554,7 +558,7 @@ int found = 0;
 				if (C->info && !my_stricmp(s->server, arg))
 				{
 					dcc_printf(i, "who %d:%s@%s %s %d\n",
-						idx, C->server, get_server_nickname(from_server), arg, 0);
+						idx, C->server, own_server_nickname(from_server), arg, 0);
 					found = 1;
 				}
 				
@@ -582,7 +586,7 @@ SocketList *s;
 		{
 			if (!found++)
 				dcc_printf(idx, "%-10s  %-10s  %-25s\n", "Who", "Bot", "Host");
-			dcc_printf(idx, "%-10s  %-10s  %-25s\n", s->server, get_server_nickname(from_server), n->userhost?n->userhost:"Unknown");
+			dcc_printf(idx, "%-10s  %-10s  %-25s\n", s->server, own_server_nickname(from_server), n->userhost?n->userhost:"Unknown");
 		}
 	} 
 	return 0;
@@ -604,7 +608,7 @@ int send_whom(int idx, char *arg)
 		if ((s->flags & DCC_TYPES) == DCC_BOTMODE)
 		{
 			dcc_printf(s->is_read, "whom %d:%s@%s %s %d\n",
-				idx, s1->server, get_server_nickname(from_server), arg, 0);
+				idx, s1->server, own_server_nickname(from_server), arg, 0);
 		}
 	}
 	return 0;
@@ -618,7 +622,7 @@ int fd;
 	if (!(to = next_arg(args, &args)))
 		return 0;
 	p = strchr(to, '@');
-	if (p && !my_stricmp(p+1, get_server_nickname(from_server)))
+	if (p && !my_stricmp(p+1, own_server_nickname(from_server)))
 	{
 		char *t = strchr(to, ':');
 		i_dx = to;
@@ -705,9 +709,9 @@ int cmd_cmsg(int idx, char *par)
 		if (!s1) return TCL_OK;
 		s = find_dcc(nick, "chat", NULL, DCC_CHAT, 0, 1, -1);
 		if (s && (s->flags & DCC_BOTCHAT))	/* partyline only */
-			dcc_printf(s->is_read, "[%s@%s] %s\n", s1->server, user?user:get_server_nickname(from_server), par);
+			dcc_printf(s->is_read, "[%s@%s] %s\n", s1->server, user?user:own_server_nickname(from_server), par);
 		else
-			tandout_but(idx, "privmsg %s %s@%s %s\n", nick, s1->server, user?user:get_server_nickname(from_server), par);
+			tandout_but(idx, "privmsg %s %s@%s %s\n", nick, s1->server, user?user:own_server_nickname(from_server), par);
 	}
 	return TCL_OK;
 }
@@ -726,18 +730,18 @@ int cmd_boot(int idx, char *par)
 	if ((check_dcc_socket(idx)))
 		s1 = get_socket(idx);	/* the socket, not its DCC_int */
 
-	if (my_stricmp(nick, get_server_nickname(from_server)))
+	if (my_stricmp(nick, own_server_nickname(from_server)))
 	{
 		if (!par || !*par)
 			reason = "We don't like you";
 		else
 			reason = par;
 		if (!s)
-			tandout_but(idx, "boot %s %s %s\n", get_server_nickname(from_server), nick, reason);
+			tandout_but(idx, "boot %s %s %s\n", own_server_nickname(from_server), nick, reason);
 		else
 		{
-			dcc_printf(s->is_read, "You have been booted by %s for (%s)\n", s1? s1->server:get_server_nickname(from_server), reason);
-			chanout_but(s->is_read, "%s booting %s out of the TwilightZone (%s)\n", s1? s1->server:get_server_nickname(from_server), s->server, reason);
+			dcc_printf(s->is_read, "You have been booted by %s for (%s)\n", s1? s1->server:own_server_nickname(from_server), reason);
+			chanout_but(s->is_read, "%s booting %s out of the TwilightZone (%s)\n", s1? s1->server:own_server_nickname(from_server), s->server, reason);
 			{
 				int fd = s->is_read;
 
@@ -875,7 +879,7 @@ char *pass = NULL;
 			}
 		}
 		s->flags |= DCC_BOTCHAT;
-		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
+		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", own_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
 		tand_join(idx, buffer);
 		dcc_printf(idx, "Welcome to the TwilightZone\n");
 	}
@@ -913,7 +917,7 @@ char *pass = NULL;
 			return TCL_ERROR;			
 
 		s->flags |= DCC_BOTCHAT;
-		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
+		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", own_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
 		tand_join(idx, buffer);
 		dcc_printf(idx, "Welcome to the TwilightZone\n");
 	}
@@ -929,7 +933,7 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	{
 		DCC_int *n = (DCC_int *)s->info;
 		s->flags |= DCC_BOTCHAT;
-		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", get_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
+		snprintf(buffer, IRCD_BUFFER_SIZE, "%s %s %s", own_server_nickname(from_server), s->server, n->userhost?n->userhost:"Unknown");
 		tand_part(idx, buffer);
 		dcc_printf(idx, "\002GoodBye %s.\002\n", s->server);
 		erase_dcc_info(s->is_read, 1, NULL);
@@ -1047,12 +1051,12 @@ char buffer[IRCD_BUFFER_SIZE+1];
 	if (!(p = strchr(from, '@')))
 	{
 		*buffer = 0;	/* strmopencat() appends; do not send stack contents */
-		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", get_server_nickname(from_server), NULL);
+		strmopencat(buffer, IRCD_BUFFER_SIZE, from, "@", own_server_nickname(from_server), NULL);
 		from = buffer;
 	}
 	if (!(to = next_arg(par, &par)))
 		return 0;
-	if (!my_stricmp(to, get_server_nickname(from_server)))
+	if (!my_stricmp(to, own_server_nickname(from_server)))
 		send_who_to(idx, from, atoi(par));
 	else
 		tandout_but(idx, "ircii %s %s %s\n", from, to, par);
