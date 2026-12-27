@@ -1371,7 +1371,7 @@ BUILT_IN_COMMAND(banstat)
 		if (!chan->bans && !chan->exemptbans)
 		{
 			bitchsay("No bans on %s", chan->channel);
-			return;
+			goto cleanup;
 		}
 		if (chan->bans)
 		{
@@ -1402,11 +1402,13 @@ BUILT_IN_COMMAND(banstat)
 			if (do_hook(EBANS_FOOTER_LIST, "%d %s", count, chan->channel))
 				put_it("%s", convert_output_format(fget_string_var(FORMAT_EBANS_FOOTER_FSET), "%d %s", count, chan->channel));
 		}
-		new_free(&check);
-		new_free(&channel);
-	} 
+	}
 	else if (channel)
 		send_to_server("MODE %s b", channel);
+
+cleanup:
+	new_free(&check);
+	new_free(&channel);
 }
 
 void remove_bans(char *stuff, char *line)

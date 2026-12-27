@@ -35,7 +35,7 @@ import unittest
 import network_regression
 from network_regression import Client  # consumes the binary path
 from checkpass_ctcp import SavedClient
-from compat import utf8_locale
+from compat import resident_kb, utf8_locale
 
 # The longest line the client sends; send_to_server() cuts the rest.
 MAX_LINE = 510
@@ -70,6 +70,8 @@ def changes(line):
     its signs, modes and arguments agree."""
     words = line.split(b" ")
     assert words[0] == b"MODE" and len(words) >= 3, line
+    if words[2:] == [b"b"]:  # Ban list query, no changes.
+        return []
     args, found, sign = words[3:], [], None
     # A mode string alone may be written as the trailing ":+nt".
     modes = words[2][1:] if words[2][:1] == b":" and not args else words[2]
@@ -160,6 +162,39 @@ class Fixture:
     @staticmethod
     def kicks(lines):
         return [l.split(b" ")[2] for l in lines if l.startswith(b"KICK ")]
+
+
+class BanStat(Fixture, unittest.TestCase):
+    def test_banstat_without_bans(self):
+        self.setup(Client())
+        for command in ("/banstat", "/banstat *!*@*"):
+            lines, output = self.sent([command])
+            self.assertEqual(lines, [])
+            self.assertIn(b"You're not on a channel!", output)
+
+        self.join_as_op([])
+        lines, output = self.sent(["/banstat #c *!*@*"])
+        self.assertEqual(lines, [])
+        self.assertIn(b"No bans on #c", output)
+        lines, _ = self.sent(["/banstat #other *!*@*"])
+        self.assertEqual(lines, [b"MODE #other b"])
+
+    def test_banstat_releases_arguments(self):
+        self.setup(Client(measure_rss=True))
+        self.join_as_op([])
+        mask = "*!*@" + "x" * 496
+
+        def repeat(count):
+            lines, output = self.sent([f"/repeat {count} banstat #c {mask}"])
+            self.assertEqual(lines, [])
+            self.assertEqual(output.count(b"No bans on #c"), count)
+
+        repeat(6000)  # Fill the default 5120-line scrollback and lastlog.
+        pid = self.client.process.pid
+        before = resident_kb(pid)
+        repeat(24000)  # Retaining the masks alone would cost over 11 MiB.
+        growth = resident_kb(pid) - before
+        self.assertLess(growth, 2 * 1024, f"/banstat grew RSS by {growth} KiB")
 
 
 class BanMasks(Fixture, unittest.TestCase):
