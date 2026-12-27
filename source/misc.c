@@ -334,12 +334,13 @@ BUILT_IN_COMMAND(addidle)
 		} 
 		else
 		{
-			bitchsay("Idle checking turned %s for %s %d mins", on_off(tmp->check_idle), channel, (int)(tmp->max_idle/60)); 
+			bitchsay("Idle checking turned %s for %s %d mins", on_off(new->check_idle), channel, (int)(new->max_idle/60));
 			if (tmp)
 			{
 				tmp->max_idle = new->max_idle;
 				tmp->check_idle = new->check_idle;
-				add_timer(0, empty_string, get_int_var(IDLE_CHECK_VAR) * 1000, 1, timer_idlekick, channel, NULL, current_window->refnum, "idle-check");
+				/* the timer owns its argument; timer_idlekick() frees it */
+				add_timer(0, empty_string, get_int_var(IDLE_CHECK_VAR) * 1000, 1, timer_idlekick, m_strdup(channel), NULL, current_window->refnum, "idle-check");
 			}
 		}
 		new_free(&channel);

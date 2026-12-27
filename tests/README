@@ -185,6 +185,9 @@ for layout and colour.  The test does not compare individual colours.
    dumb_output (control characters from the network in -d output),
    dumb_eof (end of input in -d mode) and display_c1 (C1 controls on a
    full-screen terminal).
+ - timer_callback_args covers internal timers that own their argument:
+   /ADDIDLE on a channel that is joined and on one that is not, and the
+   delayed checks of two listed users after a join.
  - load_path checks bare and explicit script names, personal directory
    precedence and an IRCPATH override.  In Tcl builds it also checks
    /LOAD, /LOADTCL and /TCL -file with Tcl scripts.
