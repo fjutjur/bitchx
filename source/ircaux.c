@@ -1067,7 +1067,7 @@ int	BX_is_number (const char *str)
 char	*BX_rfgets (char *buffer, int size, FILE *file)
 {
 	char	*ptr;
-	off_t	pos;
+	fpos_t	pos;
 
 	if (fseek(file, -2L, SEEK_CUR))
 		return NULL;
@@ -1078,17 +1078,18 @@ char	*BX_rfgets (char *buffer, int size, FILE *file)
 		case EOF:
 			return NULL;
 		case '\n':
-			pos = ftell(file);
+			if (fgetpos(file, &pos))
+				return NULL;
 			ptr = fgets(buffer, size, file);
-			fseek(file, pos, 0);
+			if (fsetpos(file, &pos))
+				return NULL;
 			return ptr;
 		}
 	}
 	while (fseek(file, -2L, SEEK_CUR) == 0);
 	rewind(file);
-	pos = 0L;
 	ptr = fgets(buffer, size, file);
-	fseek(file, pos, 0);
+	rewind(file);
 	return ptr;
 }
 

@@ -10,6 +10,7 @@
 
 #define _XOPEN_SOURCE 700
 
+#include "defs.h"
 #include <locale.h>
 #include <langinfo.h>
 #include <string.h>

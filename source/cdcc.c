@@ -176,7 +176,7 @@ pack *offerlist = NULL;
 static pack *newpack;
 
 static queue *queuelist = NULL;
-static unsigned long total_size_of_packs = 0;
+static unsigned long long total_size_of_packs = 0;
 static int numqueue = 0;
 static int ptimer = 0;
 static int do_notice_list = 0;
@@ -341,7 +341,7 @@ static int r_info(char *args, char *rest)
 				break;
 		if (ptr)
 			queue_send_to_server(from_server, 
-				"NOTICE %s :%d file%s %d gets %ld size %2.4f minspeed %ld time added",
+				"NOTICE %s :%d file%s %d gets %lu size %2.4f minspeed %ld time added",
 				args, ptr->numfiles, plural(ptr->numfiles), ptr->gets, 
 				ptr->size, ptr->minspeed, (long)ptr->timeadded); 
 		else
@@ -624,7 +624,7 @@ static int r_list(char *from, char *args)
 
 	for (ptr = offerlist; ptr; ptr = ptr->next) 
 	{
-		if (!once && do_hook(CDCC_PREPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %lu %s", 
+		if (!once && do_hook(CDCC_PREPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %llu %s",
 			"NOTICE", from, get_server_nickname(from_server), 
 			cdcc_numpacks, 
 			get_int_var(DCC_SEND_LIMIT_VAR)-get_active_count(), 
@@ -658,7 +658,7 @@ static int r_list(char *from, char *args)
 		once++;
 	}
 	if (once)
-		do_hook(CDCC_POSTPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %lu %s", 
+		do_hook(CDCC_POSTPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %llu %s",
 			"NOTICE", from, get_server_nickname(from_server), 
 			cdcc_numpacks, get_int_var(DCC_SEND_LIMIT_VAR)-get_active_count(), 
 			get_int_var(DCC_SEND_LIMIT_VAR), numqueue, get_int_var(DCC_QUEUE_LIMIT_VAR), 
@@ -835,7 +835,7 @@ int l_plist(char *args, char *rest)
 	sprintf(bytes_out, "%1.3g", dcc_bytes_out);
 	sprintf(bytes_in, "%1.3g", dcc_bytes_in);
 	sprintf(speed_out, "%1.3g", cdcc_minspeed);
-	if (do_hook(CDCC_PREPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %lu %s", type_msg, chan, get_server_nickname(from_server), cdcc_numpacks, get_int_var(DCC_SEND_LIMIT_VAR)-get_active_count(), get_int_var(DCC_SEND_LIMIT_VAR), numqueue, get_int_var(DCC_QUEUE_LIMIT_VAR), mrate_out, bytes_out, mrate_in, bytes_in, total_size_of_packs, speed_out))
+	if (do_hook(CDCC_PREPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %llu %s", type_msg, chan, get_server_nickname(from_server), cdcc_numpacks, get_int_var(DCC_SEND_LIMIT_VAR)-get_active_count(), get_int_var(DCC_SEND_LIMIT_VAR), numqueue, get_int_var(DCC_QUEUE_LIMIT_VAR), mrate_out, bytes_out, mrate_in, bytes_in, total_size_of_packs, speed_out))
 	{
 		char *msg1 = 
 			m_sprintf("\037[\037cdcc\037]\037 \002%u\002 file%s offered\037-\037 /ctcp \002%s\002 cdcc send #x for pack #x",
@@ -895,7 +895,7 @@ int l_plist(char *args, char *rest)
 			new_free(&msg);
 		}
 	}
-	do_hook(CDCC_POSTPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %lu %s", 
+	do_hook(CDCC_POSTPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %llu %s",
 		type_msg, chan, get_server_nickname(from_server), cdcc_numpacks, 
 		get_int_var(DCC_SEND_LIMIT_VAR)-get_active_count(), 
 		get_int_var(DCC_SEND_LIMIT_VAR), numqueue, 
@@ -933,7 +933,7 @@ static int l_notice(char *args, char *rest)
 	sprintf(bytes_out, "%1.3g", dcc_bytes_out);
 	sprintf(bytes_in, "%1.3g", dcc_bytes_in);
 	sprintf(speed_out, "%1.3g", cdcc_minspeed);
-	if (do_hook(CDCC_PREPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %lu %s", "NOTICE", chan, get_server_nickname(from_server), cdcc_numpacks, get_int_var(DCC_SEND_LIMIT_VAR)-get_active_count(), get_int_var(DCC_SEND_LIMIT_VAR), numqueue, get_int_var(DCC_QUEUE_LIMIT_VAR), mrate_out, bytes_out, mrate_in, bytes_in, total_size_of_packs, speed_out))
+	if (do_hook(CDCC_PREPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %llu %s", "NOTICE", chan, get_server_nickname(from_server), cdcc_numpacks, get_int_var(DCC_SEND_LIMIT_VAR)-get_active_count(), get_int_var(DCC_SEND_LIMIT_VAR), numqueue, get_int_var(DCC_QUEUE_LIMIT_VAR), mrate_out, bytes_out, mrate_in, bytes_in, total_size_of_packs, speed_out))
 	{
 		char *msg = m_sprintf("\037[\037cdcc\037]\037 \002%u\002 file%s offered\037-\037 \037\"\037/ctcp \002%s\002 cdcc list\037\"\037 for pack list",   
 			cdcc_numpacks, plural(cdcc_numpacks), get_server_nickname(from_server));
@@ -944,7 +944,7 @@ static int l_notice(char *args, char *rest)
 		new_free(&msg);	
 	}
 
-	do_hook(CDCC_POSTPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %lu %s", 
+	do_hook(CDCC_POSTPACK_LIST, "%s %s %s %u %d %d %d %d %s %s %s %s %llu %s",
 		"NOTICE", chan, get_server_nickname(from_server), cdcc_numpacks, 
 		get_int_var(DCC_SEND_LIMIT_VAR)-get_active_count(), 
 		get_int_var(DCC_SEND_LIMIT_VAR), numqueue, 
@@ -1153,7 +1153,7 @@ static int l_load(char *args, char *rest)
 		if ((q = next_arg(p, &p)))
 			ptr->gets = my_atol(q);
 		if ((q = next_arg(p, &p)))
-			ptr->size = my_atol(q);
+			ptr->size = strtoul(q, NULL, 10);
 		next_arg(p, &p); /* skip over min speed for now */
 		if ((q = next_arg(p, &p)))
 			ptr->server = my_atol(q);
@@ -1242,15 +1242,23 @@ static void add_files(char *args, char *rest)
 			if (!dir->d_ino || !wild_match(fptr, dir->d_name))
 				continue;
 			sprintf(temp, "%s/%s", expand, dir->d_name);
-			stat(temp, &statbuf);
+			if (stat(temp, &statbuf) < 0)
+				continue;
+			/* The wire size is 32 bits and pack.size is unsigned long. */
+			if (S_ISREG(statbuf.st_mode) &&
+			    ((unsigned long long)statbuf.st_size > MAX_DCC_FILE_SIZE ||
+			     (unsigned long)statbuf.st_size > ULONG_MAX - newpack->size))
+			{
+				put_it("%s: skipping %s (file or pack too large)", cparse(get_string_var(CDCC_PROMPT_VAR)), temp);
+				continue;
+			}
 			sprintf(temp, "\"%s/%s\"", expand, dir->d_name);
 			if (filebuf)
 				malloc_strcat(&filebuf, space);
 			malloc_strcat(&filebuf, temp);
-			
 			if (S_ISDIR(statbuf.st_mode))
 				continue;
-			newpack->size += statbuf.st_size;
+			newpack->size += (unsigned long)statbuf.st_size;
 			newpack->numfiles++;
 			total_size_of_packs += statbuf.st_size;
 		}

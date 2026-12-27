@@ -72,6 +72,7 @@ int bx_aix;
   [AC_MSG_RESULT(yes)
   AC_DEFINE(_ALL_SOURCE)],
   [AC_MSG_RESULT(no)])
+AC_SYS_LARGEFILE
 AC_PROG_AWK
 
 dnl Enable -fno-strict-aliasing, if the compiler supports it.

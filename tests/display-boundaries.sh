@@ -15,7 +15,7 @@ san=$BX_SAN_CFLAGS
 $cc -I"$bx_build_dir/include" -Iinclude -DHAVE_CONFIG_H '-DWSERV_PATH="wserv"' -O1 -g \
     $san -ffunction-sections -fdata-sections \
     -c source/screen.c -o "$work/screen.o"
-$cc -Iinclude -O1 -g $san \
+$cc -I"$bx_build_dir/include" -Iinclude -O1 -g $san \
     -c source/utf8.c -o "$work/utf8.o"
 $cc -I"$bx_build_dir/include" -Iinclude -DHAVE_CONFIG_H -O1 -g $san \
     -Wl,--gc-sections tests/display-boundaries.c "$work/screen.o" "$work/utf8.o" -o "$work/display"
