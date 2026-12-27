@@ -23,6 +23,7 @@ CVS_REVISION(input_c)
 #include "bsdglob.h"
 #include "hook.h"
 #include "input.h"
+#include "utf8.h"
 #include "ircaux.h"
 #include "keys.h"
 #include "screen.h"
@@ -113,15 +114,37 @@ Display *get_screen_hold(Window *win)
 	return win->screen_hold;
 }
 
-static int safe_puts (register char *str, int len, int echo) 
+/* Keep byte offsets in the editor, but clip and scroll in terminal cells.
+ * Translated bytes and hidden input are displayed one cell per byte. */
+static int input_width(const char *str, int *width)
 {
-	int i = 0;
-	while (*str && i < len)
+	int n;
+
+	*width = 1;
+#ifdef TRANSLATE
+	if (translation)
+		return 1;
+#endif
+	if (current_screen->promptlist && !current_screen->promptlist->echo)
+		return 1;
+	if ((n = utf8_input_char(str, width)))
+		return n;
+	return 1;
+}
+
+static void safe_puts(const char *str, int cols)
+{
+	int n, width;
+
+	while (*str)
 	{
-		term_putchar(*str);
-		str++; i++;
+		n = input_width(str, &width);
+		if (width > cols)
+			break;
+		cols -= width;
+		while (n--)
+			term_putchar(*str++);
 	}
-	return i;
 }
 
 /* cursor_to_input: move the cursor to the input line, if not there already */
@@ -166,12 +189,8 @@ extern void BX_cursor_to_input (void)
  */
 extern void	BX_update_input (int update)
 {
-	int old_zone;
+	int old_zone, pos, cells, width, n;
 	char *ptr;
-	int	len,
-		echo = 1,
-		max;
-
 	char	*prompt;
 	Screen	*os = last_input_screen;
 	Screen	*ns;
@@ -238,8 +257,6 @@ extern void	BX_update_input (int update)
 				ptr = expand_alias(prompt, empty_string, &args_used, NULL);
 				ptr_free = ptr;
 			}
-			if (last_input_screen->promptlist)
-				term_echo(last_input_screen->promptlist->echo);
 
 			ptr = strip_ansi(ptr);
 			strcat(ptr, ALL_OFF_STR);	/* Yes, we can do this */
@@ -253,7 +270,6 @@ extern void	BX_update_input (int update)
 				last_input_screen->input_prompt_malloc = 1;
 	
 				INPUT_PROMPT = ptr;
-				len = strlen(INPUT_PROMPT);
 				INPUT_PROMPT_LEN = output_with_count(INPUT_PROMPT, 0, 0);
 				update = UPDATE_ALL;
 			}
@@ -325,7 +341,12 @@ extern void	BX_update_input (int update)
 		 * If we have moved to an adjacent "zone" since last time, we want to
 		 * 	completely redraw the input line.
 		 */
-		START_ZONE = ((INPUT_PROMPT_LEN + THIS_POS - WIDTH) / ZONE) * ZONE + WIDTH;
+		for (pos = cells = 0; pos < THIS_POS && INPUT_BUFFER[pos]; pos += n)
+		{
+			n = input_width(INPUT_BUFFER + pos, &width);
+			cells += width;
+		}
+		START_ZONE = ((INPUT_PROMPT_LEN + cells - WIDTH) / ZONE) * ZONE + WIDTH;
 		END_ZONE = START_ZONE + ZONE;
 
 		if (old_zone != START_ZONE)
@@ -339,27 +360,24 @@ extern void	BX_update_input (int update)
 		 * "zone", then we will begin to output from 10 characters to the
 		 * left of the zone, after adjusting for the length of the prompt.
 		 */
-		if (START_ZONE == WIDTH)
-			INPUT_ONSCREEN = 0;
-		else
-			INPUT_ONSCREEN = START_ZONE - WIDTH - INPUT_PROMPT_LEN;
-		/* a prompt wider than a zone (long channel name) made this negative */
-		if (INPUT_ONSCREEN < 0)
-			INPUT_ONSCREEN = 0;
-
-		/*
-		 * And the cursor is simply how many characters away THIS_POS is
-		 * from the first column on the screen.
-		 */
-		if (INPUT_ONSCREEN == 0)
-			INPUT_CURSOR = INPUT_PROMPT_LEN + THIS_POS;
-		else
-			INPUT_CURSOR = THIS_POS - INPUT_ONSCREEN;
+		INPUT_ONSCREEN = 0;
+		pos = 0;
+		while (pos < START_ZONE - WIDTH - INPUT_PROMPT_LEN && INPUT_ONSCREEN < THIS_POS)
+		{
+			n = input_width(&INPUT_VISIBLE, &width);
+			INPUT_ONSCREEN += n;
+			pos += width;
+		}
+		INPUT_CURSOR = cells - pos;
+		if (!INPUT_ONSCREEN)
+			INPUT_CURSOR += INPUT_PROMPT_LEN;
 
 		/*
 		 * If the cursor moved, or if we're supposed to do a full update,
 		 * then redrwa the entire input line.
 		 */
+		if (last_input_screen->promptlist)
+			term_echo(last_input_screen->promptlist->echo);
 		if (update == UPDATE_ALL)
 		{
 			term_move_cursor(0, INPUT_LINE);
@@ -393,14 +411,14 @@ extern void	BX_update_input (int update)
 				 * and output the rest of the input buffer.
 				 */
 				term_echo(echo);
-				safe_puts(INPUT_BUFFER, last_input_screen->co - INPUT_PROMPT_LEN, echo);
+				safe_puts(INPUT_BUFFER, last_input_screen->co - INPUT_PROMPT_LEN);
 			}
 
 			/*
 			 * Otherwise we just output whatever we have.
 			 */
-			else if (echo)
-				safe_puts(&(INPUT_VISIBLE), last_input_screen->co, echo);
+			else
+				safe_puts(&INPUT_VISIBLE, last_input_screen->co);
 
 			/*
 			 * Clear the rest of the input line and reset the cursor
@@ -416,13 +434,7 @@ extern void	BX_update_input (int update)
 			 * and then output it.
 			 */
 			term_move_cursor(INPUT_CURSOR, INPUT_LINE);
-			max = last_input_screen->co - (THIS_POS - INPUT_ONSCREEN);
-			if (INPUT_ONSCREEN == 0 && INPUT_PROMPT && *INPUT_PROMPT)
-				max -= INPUT_PROMPT_LEN;
-	
-			if ((len = strlen(&(THIS_CHAR))) > max)
-				len = max;
-			safe_puts(&(THIS_CHAR), len, echo);
+			safe_puts(&THIS_CHAR, last_input_screen->co - INPUT_CURSOR);
 			term_clear_to_eol();
 		}
 		term_move_cursor(INPUT_CURSOR, INPUT_LINE);

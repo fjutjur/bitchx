@@ -165,6 +165,24 @@ def c1_reached(output, utf8):
     return found
 
 
+def check_draft(s):
+    # The prompt takes six cells. ø日śe + combining acute + Z take six more.
+    s.type("/set INPUT_PROMPT draft>")
+    s.sync("draft")
+    for line, visible, column in (("ø日śe\u0301Z", "ø日śe\u0301Z", 13),
+                                  ("日" * 90 + "z", "日" * 23 + "z", 48)):
+        s.type(line, end=b"")
+        s.settle(0.1)
+        start = len(s.output)
+        s.type(b"\x0c", end=b"")
+        s.settle()
+        out = bytes(s.output[start:])
+        cursor = f"\x1b[40;{column}H".encode()
+        assert visible.encode() in out and cursor in out.rsplit(visible.encode(), 1)[-1], out[-200:]
+        s.type(b"\x15", end=b"")
+    s.sync("cleared")
+
+
 def exercise(session, tag):
     """Network text with C1 controls in every place it is shown."""
     s = session
@@ -224,6 +242,7 @@ for locale in [LOCALES[name] for name in sys.argv[2:] or LOCALES]:
             if name == "default":
                 plain = bytes(session.output)
                 if utf8:
+                    check_draft(session)
                     # Whole characters pass, CP437 art is converted.
                     assert UTF8_TEXT in plain, "UTF-8 text was changed"
                     assert "∙φ∙".encode() in plain, "stock prefix changed"
