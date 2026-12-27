@@ -197,7 +197,9 @@ for layout and colour.  The test does not compare individual colours.
    generated set of words, with signs, huge numbers and bytes above
    0x7f; ordinary lists sorted as before).
  - Format strings: format_table (compiler checks through the function
-   table), format_args (/DC and /DIGRAPH).  xlink_auth (CTCP
+   table), format_args (/DC and /DIGRAPH), status_width (%<width> in a
+   status format, longer than its buffer, and components such as
+   STATUS_NICK that leave no room for a conversion).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.  remote_consent covers remote requests that must
    not act for the user: CDCC RESUME, RESEND onto an existing file,
