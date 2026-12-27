@@ -222,9 +222,10 @@ for layout and colour.  The test does not compare individual colours.
  - Connects: connect_fallback (a server name with several addresses),
    bind_address (the configured local address), socks_io and
    socks_proxy (the built-in SOCKS client against fake proxies),
-   resolver_bounds and proc_net_addresses (IPv6 helpers).  The
-   fallback and the IPv6 cases run only in builds configured with
-   --enable-ipv6.
+   resolver_bounds and proc_net_addresses (IPv6 helpers),
+   resolver_resend (the names repeated /NSLOOKUP queries ask for, with
+   an empty host too).  The fallback and the IPv6 cases run only in
+   builds configured with --enable-ipv6.
  - DCC offers: dcc_offer_address (addresses in outgoing and incoming
    offers), dcc_chat (-SSL and -e refused, plain chat, bot link and
    partyline output, an offer whose socket cannot be registered, CHAT,

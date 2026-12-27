@@ -2319,13 +2319,15 @@ int	ar_gethostbyname(char *name, char *info, int size, char *nick, char *user, c
 static	int	do_query_name(struct resinfo *resi, char *name, register struct reslist *rptr, char *nick, char *user, char *h, char *chan, int server, ResolveCallback func, char *command)
 {
 	char	hname[HOSTLEN];
-	int	len;
+	size_t	len;
 
-	len = strlen((char *)strncpy(hname, name, sizeof(hname)-1));
+	strlcpy(hname, name, sizeof(hname));
+	len = strlen(hname);
 
-	if (rptr && (hname[len-1] != '.'))
+	/* An empty name is the root: like one ending in a dot, it is complete. */
+	if (rptr && len > 0 && hname[len-1] != '.')
 	{
-		(void)strncat(hname, ar_dot, sizeof(hname)-len-1);
+		strlcat(hname, ar_dot, sizeof(hname));
 		/*
 		 * NOTE: The logical relationship between DNSRCH and DEFNAMES
 		 * is implies. ie no DEFNAES, no DNSRCH.
@@ -2334,11 +2336,11 @@ static	int	do_query_name(struct resinfo *resi, char *name, register struct resli
 		    (RES_DEFNAMES|RES_DNSRCH))
 		{
 			if (_res.dnsrch[(int)rptr->re_srch])
-				(void)strncat(hname, _res.dnsrch[(int)rptr->re_srch],
-					sizeof(hname) - ++len -1);
+				strlcat(hname, _res.dnsrch[(int)rptr->re_srch],
+					sizeof(hname));
 		}
 		else if (_res.options & RES_DEFNAMES)
-			(void)strncat(hname, ar_domainname, sizeof(hname) - len -1);
+			strlcat(hname, ar_domainname, sizeof(hname));
 	}
 
 	/*
@@ -2349,7 +2351,7 @@ static	int	do_query_name(struct resinfo *resi, char *name, register struct resli
 	{
 		rptr = ar_make_request(resi, nick, user, h, chan, server, func, command);
 		rptr->re_type = T_A;
-		(void)strncpy(rptr->re_name, name, sizeof(rptr->re_name)-1);
+		strlcpy(rptr->re_name, name, sizeof(rptr->re_name));
 	}
 	return (ar_query_name(hname, C_IN, T_A, rptr));
 }
@@ -2842,7 +2844,7 @@ struct in_addr temp1;
 		ar_init(ARES_INITLIST|ARES_INITSOCK|ARES_CALLINIT);
 
 	ar_lookup++;
-	if (isdigit((unsigned char)*(host + strlen(host) - 1)))
+	if (*host && isdigit((unsigned char)*(host + strlen(host) - 1)))
 	{
 		ar_seq++;
 		temp1.s_addr = inet_addr(host);
