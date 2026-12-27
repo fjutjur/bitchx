@@ -164,6 +164,20 @@ BUILT_IN_COMMAND(ifcmd)
 	}
 }
 
+/*
+ * Consume BREAK and CONTINUE after each body, condition or step.
+ * On CONTINUE, proceed normally from here so the loop still tests
+ * its condition or runs its iteration step.  RETURN belongs to the alias.
+ */
+static int loop_should_exit(void)
+{
+	int stop = break_exception || return_exception;
+
+	break_exception = 0;
+	continue_exception = 0;
+	return stop;
+}
+
 BUILT_IN_COMMAND(docmd)
 {
 	char *body, *expr, *cmd, *ptr;
@@ -192,23 +206,14 @@ BUILT_IN_COMMAND(docmd)
 			while (1)
 			{
 				parse_line (NULL, body, subargs ? subargs : empty_string, 0, 0, 1);
-				if (break_exception)
-				{
-					break_exception = 0;
-					break;
-				}
-				/* Test the condition: skipping it could loop forever. */
-				if (continue_exception)
-					continue_exception = 0;
-
-				if (return_exception)
+				if (loop_should_exit())
 					break;
 				malloc_strcpy(&newexp, expr);
 				ptr = parse_inline(newexp, subargs ? subargs : empty_string,
 					&args_used);
 				result = check_val(ptr);
 				new_free(&ptr);
-				if (!result)
+				if (loop_should_exit() || !result)
 					break;
 			}	
 			new_free(&newexp);
@@ -253,21 +258,11 @@ BUILT_IN_COMMAND(whilecmd)
 		/* A stack copy per pass would grow the stack without bound. */
 		malloc_strcpy(&newexp, exp);
 		ptr = parse_inline(newexp, subargs ? subargs : empty_string, &args_used);
-		if (check_val(ptr) != whileval)
+		if (loop_should_exit() || check_val(ptr) != whileval)
 			break;
 		new_free(&ptr);
 		parse_line(NULL, body, subargs ?  subargs : empty_string, 0, 0, 0);
-		if (continue_exception)
-		{
-			continue_exception = 0;
-			continue;
-		}
-		if (break_exception)
-		{
-			break_exception = 0;
-			break;
-		}
-		if (return_exception)
+		if (loop_should_exit())
 			break;
 	}
 	will_catch_break_exceptions--;
@@ -594,6 +589,13 @@ BUILT_IN_COMMAND(forcmd)
 	sa = subargs?subargs:empty_string;
 	parse_line(NULL, commence, sa, 0, 0, 0);
 
+	/* The initializer runs before FOR catches loop exceptions. */
+	if (break_exception || continue_exception || return_exception)
+	{
+		destroy_local_stack();
+		return;
+	}
+
 	will_catch_break_exceptions++;
 	will_catch_continue_exceptions++;
 	
@@ -603,24 +605,16 @@ BUILT_IN_COMMAND(forcmd)
 		malloc_strcpy(&lameeval, evaluation);
 
 		blah = parse_inline(lameeval,sa,&argsused);
-		if (!check_val(blah))
-		{
-			new_free(&blah);
+		if (loop_should_exit() || !check_val(blah))
 			break;
-		}
 
 		new_free(&blah);
 		parse_line(NULL, commands, sa, 0, 0, 0);
-		if (break_exception)
-		{
-			break_exception = 0;
-			break;
-		}
-		if (continue_exception)
-			continue_exception = 0;	/* Don't continue here! */
-		if (return_exception)
+		if (loop_should_exit())
 			break;
 		parse_line(NULL, iteration, sa, 0, 0, 0);
+		if (loop_should_exit())
+			break;
 	}
 
 	destroy_local_stack();
@@ -763,6 +757,8 @@ BUILT_IN_COMMAND(repeatcmd)
 		char *sa = subargs ? subargs : empty_string;
 
 		num_expr = next_expr(&args, '(');
+		if (!num_expr)
+			return;
 		dumb_copy = LOCAL_COPY(num_expr);
 		tmp_val = parse_inline(dumb_copy,sa,&argsused);
 		value = my_atol(tmp_val);
@@ -779,10 +775,20 @@ BUILT_IN_COMMAND(repeatcmd)
 		new_free(&tmp_val);
 	}
 
-	if (value <= 0)
+	/* Exceptions from the count belong to the enclosing loop or alias. */
+	if (value <= 0 || break_exception || continue_exception || return_exception)
 		return;
+
+	will_catch_break_exceptions++;
+	will_catch_continue_exceptions++;
 	while (value--)
+	{
 		parse_line(NULL, args, subargs ? subargs : empty_string, 0, 0, 1);
+		if (loop_should_exit())
+			break;
+	}
+	will_catch_break_exceptions--;
+	will_catch_continue_exceptions--;
 
 	return;
 }
