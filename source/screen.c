@@ -370,7 +370,7 @@ void BX_add_to_window(Window *window, const char *str)
 				if (window->miscflags & WINDOW_NOTIFY)
 				{
 					Window	*old_target_window = target_window;
-					int	lastlog_level;
+					unsigned long	lastlog_level;
 
 					lastlog_level = set_lastlog_msg_level(LOG_CRAP);
 					target_window = current_window;

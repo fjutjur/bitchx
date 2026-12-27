@@ -1968,7 +1968,7 @@ BUILT_IN_COMMAND(echocmd)
 {
 	unsigned display;
 	char	*flag_arg;
-	int	temp;
+	unsigned long	temp;
 	int	all_windows = 0;
 	int	x = -1, y = -1, raw = 0, more = 1;
 	int	banner = 0;

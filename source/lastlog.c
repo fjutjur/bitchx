@@ -268,7 +268,6 @@ BUILT_IN_COMMAND(lastlog)
 	int	cnt,
 		from = 0,
 		i,
-		msg_level,
 		len,
 		mask = 0,
 		header = 1,
@@ -282,6 +281,7 @@ BUILT_IN_COMMAND(lastlog)
 	 * int it was did, but does not sign-extend DEBUG (bit 31).
 	 */
 	unsigned int	level = 0;
+	unsigned long	msg_level;
 	/* doubled up to DEBUG (bit 31): signed, that overflowed */
 	unsigned int	p;
 
@@ -530,10 +530,12 @@ Lastlog *get_lastlog_current_head(Window *win)
 void add_to_lastlog(Window *window, const char *line)
 {
 	Lastlog *new;
+	/* a level is 32 bits: DEBUG (bit 31) must not match bits 32 and up */
+	unsigned int	level = msg_level;
 
 	if (window == NULL)
 		window = current_window;
-	if (window->lastlog_level & msg_level)
+	if (window->lastlog_level & level)
 	{
 		/* no nulls or empty lines (they contain "> ") */
 		if (line && (strlen(line) > 2))
@@ -541,7 +543,7 @@ void add_to_lastlog(Window *window, const char *line)
 			new = (Lastlog *) new_malloc(sizeof(Lastlog));
 			new->next = window->lastlog_head;
 			new->prev = NULL;
-			new->level = msg_level;
+			new->level = level;
 			new->msg = NULL;
 			new->time = now;
 			new->msg = m_strdup(line);
@@ -729,11 +731,12 @@ BUILT_IN_COMMAND(awaylog)
 #define RETURN_STR(x) return m_strdup(x ? x : EMPTY);
 
 /*
- * $line(<line number> [window number])
+ * $line(<line number> [window number] [-LEVEL])
  * Returns the text of logical line <line number> from the lastlog of 
  * window <window number>.  If no window number is supplied, the current
  * window will be used.  If the window number is invalid, the function
- * will return the false value.
+ * will return the false value.  With -LEVEL the names of the levels the
+ * line was logged at follow the text.
  *
  * Lines are numbered from 1, starting at the most recent line in the buffer.
  * Contributed by Crackbaby (Matt Carothers) on March 19, 1998.
@@ -780,7 +783,7 @@ BUILT_IN_FUNCTION(function_line)
 
 	if (do_level)
 		return m_sprintf("%s %s", start_pos->msg, 
-					levels[start_pos->level]);
+					bits_to_lastlog_level(start_pos->level));
 	else
 		RETURN_STR(start_pos->msg);
 }

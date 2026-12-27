@@ -318,7 +318,7 @@ typedef struct HoldStru
 
 typedef struct	lastlog_stru
 {
-	int	level;
+	unsigned int	level;		/* LOG_* bits, not an index */
 	char	*msg;
 	time_t	time;
 	struct	lastlog_stru	*next;

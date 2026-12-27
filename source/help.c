@@ -775,7 +775,7 @@ static	void	help_put_it	(const char *topic, const char *format, ...)
 
 		if (do_hook(HELP_LIST, "%s %s", topic, putbuf))
 		{
-			int old_level = who_level;
+			unsigned long old_level = who_level;
 			Window *old_target_window = target_window;
 
 			/*
