@@ -21,6 +21,9 @@ CVS_REVISION(ircaux_c)
 #include <pwd.h>
 
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 
 #include "ircaux.h"
 #include "utf8.h"
@@ -1214,6 +1217,22 @@ void BX_beep_em (int beeps)
 		term_beep();
 }
 
+/* Keep stdin and the pipe on stdout. As before, silence stderr too. */
+static void close_compression_fds (void)
+{
+	long fd, limit;
+
+#ifdef SYS_close_range
+	if (syscall(SYS_close_range, STDERR_FILENO, ~0U, 0) == 0)
+		return;
+#endif
+	limit = sysconf(_SC_OPEN_MAX);
+	if (limit < 0)
+		_exit(127);
+	for (fd = STDERR_FILENO; fd < limit; fd++)
+		close(fd);
+}
+
 FILE *open_compression (char *executable, char *filename, int hook)
 {
 	FILE *file_pointer = NULL;
@@ -1248,21 +1267,23 @@ FILE *open_compression (char *executable, char *filename, int hook)
 		}
 		case 0:
 		{
-			int i;
 			setsid();
 			/* never go on with privileges that could not be dropped */
 			if (setgid(getgid()) || setuid(getuid()))
 				_exit(127);
-			dup2 (pipes[1], 1);
-			close (pipes[0]);
-			for (i = 2; i < 256; i++)
-				close(i);
+			if (dup2(pipes[1], STDOUT_FILENO) == -1)
+				_exit(127);
+			if (pipes[0] != STDOUT_FILENO)
+				close(pipes[0]);
+			if (pipes[1] != STDOUT_FILENO)
+				close(pipes[1]);
+			close_compression_fds();
 #ifdef ZARGS
 			execl (executable, executable, "-c", ZARGS, filename, NULL);
 #else
 			execl (executable, executable, "-c", filename, NULL);
 #endif
-			_exit (0);
+			_exit(127);
 		}
 		default :
 		{
@@ -1287,18 +1308,16 @@ FILE *open_compression (char *executable, char *filename, int hook)
  */
 FILE *BX_uzfopen (char **filename, char *path, int hook)
 {
-	static int	setup				= 0;
-	int 		ok_to_decompress 		= 0;
-	char *		filename_path;
-	char 		*filename_trying;
-	char		*filename_blah;
-	static char 	*path_to_gunzip = NULL;
-	static char	*path_to_uncompress = NULL;
-	static char	*path_to_bunzip2 = NULL;
-	FILE *		doh = NULL;
+	static const char *const suffixes[] = { ".gz", ".Z", ".z", ".bz2", NULL };
+	static int setup = 0;
+	static char *path_to_gunzip, *path_to_uncompress, *path_to_bunzip2;
+	char filename_trying[MAXPATHLEN + 1];
+	char *filename_path;
+	const char *suffix = NULL;
+	struct stat file_info;
+	FILE *fp;
+	int i, explicit_suffix;
 
-	filename_trying = alloca(MAXPATHLEN+1);
-	
 	if (!setup)
 	{
 		char *gzip = path_search("gunzip", getenv("PATH"));
@@ -1318,187 +1337,123 @@ FILE *BX_uzfopen (char **filename, char *path, int hook)
 		setup = 1;
 	}
 
-	/* It is allowed to pass to this function either a true filename
-	   with the compression extension, or to pass it the base name of
-	   the filename, and this will look to see if there is a compressed
-	   file that matches the base name */
-
-	/* Start with what we were given as an initial guess */
 	if (**filename == '~')
 	{
-		filename_blah = expand_twiddle(*filename);
-		strlcpy(filename_trying, filename_blah, MAXPATHLEN);
-		new_free(&filename_blah);		
+		char *expanded = expand_twiddle(*filename);
+		if (!expanded)
+			goto not_found;
+		strlcpy(filename_trying, expanded, sizeof filename_trying);
+		new_free(&expanded);
 	}
 	else
-		strlcpy(filename_trying, *filename, MAXPATHLEN);
+		strlcpy(filename_trying, *filename, sizeof filename_trying);
 
-	/* Look to see if the passed filename is a full compressed filename */
-	if ((! end_strcmp (filename_trying, ".gz", 3)) ||
-	    (! end_strcmp (filename_trying, ".z", 2))) 
+	/* An explicit suffix requests just that file. Only a bare name
+	 * gets the additional searches, in the usual priority order. */
+	for (i = 0; suffixes[i]; i++)
+		if (!end_strcmp(filename_trying, suffixes[i], strlen(suffixes[i])))
+		{
+			suffix = suffixes[i];
+			break;
+		}
+
+	explicit_suffix = (suffix != NULL);
+
+	/* path_search returns its input or a static buffer. Neither is owned. */
+	filename_path = path_search(filename_trying, path);
+	if (!filename_path && !explicit_suffix)
 	{
-		if (path_to_gunzip)
-		{	
-			ok_to_decompress = 1;
-			filename_path = path_search (filename_trying, path);
-		}
-		else
+		size_t len = strlen(filename_trying);
+		size_t room = sizeof filename_trying - len;
+
+		for (i = 0; suffixes[i]; i++)
 		{
-			if (hook)
-				yell("Cannot open file %s because gunzip was not found", filename_trying);
-			new_free(filename);
-			return NULL;
-		}
-	}
-	else if (! end_strcmp (filename_trying, ".Z", 2))
-	{
-		if (path_to_gunzip || path_to_uncompress)
-		{
-			ok_to_decompress = 1;
-			filename_path = path_search (filename_trying, path);
-		}
-		else
-		{
-			if (hook)
-				yell("Cannot open file %s because uncompress was not found", filename_trying);
-			new_free(filename);
-			return NULL;
-		}
-	}
-	else if (!end_strcmp(filename_trying, ".bz2", 4))
-	{
-		if (*path_to_bunzip2)
-		{
-			ok_to_decompress = 3;
+			if (strlcpy(filename_trying + len, suffixes[i], room) >= room)
+				continue;
 			filename_path = path_search(filename_trying, path);
-		}
-		else
-		{
-			if (hook)
-				yell("Cannot open file %s because bunzip2 was not found", filename_trying);
-			new_free(filename);
-			return NULL;
+			if (filename_path)
+			{
+				suffix = suffixes[i];
+				break;
+			}
 		}
 	}
-	/* Right now it doesn't look like the file is a full compressed fn */
+	if (!filename_path)
+		goto not_found;
+
+	if (stat(filename_path, &file_info) < 0)
+	{
+		if (hook)
+			yell("Cannot stat %s: %s", filename_path, strerror(errno));
+		goto failed;
+	}
+	if (S_ISDIR(file_info.st_mode))
+	{
+		if (hook)
+			yell("%s is a directory", filename_trying);
+		goto failed;
+	}
+#ifdef S_ISSOCK
+	if (S_ISSOCK(file_info.st_mode))
+	{
+		if (hook)
+			yell("%s is a socket file", filename_trying);
+		goto failed;
+	}
+#endif
+	/* As before, only plain names and implicit searches check execute bits. */
+	if (!explicit_suffix && (file_info.st_mode & 0111))
+	{
+		char *p = strrchr(filename_path, '.');
+		if (p && !strcmp(p, ".so"))
+		{
+			malloc_strcpy(filename, filename_path);
+			return NULL;
+		}
+		if (hook)
+			yell("Cannot open %s -- executable file", filename_trying);
+		goto failed;
+	}
+
+	if (suffix)
+	{
+		char *program = path_to_gunzip;
+		const char *tool = "gunzip";
+
+		if (!strcmp(suffix, ".bz2"))
+		{
+			program = path_to_bunzip2;
+			tool = "bunzip2";
+		}
+		else if (!strcmp(suffix, ".Z") && !*path_to_gunzip)
+		{
+			program = path_to_uncompress;
+			tool = "uncompress";
+		}
+		if (!*program)
+		{
+			if (hook)
+				yell("Cannot open file %s because %s was not found", filename_trying, tool);
+			goto failed;
+		}
+		fp = open_compression(program, filename_path, hook);
+	}
 	else
 	{
-		struct stat file_info;
-
-		/* Trivially, see if the file we were passed exists */
-		filename_path = path_search (filename_trying, path);
-
-		/* Nope. it doesn't exist. */
-		if (!filename_path)
-		{
-			/* Is there a "filename.gz"? */
-			strlcpy (filename_trying, *filename, MAXPATHLEN);
-			strlcat (filename_trying, ".gz", MAXPATHLEN);
-			filename_path = path_search (filename_trying, path);
-
-			/* Nope. no "filename.gz" */
-			if (!filename_path)
-			{
-				/* Is there a "filename.Z"? */
-				strlcpy (filename_trying, *filename, MAXPATHLEN);
-				strlcat (filename_trying, ".Z", MAXPATHLEN);
-				filename_path = path_search (filename_trying, path);
-				
-				/* Nope. no "filename.Z" */
-				if (!filename_path)
-				{
-					/* Is there a "filename.z"? */
-					strlcpy (filename_trying, *filename, MAXPATHLEN);
-					strlcat (filename_trying, ".z", MAXPATHLEN);
-					filename_path = path_search (filename_trying, path);
-
-					if (!filename_path)
-					{
-						strlcpy(filename_trying, *filename, MAXPATHLEN);
-						strlcat(filename_trying, ".bz2", MAXPATHLEN);
-						filename_path = path_search(filename_trying, path);
-						if (!filename_path)
-						{
-							if (hook)
-								yell("File not found: %s", *filename);
-							new_free(filename);
-							return NULL;
-						}
-						else
-							/* found a bz2 */
-							ok_to_decompress = 3;
-					}
-					/* Yep. there's a "filename.z" */
-					else
-						ok_to_decompress = 2;
-				}
-				/* Yep. there's a "filename.Z" */
-				else
-					ok_to_decompress = 1;
-			}
-			/* Yep. There's a "filename.gz" */
-			else
-				ok_to_decompress = 2;
-		}
-		/* Imagine that! the file exists as-is (no decompression) */
-		else
-			ok_to_decompress = 0;
-
-		stat (filename_path, &file_info);
-		if (file_info.st_mode & S_IFDIR)
-		{
-			if (hook)
-				yell("%s is a directory", filename_trying);
-			new_free(filename);
-			return NULL;
-		}
-		if (file_info.st_mode & 0111)
-		{
-			char *p;
-			if ((p = strrchr(filename_path, '.')))
-			{
-				p++;
-				if (!strcmp(p, "so"))
-				{
-					malloc_strcpy(filename, filename_path);
-					return NULL;
-				}
-			}
-			if (hook)
-				yell("Cannot open %s -- executable file", filename_trying);
-			new_free(filename);
-			return NULL;
-		}
+		fp = fopen(filename_path, "r");
+		if (!fp && hook)
+			yell("Cannot open file %s: %s", filename_path, strerror(errno));
 	}
+	if (!fp)
+		goto failed;
+	malloc_strcpy(filename, filename_path);
+	return fp;
 
-	malloc_strcpy (filename, filename_path);
-
-	/* at this point, we should have a filename in the variable
-	   filename_trying, and it should exist.  If ok_to_decompress
-	   is one, then we can gunzip the file if guzip is available,
-	   else we uncompress the file */
-	if (ok_to_decompress)
-	{
-		if (ok_to_decompress <= 2 && *path_to_gunzip)
-			return open_compression (path_to_gunzip, filename_path, hook);
-		else if ((ok_to_decompress == 1) && *path_to_uncompress)
-			return open_compression (path_to_uncompress, filename_path, hook);
-		else if ((ok_to_decompress == 3) && *path_to_bunzip2)
-			return open_compression(path_to_bunzip2, filename_path, hook);
-			
-		if (hook)
-			yell("Cannot open compressed file %s because no uncompressor was found", filename_trying);
-		new_free(filename);
-		return NULL;
-	}
-
-	/* Its not a compressed file... Try to open it regular-like. */
-	if ((doh = fopen(filename_path, "r")) != NULL)
-		return doh;
-
-	/* nope.. we just can't seem to open this file... */
+not_found:
 	if (hook)
-		yell("Cannot open file %s: %s", filename_path, strerror(errno));
+		yell("File not found: %s", *filename);
+failed:
+	/* Only the .so case leaves a name for /LOAD on a NULL return. */
 	new_free(filename);
 	return NULL;
 }
