@@ -208,7 +208,7 @@ void	BX_close_server (int cs_index, char *message)
 	server_list[cs_index].lag = -1;
 	server_list[cs_index].buffer = NULL;
 	server_list[cs_index].link_look = 0;
-	server_list[cs_index].login_flags = 0;
+	server_list[cs_index].login_flags &= ~SF_LOGGED_IN;
 
 	sasl_closed(cs_index);
 	server_list[cs_index].awaytime = 0;
@@ -401,14 +401,18 @@ static unsigned long tls_refusal_count = 0;
 static unsigned long tls_user_seq = 0;
 static int tls_last_attempt_refused = 0;
 
+static int user_connect_command(void)
+{
+	return tls_user_asked && io_depth == tls_user_depth;
+}
+
 /*
  * May this connect to refused server s go ahead?  Only inside the user's
  * own command, not a nested io(), for a refusal from before it began.
  */
 static int tls_user_may_retry(int s)
 {
-	return tls_user_asked && io_depth == tls_user_depth
-		&& server_list[s].tls_refusal_seq <= tls_user_seq;
+	return user_connect_command() && server_list[s].tls_refusal_seq <= tls_user_seq;
 }
 
 int timed_server (void *args, char *sub)
@@ -2046,7 +2050,11 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 		server_list[refnum].tls_refused = 0;
 	}
 	if (server_list[refnum].read == -1)
+	{
 		tls_last_attempt_refused = 0;	/* a new attempt; see get_server_tls_refused() */
+		if (user_connect_command())
+			server_list[refnum].login_flags &= ~SF_HOST_REFUSED;
+	}
 
 	/*
 	 * Hooks below may delete, close, replace or move this entry or c_server:
@@ -2103,6 +2111,18 @@ int 	BX_connect_to_server_by_refnum (int refnum, int c_server)
 	return 0;
 }
 
+/* A hook may have queued a connect or opened a socket before it owns a window. */
+int server_open_or_pending(void)
+{
+	int i;
+
+	for (i = 0; i < number_of_servers; i++)
+		if (is_server_open(i) || server_list[i].write != -1 ||
+		    server_list[i].server_change_pending || server_list[i].reconnect > 0)
+			return 1;
+	return 0;
+}
+
 /*
  * next_server_ok()
  * Test whether the given server is OK to return from next_server().
@@ -2117,8 +2137,8 @@ static int next_server_ok(int server, const char *snetwork)
 	if (snetwork && (!server_list[server].snetwork || strcmp(server_list[server].snetwork, snetwork)))
 		return 0;
 
-	/* cycle past a refused TLS server, don't stop at it */
-	if (server_list[server].tls_refused)
+	/* Skip certificate and host refusals even when the list wraps. */
+	if (server_list[server].tls_refused || (server_list[server].login_flags & SF_HOST_REFUSED))
 		return 0;
 
 	return 1;
@@ -2495,8 +2515,9 @@ BUILT_IN_COMMAND(servercmd)
 						return;
 				}
 			}
-			/* Keep the old server until this one succeeds. The target window
-			 * is the window where the user typed the command. */
+			/* This request belongs to a window. An old_server of 0 would
+			 * let close_unattached_server() cancel it during window cleanup. */
+			set_server_old_server(i, -1);
 			set_server_change_refnum(i, target_window);
 #endif
 			if (!connect_to_server_by_refnum(i, -1))
@@ -3210,6 +3231,7 @@ void 	BX_server_is_connected (int sic_index, int value)
 	server_list[sic_index].connected = value;
 	if (value)
 	{
+		server_list[sic_index].login_flags &= ~SF_HOST_REFUSED;
 		server_list[sic_index].eof = 0;
 		get_time(&server_list[sic_index].lag_sent);
 	}
@@ -4083,6 +4105,9 @@ void set_server_reconnect(int s, int val)
 	}
 	if (s > -1 && s < number_of_servers)
 	{
+		/* A plain /SERVER queues its attempt for after the command returns. */
+		if (val > 0 && user_connect_command())
+			server_list[s].login_flags &= ~SF_HOST_REFUSED;
 		server_list[s].reconnect = val;
 		if(val)
 			get_time(&server_list[s].connect_time);

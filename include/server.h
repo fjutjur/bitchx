@@ -378,6 +378,7 @@ ChannelList	*BX_get_server_channels		(int);
 	WhoEntry *who_queue_top			(int);
 
 	int next_server(int);
+	int server_open_or_pending(void);
 	void	do_idle_server (void);
 
 /* XXXXX ick, gross, bad.  XXXXX */
@@ -418,6 +419,7 @@ struct sockaddr_foobar	get_server_uh_addr		(int);
 	void sasl_closed(int);
 				
 #define SF_LOGGED_IN	0x0001U
+#define SF_HOST_REFUSED	0x0002U	/* 463 survives close until the user retries or 001 */
 
 #define IMMED_SEND	0
 #define QUEUE_SEND	1
