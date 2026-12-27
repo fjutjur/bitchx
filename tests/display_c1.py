@@ -17,6 +17,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import socket
 import struct
@@ -186,6 +187,60 @@ def check_edits(s):
                        ("A日Z\x01\x06x", "AxZ")):
         check(keys.encode(), want.encode())
     s.type("/set INSERT_MODE ON")
+    check_capacity(s, check)
+    check_script_bytes(s, check)
+
+
+def check_capacity(s, check):
+    """A quoted NUL must not hide the length of the line it is put in."""
+    limit = 492     # INPUT_BUFFER_SIZE
+    s.type("/bind ^G PARSE_COMMAND echo AT=$curpos()=$strlen($L)=")
+    s.sync("capacity")
+    for keys, line, cursor in (
+            (b"\x0e\x00" + "日".encode() * 170, "日" * 164, 492),
+            (b"\x0e\x00ABC\x02\x02" + "ø".encode() * 250,
+             "A" + "ø" * 244 + "BC", 489)):
+        line = line.encode()
+        assert len(line) <= limit
+        start = len(s.output)
+        s.type(keys + b"\x07", end=b"")
+        s.pump(lambda: re.search(rb"AT=\d+=\d+=", s.output[start:]))
+        at = re.search(rb"AT=(\d+)=(\d+)=", s.output[start:]).groups()
+        assert tuple(map(int, at)) == (cursor, len(line)), (keys[:9], at)
+        s.wire = b""
+        s.type(b"")
+        s.pump(lambda: b"PRIVMSG lina :" in s.wire and s.wire.endswith(b"\n"))
+        # The server's limit may cut the end of a message this long.
+        sent = s.wire.split(b"PRIVMSG lina :")[1].split(b"\r\n")[0]
+        assert len(sent) > 400 and line.startswith(sent), (len(sent), sent)
+        s.sync("sent")
+    # The NUL is dropped and what follows it is kept.
+    check(b"A\x0e\x00Z", b"AZ")
+
+
+def check_script_bytes(s, check):
+    """An incomplete character from a script is on the line at once."""
+    for commands, want in (
+            (b"xtype -l caf\xe9;parsekey SEND_LINE", b"caf\xe9"),
+            (b"xtype -l A\xe9;parsekey BACKSPACE;parsekey SEND_LINE", b"A"),
+            (b"xtype -l AB\xe9;parsekey BACKWARD_CHARACTER;xtype -l Z;"
+             b"parsekey SEND_LINE", b"ABZ\xe9"),
+            (b"parsekey TYPE_TEXT caf\xe9;parsekey SEND_LINE", b"caf\xe9")):
+        s.type(b"/bind ^G PARSE_COMMAND " + commands)
+        s.sync("script")
+        check(b"\x07", want)
+    # A prompt that opens in the middle of a character saves the line whole.
+    s.type('/on ^notice "peer *" input "more? " {echo PROMPT-$toupper(done)}')
+    s.sync("prompt")
+    start = len(s.output)
+    s.type(b"caf\xe9", end=b"")
+    s.settle(0.2)
+    s.send(b":peer!u@h NOTICE bxreview :ask\r\n")
+    s.pump(lambda: b"more?" in s.output[start:])
+    s.type("yes")
+    s.pump(lambda: b"PROMPT-DONE" in s.output[start:])
+    check(b"", b"caf\xe9")
+    s.type('/on ^notice -"peer *"')
 
 
 def c1_reached(output, utf8):

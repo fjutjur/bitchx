@@ -449,9 +449,9 @@ static void reset_input_bytes(void)
 
 void change_input_prompt (int direction)
 {
-	reset_input_bytes();
 	if (!last_input_screen->promptlist)
 	{
+		reset_input_bytes();
 		strcpy(INPUT_BUFFER, last_input_screen->saved_input_buffer);
 		THIS_POS = last_input_screen->saved_buffer_pos;
 		MIN_POS = last_input_screen->saved_min_buffer_pos;
@@ -466,6 +466,7 @@ void change_input_prompt (int direction)
 
 	else if (!last_input_screen->promptlist->next)
 	{
+		input_flush_pending();
 		strcpy(last_input_screen->saved_input_buffer, INPUT_BUFFER);
 		last_input_screen->saved_buffer_pos = THIS_POS;
 		last_input_screen->saved_min_buffer_pos = MIN_POS;
@@ -837,9 +838,17 @@ BUILT_IN_KEYBINDING(input_delete_next_word)
  * mode replacing one character may grow or shrink the line. */
 static void input_replace(const char *text, int len)
 {
-	int old = THIS_CHAR && !get_int_var(INSERT_MODE_VAR) ? input_char_len(THIS_POS) : 0;
+	size_t tail, old = 0;
 
-	if (strlen(INPUT_BUFFER) - old + len > INPUT_BUFFER_SIZE)
+	if (THIS_POS > INPUT_BUFFER_SIZE)
+		return;
+	/* Measure from the cursor: a NUL before it would hide the rest. */
+	tail = strlen(&THIS_CHAR);
+	if (tail && !get_int_var(INSERT_MODE_VAR))
+		old = input_char_len(THIS_POS);
+	if (old > tail)
+		old = tail;
+	if (THIS_POS + tail - old + len > INPUT_BUFFER_SIZE)
 		return;
 	if (!THIS_POS)
 		HOLDLAST = current_window->display_ip;
@@ -869,7 +878,7 @@ static void input_replace(const char *text, int len)
 
 /* Keep incomplete self-inserts local to this screen.  A malformed sequence
  * keeps its original bytes, each as a single editing unit. */
-static void flush_input_bytes(void)
+void input_flush_pending(void)
 {
 	int i, len = current_screen->input_pending_len;
 	char bytes[4];
@@ -888,7 +897,7 @@ static int input_multibyte(unsigned char key)
 
 	if (n && (key & 0xc0) != 0x80)
 	{
-		flush_input_bytes();
+		input_flush_pending();
 		n = 0;
 	}
 	if (!n)
@@ -916,7 +925,7 @@ static int input_multibyte(unsigned char key)
 			input_replace(text, n);
 		}
 		else
-			flush_input_bytes();
+			input_flush_pending();
 	}
 	return 1;
 }
@@ -929,6 +938,8 @@ BUILT_IN_KEYBINDING(input_add_character)
 {
 	int	display_flag = NO_UPDATE;
 
+	if (!key)		/* it would end the line here */
+		return;
 	if (input_multibyte(key))
 		return;
 	if (THIS_CHAR && input_has_multibyte(THIS_POS))
@@ -1468,6 +1479,7 @@ BUILT_IN_KEYBINDING(type_text)
 		return;
 	for (; *string; string++)
 		input_add_character(*string, empty_string);
+	input_flush_pending();
 }
 
 /*
@@ -1558,8 +1570,8 @@ void edit_char(char key)
 			last_input_screen->meta_hit = i;
 		else if (last_input_screen->meta_hit != 4)
 			last_input_screen->meta_hit = 0;
-		if (func != input_add_character && last_input_screen->input_pending_len)
-			flush_input_bytes();
+		if (func != input_add_character)
+			input_flush_pending();
 		if (func)
 			func(extended_key, SAFE(ptr));
 	}
