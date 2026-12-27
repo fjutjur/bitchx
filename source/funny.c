@@ -114,7 +114,7 @@ void funny_print_widelist(void)
 		snprintf(buffer2, sizeof buffer2, "%s(%d) ", wide_list[i]->channel,
 				wide_list[i]->users);
 		ptr = strchr(buffer1, '\0');
-		if (strlen(buffer1) + strlen(buffer2) + 5 > cols)
+		if (cols >= 0 && strlen(buffer1) + strlen(buffer2) + 5 > (size_t)cols)
 		{
 			if (do_hook(WIDELIST_LIST, "%s", buffer1))
 				put_it("%s", convert_output_format(fget_string_var(FORMAT_WIDELIST_FSET), "%s %s", update_clock(GET_TIME), buffer1));
@@ -364,7 +364,7 @@ int user_count = 0;
 				switch (*type)
 				{
 				case '=':
-					if (last_width &&(strlen(channel) > last_width))
+					if (last_width > 0 && strlen(channel) > (size_t)last_width)
 					{
 						channel[last_width-1] = '>';
 						channel[last_width] = (char) 0;

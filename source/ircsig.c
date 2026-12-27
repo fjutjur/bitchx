@@ -17,7 +17,7 @@ sigfunc * my_signal(int sig_no, sigfunc *sig_handler, int misc_flags)
 	 * some point we need them, -mrg
 	 */
 
-	struct sigaction sa = {{ 0 }}, osa = {{ 0 }};
+	struct sigaction sa = { 0 }, osa = { 0 };
 
 	if (sig_no < 0)
 		return NULL;

@@ -371,6 +371,7 @@ char * ban_it(char *nick, char *user, char *host, char *ip)
 					tmp);
 				break;
 			}
+			/* FALLTHROUGH */
 		case 2: /* Better 	*/
 			if (!(tmp = cluster(host)) || cluster_cut)
 				goto too_long;
@@ -721,7 +722,7 @@ BUILT_IN_COMMAND(doop)
 {
 	ChannelList *chan;
 	char *to, *temp = NULL;
-	int count = 0, maxmodes = get_int_var(NUM_OPMODES_VAR), old_server = from_server;
+	int maxmodes = get_int_var(NUM_OPMODES_VAR), old_server = from_server;
 
 	/* command is mode char to use - if none given, default to op */
 	if (!command)
@@ -745,7 +746,6 @@ BUILT_IN_COMMAND(doop)
 
 	while (temp && *temp)
 	{
-		count++;
 		add_mode(chan, command, 1, temp, NULL, maxmodes);
 		temp = next_arg(args, &args);
 	}
@@ -757,7 +757,7 @@ BUILT_IN_COMMAND(dodeop)
 {
 	ChannelList *chan;
 	char *to, *temp = NULL;
-	int count = 0, maxmodes = get_int_var(NUM_OPMODES_VAR), server;
+	int maxmodes = get_int_var(NUM_OPMODES_VAR), server;
 
 	/* command is mode char to use - if none given, default to deop */
 	if (!command)
@@ -778,7 +778,6 @@ BUILT_IN_COMMAND(dodeop)
 
 	while (temp && *temp)
 	{
-		count++;
 		add_mode(chan, command, 0, temp, NULL, maxmodes);
 		temp = next_arg(args, &args);
 	}

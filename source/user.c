@@ -425,7 +425,7 @@ int tier1 = 0, tier2 = 0, tier3 = 0;
 
 UserList *next_userlist(UserList *uptr, int *size, void **location)
 {
-unsigned long hvalue = -1;
+long hvalue = -1;
 	/* we start iterating the list will a null pointer */
 	if (!uptr)
 	{

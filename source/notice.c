@@ -848,7 +848,7 @@ BUILT_IN_COMMAND(s_watch)
 	flag = ircop_str_to_flags(old_flags, args);
 	if (flag != old_flags)
 		set_server_ircop_flags(from_server, flag);
-	else if (gotargs && old_flags != -1)
+	else if (gotargs && old_flags != ULONG_MAX)
 	{
 		int i;
 		char buffer[BIG_BUFFER_SIZE];

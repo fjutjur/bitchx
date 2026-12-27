@@ -229,6 +229,7 @@ extern	void ExecuteTimers (void)
 				}
 			default:
 				current->events--;
+				/* FALLTHROUGH */
 			case -1:
 				{
 					time_offset(&current->time, current->interval);

@@ -121,6 +121,7 @@ static  int	i = 0;
 					if (i == 4)
 						i = 0;
 					snprintf(ret_str, sizeof ret_str, "%c", this[i++]);
+					/* FALLTHROUGH */
 				case 1:
 					if (!*ret_str)
 						return NULL;
@@ -130,6 +131,7 @@ static  int	i = 0;
 					return NULL;
 			}
 		}
+			/* FALLTHROUGH */
 		case 2:
 		{
 			register int count = 0;
@@ -163,6 +165,7 @@ static  int	i = 0;
 					old_count = count;
 					snprintf(ret_str, sizeof ret_str, "%d", old_count);
 				}
+					/* FALLTHROUGH */
 				case 1:
 					if (*ret_str)
 						return ret_str;

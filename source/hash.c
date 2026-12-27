@@ -318,7 +318,6 @@ List *BX_next_namelist(HashEntry *cptr, List *nptr, unsigned int size)
 	}
 	else if (!nptr->next) 
 	{
-		int hvalue;
 		/* hit end of chain, go to next bucket */
 		hvalue = hash_nickname(nptr->name, size) + 1;
 		if (hvalue >= size) 

@@ -76,10 +76,11 @@ char	*thing_ansi = NULL;
  */
 char	*numeric_banner(void)
 {
-	static	char	thing[4];
+	static	char	thing[sizeof(int) * CHAR_BIT + 2];
 	if (!get_int_var(SHOW_NUMERICS_VAR))
 		return (thing_ansi?thing_ansi:empty_string);
 	snprintf(thing, sizeof thing, "%3.3d", -current_numeric);
+	thing[3] = '\0';	/* Keep only the first three characters of longer numerics. */
 	return (thing);
 }
 
@@ -1168,6 +1169,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			}
 		}		
 	}
+		/* FALLTHROUGH */
 	case 433:
 	case 438:		/* #define ERR_NICKNAMEINUSE    433 */ 
 	case 453:
@@ -1439,6 +1441,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			break;
 		}
 	}
+		/* FALLTHROUGH */
 	case 404:
 	case 442:
 	case 482:
@@ -1452,6 +1455,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			}
 		}
 	}
+		/* FALLTHROUGH */
 	case 204:
 	{
 		if (comm == 204)
@@ -1464,6 +1468,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 				break;
 		}
 	}
+		/* FALLTHROUGH */
 	case 203:
 	case 205:
 	{
@@ -1477,6 +1482,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 				break;
 		}
 	}
+		/* FALLTHROUGH */
 	case 206:
 	{
 		if (comm == 206)
@@ -1489,6 +1495,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 				break;
 		}
 	}
+		/* FALLTHROUGH */
 	case 200:
 	case 207:
 	case 209:
@@ -1497,6 +1504,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			if (get_server_trace_flag(from_server))
 				break;
 		}
+		/* FALLTHROUGH */
 	case 262:
 	case 402:
 	{
@@ -1523,6 +1531,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			}
 		}
 	}
+		/* FALLTHROUGH */
 	case 305:
 	{
 		if (comm == 305 && get_server_away(from_server))
@@ -1532,6 +1541,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 			update_all_status(current_window, NULL, 0);
 		}
 	}
+		/* FALLTHROUGH */
 	case 461:
 	{
 		if ((comm == 461) && oper_command)
@@ -1543,6 +1553,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 	 * PasteArgs here because we still need the arguments
 	 * separated for use elsewhere.
 	 */
+		/* FALLTHROUGH */
 	default:
 	{
 			char	*ArgSpace = NULL;
@@ -1772,6 +1783,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 		case 323:               /* #define RPL_LISTEND          323 */
 			funny_print_widelist();
 
+			/* FALLTHROUGH */
 		case 232:		/* #define RPL_ENDOFSERVICES    232 */
 		case 365:		/* #define RPL_ENDOFLINKS       365 */
 			if (comm == 365 && get_int_var(LLOOK_VAR) && get_server_linklook(from_server)) 
@@ -1780,6 +1792,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 				set_server_linklook(from_server, 0);
 				break;
 			}
+			/* FALLTHROUGH */
 		case 369:		/* #define RPL_ENDOFWHOWAS      369 */
 		case 374:		/* #define RPL_ENDOFINFO        374 */
 		case 394:		/* #define RPL_ENDOFUSERS       394 */

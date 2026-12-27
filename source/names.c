@@ -1472,7 +1472,7 @@ static	void show_channel(ChannelList *chan)
 		chan->channel, s ? '+':' ', 
 		s ? s : "<none>", 
 		get_server_name(chan->server), 
-		chan->window ? chan->window->refnum : -1,
+		chan->window ? (int)chan->window->refnum : -1,
 		buffer);
 }
 
