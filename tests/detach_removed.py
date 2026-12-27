@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from compat import report
+from compat import report, require
 from network_regression import BINARY, Client
 
 MESSAGE = b'Native detach is unavailable; run BitchX inside tmux or screen.'
@@ -46,34 +46,39 @@ try:
     deadline = time.monotonic() + 3
     while MESSAGE not in c.output and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert MESSAGE in c.output, c.output[-1800:]
+    if MESSAGE not in c.output:
+        raise AssertionError(c.output[-1800:])
     c.barrier('detach-rejected')
     start = len(c.output)
     c.command('/set DETACH_ON_HUP ON')
     deadline = time.monotonic() + 3
     while MESSAGE not in c.output[start:] and time.monotonic() < deadline:
         time.sleep(0.02)
-    assert MESSAGE in c.output[start:], c.output[-1800:]
+    if MESSAGE not in c.output[start:]:
+        raise AssertionError(c.output[-1800:])
     c.barrier('detach-on-hup-rejected')
-    assert b'Value of DETACH_ON_HUP set to OFF' in c.output[start:], c.output[start:]
+    if b'Value of DETACH_ON_HUP set to OFF' not in c.output[start:]:
+        raise AssertionError(c.output[start:])
     start = len(c.output)
     c.command('/set DETACH_ON_HUP')
     c.barrier('detach-on-hup-query')
     query = bytes(c.output[start:]).lower()
-    assert b'detach_on_hup' in query and b'off' in query, query
+    require(b'detach_on_hup' in query and b'off' in query, query)
     start = len(c.output)
     c.command('/detach')
     c.barrier('detach-still-disabled')
-    assert MESSAGE in c.output[start:], c.output[start:]
-    assert c.process.pid == pid and c.process.poll() is None
-    assert not (c.path / '.BitchX' / 'screens').exists()
-    assert not (c.path / '.BitchX' / 'pid.bxreview').exists()
-    assert tcp_listeners(pid) <= listeners_before
+    if MESSAGE not in c.output[start:]:
+        raise AssertionError(c.output[start:])
+    require(c.process.pid == pid and c.process.poll() is None)
+    require(not (c.path / '.BitchX' / 'screens').exists())
+    require(not (c.path / '.BitchX' / 'pid.bxreview').exists())
+    require(tcp_listeners(pid) <= listeners_before)
 finally:
     c.close()
-    assert c.process.returncode == 0, c.output[-2500:]
-    assert b'ERROR: AddressSanitizer' not in c.output
-    assert b'runtime error:' not in c.output
+    if c.process.returncode != 0:
+        raise AssertionError(c.output[-2500:])
+    require(b'ERROR: AddressSanitizer' not in c.output)
+    require(b'runtime error:' not in c.output)
 
 with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
     env = {key: value for key, value in os.environ.items()
@@ -86,9 +91,9 @@ with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
                                    start_new_session=True)
         try:
             output, error = process.communicate(timeout=5)
-            assert process.returncode != 0, (option, output, error)
-            assert MESSAGE in error, (option, output, error)
-            assert not (Path(home) / '.BitchX' / 'screens').exists()
+            require(process.returncode != 0, (option, output, error))
+            require(MESSAGE in error, (option, output, error))
+            require(not (Path(home) / '.BitchX' / 'screens').exists())
         finally:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -102,8 +107,8 @@ with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
                             env=env, timeout=5)
     listed = [line.split()[0] for line in result.stderr.splitlines()
               if line.startswith(b'   -')]
-    assert b'-B' not in listed and b'-R' not in listed, result.stderr
-    assert listed.count(b'-b') == 1, result.stderr
+    require(b'-B' not in listed and b'-R' not in listed, result.stderr)
+    require(listed.count(b'-b') == 1, result.stderr)
 
     script = Path(home) / 'startup.bx'
     script.write_text('echo STARTUP-SCRIPT-LOADED\n')
@@ -113,10 +118,10 @@ with tempfile.TemporaryDirectory(prefix='bx-detach-options-') as home:
         result = subprocess.run(command, input=b'/echo FOREGROUND-READY\n/quit\n',
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 env=env, timeout=8)
-        assert result.returncode == 0, (command, result.stdout, result.stderr)
-        assert b'FOREGROUND-READY' in result.stdout, result.stdout
-        assert (b'STARTUP-SCRIPT-LOADED' in result.stdout) == (not delayed), result.stdout
-        assert MESSAGE not in result.stdout + result.stderr
+        require(result.returncode == 0, (command, result.stdout, result.stderr))
+        require(b'FOREGROUND-READY' in result.stdout, result.stdout)
+        require((b'STARTUP-SCRIPT-LOADED' in result.stdout) == (not delayed), result.stdout)
+        require(MESSAGE not in result.stdout + result.stderr)
 
 if not Path('/proc/net/tcp').exists():
     report('NOTE', 'no Linux procfs; listening sockets were not compared')

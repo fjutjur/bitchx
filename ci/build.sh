@@ -1,5 +1,6 @@
 #!/bin/sh
 # Configure and build the tree the warning baseline is checked against.
+# Extra arguments go to configure (CI sets a temporary install prefix).
 # Writes build.log in the tree root. Does not run the tests.
 #
 #   CC=gcc   sh ci/build.sh
@@ -32,7 +33,7 @@ clang*)
 esac
 export CFLAGS="-g -O2 $diag"
 
-sh ./configure --with-ssl
+sh ./configure --with-ssl "$@"
 
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
 case $jobs in

@@ -23,19 +23,29 @@ SCRATCH = Path("/scratch")
 
 
 def preflight(binary, helper):
-    assert SCREEN.resolve() == SCREEN and SCREEN.is_file() and os.access(SCREEN, os.X_OK)
-    assert SCRATCH.is_mount() and Path("/source").is_dir()
-    assert resource.getrlimit(resource.RLIMIT_NOFILE)[0] <= 256
+    if not (SCREEN.resolve() == SCREEN and SCREEN.is_file() and os.access(SCREEN, os.X_OK)):
+        raise AssertionError
+    if not (SCRATCH.is_mount() and Path("/source").is_dir()):
+        raise AssertionError
+    if resource.getrlimit(resource.RLIMIT_NOFILE)[0] > 256:
+        raise AssertionError
     status = Path("/proc/self/status").read_text()
-    assert re.search(r"^NoNewPrivs:\s+1$", status, re.M)
-    assert int(re.search(r"^CapEff:\s+([0-9a-f]+)$", status, re.M)[1], 16) == 0
-    assert sum(p.name.isdigit() for p in Path("/proc").iterdir()) <= 128
-    assert binary.is_relative_to(SCRATCH)
-    assert helper.is_relative_to(SCRATCH) or (
-        helper.parent == Path('/usr/local/lib/bx') and helper.parent.is_mount())
+    if not re.search(r"^NoNewPrivs:\s+1$", status, re.M):
+        raise AssertionError
+    if int(re.search(r"^CapEff:\s+([0-9a-f]+)$", status, re.M)[1], 16) != 0:
+        raise AssertionError
+    if sum(p.name.isdigit() for p in Path("/proc").iterdir()) > 128:
+        raise AssertionError
+    if not binary.is_relative_to(SCRATCH):
+        raise AssertionError
+    if not (helper.is_relative_to(SCRATCH) or (
+        helper.parent == Path('/usr/local/lib/bx') and helper.parent.is_mount())):
+        raise AssertionError
     for path in (binary, helper):
-        assert path.is_file() and os.access(path, os.X_OK)
-    assert os.fsencode(str(helper)) in binary.read_bytes(), "binary has another WSERV_PATH"
+        if not (path.is_file() and os.access(path, os.X_OK)):
+            raise AssertionError
+    if os.fsencode(str(helper)) not in binary.read_bytes():
+        raise AssertionError("binary has another WSERV_PATH")
 
 
 def screen_command(env, session, *args):
@@ -59,7 +69,8 @@ def socket_files(directory):
         for name in dirs + files:
             path = Path(parent) / name
             st = path.lstat()
-            assert st.st_uid == os.geteuid() and not stat.S_ISLNK(st.st_mode)
+            if st.st_uid != os.geteuid() or stat.S_ISLNK(st.st_mode):
+                raise AssertionError
             if stat.S_ISSOCK(st.st_mode):
                 found.append(path)
     return found
@@ -97,9 +108,12 @@ def run(binary, helper):
         env.update(HOME=str(home), IRCLIB=str(home), IRCPATH=str(home),
                    SCREENDIR=str(screen_dir), SCREENRC=str(empty_rc),
                    SYSSCREENRC=str(empty_rc), PATH="/usr/bin:/bin", TERM="xterm")
-        assert not list(screen_dir.iterdir())
-        assert screen_dir.stat().st_uid == os.geteuid()
-        assert screen_dir.stat().st_mode & 0o777 == 0o700
+        if list(screen_dir.iterdir()):
+            raise AssertionError
+        if screen_dir.stat().st_uid != os.geteuid():
+            raise AssertionError
+        if screen_dir.stat().st_mode & 0o777 != 0o700:
+            raise AssertionError
 
         log = root / "screen-start.log"
         with log.open("wb") as stream:
@@ -119,17 +133,20 @@ def run(binary, helper):
             # before sending commands to a named GNU screen session.
             until(lambda: len(socket_files(screen_dir)) == 1 or proc.poll() is not None,
                   "private screen socket")
-            assert proc.poll() is None, log.read_bytes()[-8192:]
+            if proc.poll() is not None:
+                raise AssertionError(log.read_bytes()[-8192:])
             private_socket_verified = True
             until(lambda: window_present(0), "initial BitchX window")
             sent = screen_command(env, session, "-p", "0", "-X", "stuff", "/window create\r")
-            assert sent.returncode == 0, sent.stdout[-8192:]
+            if sent.returncode != 0:
+                raise AssertionError(sent.stdout[-8192:])
             until(lambda: window_present(1), "new GNU screen window")
             until(lambda: len(helper_pids(helper)) == 1, "genuine wserv process")
             time.sleep(0.2)
 
             sent = screen_command(env, session, "-p", "1", "-X", "stuff", f"/load {probe}\r")
-            assert sent.returncode == 0, sent.stdout[-8192:]
+            if sent.returncode != 0:
+                raise AssertionError(sent.stdout[-8192:])
             hardcopy = root / "window-1.txt"
 
             def output_has_marker():
@@ -138,18 +155,23 @@ def run(binary, helper):
                 if result.returncode or not hardcopy.is_file():
                     return False
                 data = hardcopy.read_bytes()
-                assert len(data) <= 65536
-                assert b"AddressSanitizer" not in data and b"runtime error:" not in data
+                if len(data) > 65536:
+                    raise AssertionError
+                if b"AddressSanitizer" in data or b"runtime error:" in data:
+                    raise AssertionError
                 return marker.encode() in data
 
             until(output_has_marker, "echo from second screen", 10)
             sent = screen_command(env, session, "-p", "1", "-X", "stuff", "/window delete\r")
-            assert sent.returncode == 0, sent.stdout[-8192:]
+            if sent.returncode != 0:
+                raise AssertionError(sent.stdout[-8192:])
             until(lambda: not helper_pids(helper), "wserv exit after window delete")
             sent = screen_command(env, session, "-p", "0", "-X", "stuff", "/quit smoke complete\r")
-            assert sent.returncode == 0, sent.stdout[-8192:]
+            if sent.returncode != 0:
+                raise AssertionError(sent.stdout[-8192:])
             proc.wait(timeout=5)
-            assert proc.returncode == 0, log.read_bytes()[-8192:]
+            if proc.returncode != 0:
+                raise AssertionError(log.read_bytes()[-8192:])
             until(lambda: not socket_files(screen_dir), "GNU screen socket cleanup", 2)
             print("real GNU screen: second window, genuine wserv, harmless echo and cleanup PASS")
         finally:

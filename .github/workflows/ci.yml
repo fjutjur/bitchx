@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update
           # build-essential alone can leave an older GCC package on the runner.
-          sudo apt-get install -y build-essential gcc-13 clang libclang-rt-18-dev libncurses-dev libssl-dev pkg-config python3 openssl
+          sudo apt-get install -y build-essential gcc-13 clang libclang-rt-18-dev libncurses-dev libssl-dev pkg-config python3 openssl bzip2
 
       - name: Compiler
         run: ${{ matrix.compiler }} --version
@@ -55,15 +55,44 @@ jobs:
           sh ci/configure_check.sh
 
       - name: Configure and build
-        run: sh ci/build.sh
+        run: sh ci/build.sh --prefix="$RUNNER_TEMP/bitchx"
 
       - name: Check warning baseline
         run: python3 ci/warning_baseline.py check --compiler ${{ matrix.compiler }} build.log
 
       - name: Regression tests
-        # The command the README gives. BX_TEST_STRICT=1 would also fail
-        # the skips for translation tables that are not installed.
-        run: make check
+        # TRANSLATION_PATH is compiled into the client. Populate just the
+        # tables under the temporary prefix for the full-client checks.
+        run: |
+          make installtranslation
+          make check
+
+  ipv6-plugins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-13 libncurses-dev libssl-dev pkg-config python3 openssl bzip2
+
+      - name: Build with SSL, IPv6 and plugins
+        run: |
+          ./configure --with-ssl --enable-ipv6 --with-plugins --prefix="$RUNNER_TEMP/bitchx"
+          grep -q '^#define IPV6 1' include/defs.h
+          make -j2
+          make installtranslation
+
+      - name: Test IPv6, plugin writes and installation
+        # run.sh includes install_rules.py and sets its own fixture CFLAGS.
+        env:
+          PYTHONOPTIMIZE: "1"
+          BX_TEST_JOBS: "2"
+        run: |
+          python3 tests/plugin_writes.py .
+          CC="gcc -DNDEBUG" sh tests/run.sh
 
   sanitizers:
     runs-on: ubuntu-24.04
@@ -76,7 +105,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential gcc-13 libncurses-dev libssl-dev pkg-config python3 openssl
+          sudo apt-get install -y build-essential gcc-13 libncurses-dev libssl-dev pkg-config python3 openssl bzip2
 
       - name: Configure and build
         # ASan does not see what glibc's strlcpy() and strlcat() write;
@@ -84,8 +113,9 @@ jobs:
         run: |
           export ac_cv_func_strlcpy=no ac_cv_func_strlcat=no
           san='-fsanitize=address,undefined -fno-sanitize-recover=undefined'
-          CFLAGS="-g -O1 -fno-omit-frame-pointer $san" LDFLAGS="$san" sh ./configure --with-ssl --disable-hardening
+          CFLAGS="-g -O1 -fno-omit-frame-pointer $san" LDFLAGS="$san" sh ./configure --with-ssl --disable-hardening --prefix="$RUNNER_TEMP/bitchx"
           make -j"$(nproc)"
+          make installtranslation
 
       - name: Regression tests
         # By default three tests run at once for each CPU, as most of them

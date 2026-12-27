@@ -1,4 +1,5 @@
 /* Include the production handlers to test their static entry points. */
+#undef NDEBUG
 #include "../source/parse.c"
 #include <assert.h>
 

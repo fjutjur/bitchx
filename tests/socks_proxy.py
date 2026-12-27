@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import report
+from compat import report, require
 
 
 parser = argparse.ArgumentParser()
@@ -111,7 +111,7 @@ class Proxy:
             exact(conn, methods)
             conn.sendall(b"\x05\x00")
             head = exact(conn, 4)
-            assert head[:3] == b"\x05\x01\x00", head
+            require(head[:3] == b"\x05\x01\x00", head)
             address = exact(conn, {1: 4, 4: 16}[head[3]])
             port = int.from_bytes(exact(conn, 2), "big")
             self.requests.append((head[3], address, port))
@@ -185,14 +185,15 @@ class Client:
     def wait(self, marker, seconds=10):
         wait_for(lambda: marker in self.output or self.proc.poll() is not None,
                  seconds, marker.decode())
-        assert marker in self.output, self.output[-4000:].decode(errors="replace")
+        if marker not in self.output:
+            raise AssertionError(self.output[-4000:].decode(errors="replace"))
 
     def close(self):
         if self.proc.poll() is None:
             self.proc.kill()
         self.proc.wait()
-        assert b"ERROR: AddressSanitizer" not in self.output
-        assert b"runtime error:" not in self.output
+        require(b"ERROR: AddressSanitizer" not in self.output)
+        require(b"runtime error:" not in self.output)
 
 
 def run(name, family, server, proxy_mode, expect_types, irchost=None):
@@ -224,13 +225,13 @@ def run(name, family, server, proxy_mode, expect_types, irchost=None):
                          description=name + ": IRC through proxy")
                 client.wait(b"proxy gave a host name, port 6667")
                 for shown in (b"owned", b"evil", b"\x1b[2J", b"\x1b]0;"):
-                    assert shown not in client.output, (name, shown)
+                    require(shown not in client.output, (name, shown))
             elif proxy_mode == "stall":
                 client.wait(b"Unable to connect to port")
                 elapsed = time.monotonic() - started
                 # One CONNECT_TIMEOUT for SOCKS5 and SOCKS4 together, not two.
-                assert 1.8 < elapsed < 3.5, (name, elapsed)
-                assert 4 not in proxy.first_bytes, name + ": SOCKS4 tried after the deadline"
+                require(1.8 < elapsed < 3.5, (name, elapsed))
+                require(4 not in proxy.first_bytes, name + ": SOCKS4 tried after the deadline")
             elif proxy_mode == "unresolved":
                 client.wait(b"Unable to resolve SOCKS proxy host address")
                 for _ in range(5):
@@ -238,11 +239,11 @@ def run(name, family, server, proxy_mode, expect_types, irchost=None):
                 client.send("/echo socks-repeated")
                 client.wait(b"socks-repeated")
                 after = open_descriptors(client.proc.pid)
-                assert before is None or after <= before, (name, before, after)
+                require(before is None or after <= before, (name, before, after))
             elif proxy_mode == "ok":
                 wait_for(lambda: b"USER " in proxy.after or not dest.untouched(),
                          description=name + ": IRC through proxy")
-                assert b"USER " in proxy.after, name + ": destination was contacted directly"
+                require(b"USER " in proxy.after, name + ": destination was contacted directly")
             elif proxy_mode == "fail":
                 client.wait(b"server failed: Connection refused")
                 if family == socket.AF_INET6:
@@ -251,18 +252,18 @@ def run(name, family, server, proxy_mode, expect_types, irchost=None):
                 client.wait(b"Unable to connect to SOCKS5 proxy")
             client.wait(b"Unable to connect to port" if proxy_mode not in ("ok", "hostile") else b"Connecting to port")
             time.sleep(0.5)
-            assert dest.untouched(), name + ": destination was contacted directly"
+            require(dest.untouched(), name + ": destination was contacted directly")
             if proxy_mode in ("ok", "fail", "hostile"):
                 kind, address, port = proxy.requests[0]
-                assert kind in expect_types, (name, kind)
-                assert port == dest.port, (name, port, dest.port)
-                assert address == (b"\x7f\x00\x00\x01" if kind == 1 else bytes(15) + b"\x01"), address
+                require(kind in expect_types, (name, kind))
+                require(port == dest.port, (name, port, dest.port))
+                require(address == (b"\x7f\x00\x00\x01" if kind == 1 else bytes(15) + b"\x01"), address)
             if family == socket.AF_INET6 and proxy_mode == "fail":
-                assert 4 not in proxy.first_bytes, name + ": SOCKS4 tried for an IPv6 address"
+                require(4 not in proxy.first_bytes, name + ": SOCKS4 tried for an IPv6 address")
             if irchost:
                 expected = 2 if family == socket.AF_INET and proxy_mode == "fail" else 1
-                assert len(proxy.peers) == expected, (name, proxy.peers)
-                assert set(proxy.peers) == {irchost}, (name, proxy.peers)
+                require(len(proxy.peers) == expected, (name, proxy.peers))
+                require(set(proxy.peers) == {irchost}, (name, proxy.peers))
         finally:
             client.close()
             dest.listener.close()
@@ -291,7 +292,7 @@ def run_missing_host(name, family, server, expect_types):
             startup.wait(b"Unable to connect to port")
             startup.send("/echo socks-startup-checked")
             startup.wait(b"socks-startup-checked")
-            assert dest.untouched(), name + ": startup -S with BitchX.sav contacted destination directly"
+            require(dest.untouched(), name + ": startup -S with BitchX.sav contacted destination directly")
         finally:
             startup.close()
 
@@ -303,25 +304,25 @@ def run_missing_host(name, family, server, expect_types):
             client.send("/server " + target)
             client.wait(b"SOCKS proxy requested (-S) without SOCKS_HOST set")
             client.wait(b"Unable to connect to port")
-            assert dest.untouched(), name + ": interactive /server contacted destination directly"
+            require(dest.untouched(), name + ": interactive /server contacted destination directly")
             time.sleep(1.2)
             client.send(f"/set SOCKS_PORT {proxy.port}")
             client.send("/set SOCKS_HOST 127.0.0.1")
             client.send("/server " + target)
             wait_for(lambda: b"USER " in proxy.after or not dest.untouched(),
                      description=name + ": IRC through proxy once SOCKS_HOST is set")
-            assert b"USER " in proxy.after, name + ": proxy did not receive IRC traffic"
-            assert dest.untouched(), name + ": destination was contacted directly"
+            require(b"USER " in proxy.after, name + ": proxy did not receive IRC traffic")
+            require(dest.untouched(), name + ": destination was contacted directly")
             kind, address, port = proxy.requests[0]
-            assert kind in expect_types, (name, kind)
-            assert port == dest.port, (name, port, dest.port)
-            assert address == (b"\x7f\x00\x00\x01" if kind == 1 else bytes(15) + b"\x01"), address
+            require(kind in expect_types, (name, kind))
+            require(port == dest.port, (name, port, dest.port))
+            require(address == (b"\x7f\x00\x00\x01" if kind == 1 else bytes(15) + b"\x01"), address)
             client.send("/disconnect")
             client.send("/set -SOCKS_HOST")
             client.send("/server " + target)
             wait_for(lambda: client.output.count(b"SOCKS proxy requested (-S) without SOCKS_HOST set") >= 2,
                      description=name + ": /set -SOCKS_HOST does not disable -S")
-            assert dest.untouched(), name + ": /set -SOCKS_HOST allowed direct connection under -S"
+            require(dest.untouched(), name + ": /set -SOCKS_HOST allowed direct connection under -S")
         finally:
             client.close()
             dest.listener.close()

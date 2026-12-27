@@ -8,14 +8,17 @@ import socket
 import threading
 import time
 
+from compat import require
 from network_regression import Client  # consumes binary path
 
 
 def wait_output(c, needle, timeout=8):
     end = time.monotonic() + timeout
     while needle not in c.output:
-        assert c.process.poll() is None, c.output[-2500:]
-        assert time.monotonic() < end, (needle, c.output[-1500:].decode(errors="replace"))
+        if c.process.poll() is not None:
+            raise AssertionError(c.output[-2500:])
+        if time.monotonic() >= end:
+            raise AssertionError((needle, c.output[-1500:].decode(errors="replace")))
         time.sleep(0.02)
 
 
@@ -62,7 +65,7 @@ class FtpServer(threading.Thread):
             elif verb == b'port':
                 n = [int(x) for x in line.split()[1].split(b',')]
                 data_address = ('.'.join(map(str, n[:4])), n[4] * 256 + n[5])
-                assert data_address[0] == '127.0.0.1', data_address
+                require(data_address[0] == '127.0.0.1', data_address)
                 control.sendall(b'200 PORT ok\r\n')
             elif verb == b'retr':
                 data = socket.create_connection(data_address, timeout=8)
@@ -97,24 +100,28 @@ def check(name, fault=None):
         wait_output(c, b'logged in')
         c.barrier('login')
         c.command('/msg -127.0.0.1 get ' + name)
-        assert server.retrieved.wait(8), (server.error, c.output[-1500:])
+        if not server.retrieved.wait(8):
+            raise AssertionError((server.error, c.output[-1500:]))
         c.barrier('after-transfer')
-        assert server.error is None, server.error
-        assert server.data_closed_by_client
+        require(server.error is None, server.error)
+        require(server.data_closed_by_client)
         data = (c.path / name).read_bytes()
         failed = b'write to local file failed' in c.output
         if fault in ('zero', 'enospc'):
             # Nothing could be stored, and the user is told so.
-            assert data == b'' and failed, (name, data, c.output[-1500:])
+            if not (data == b'' and failed):
+                raise AssertionError((name, data, c.output[-1500:]))
         else:
             # A short or interrupted write is finished, not dropped.
-            assert data == b'abc' and not failed, (name, data, c.output[-1500:])
+            if not (data == b'abc' and not failed):
+                raise AssertionError((name, data, c.output[-1500:]))
         print(name, 'PASS', flush=True)
     finally:
         c.close()
-        assert c.process.returncode == 0, c.output[-2500:]
-        assert b'ERROR: AddressSanitizer' not in c.output
-        assert b'runtime error:' not in c.output
+        if c.process.returncode != 0:
+            raise AssertionError(c.output[-2500:])
+        require(b'ERROR: AddressSanitizer' not in c.output)
+        require(b'runtime error:' not in c.output)
 
 
 def check_hook_reuse():
@@ -142,17 +149,20 @@ def check_hook_reuse():
         wait_output(c, b'logged in')
         c.barrier('hook-login')
         c.command('/msg -127.0.0.1 get ftp-hook.bin')
-        assert server.retrieved.wait(8), (server.error, c.output[-1500:])
+        if not server.retrieved.wait(8):
+            raise AssertionError((server.error, c.output[-1500:]))
         wait_output(c, b'HOOK-FDS')
         c.barrier('hook-ran')
-        assert server.error is None, server.error
-        assert server.data_closed_by_client
-        assert (c.path / 'ftp-hook.bin').read_bytes() == b''
-        assert c.output.count(b'HOOK-FDS') == 1, c.output[-1500:]
+        require(server.error is None, server.error)
+        require(server.data_closed_by_client)
+        require((c.path / 'ftp-hook.bin').read_bytes() == b'')
+        if c.output.count(b'HOOK-FDS') != 1:
+            raise AssertionError(c.output[-1500:])
         fds = re.search(rb'HOOK-FDS (-?\d+) (-?\d+) (-?\d+)', c.output)
-        assert fds, c.output[-1500:]
+        if not fds:
+            raise AssertionError(c.output[-1500:])
         fds = [int(fd) for fd in fds.groups()]
-        assert min(fds) > 0, fds
+        require(min(fds) > 0, fds)
         for _ in fds:
             peer, _ = others.accept()
             peer.settimeout(0.5)
@@ -170,16 +180,17 @@ def check_hook_reuse():
         c.barrier('hook-closed')
         for peer in peers:
             peer.settimeout(8)
-            assert peer.recv(1) == b'', fds
+            require(peer.recv(1) == b'', fds)
         print('ftp-hook.bin PASS', flush=True)
     finally:
         for peer in peers:
             peer.close()
         others.close()
         c.close()
-        assert c.process.returncode == 0, c.output[-2500:]
-        assert b'ERROR: AddressSanitizer' not in c.output
-        assert b'runtime error:' not in c.output
+        if c.process.returncode != 0:
+            raise AssertionError(c.output[-2500:])
+        require(b'ERROR: AddressSanitizer' not in c.output)
+        require(b'runtime error:' not in c.output)
 
 
 check('ftp-normal.bin')

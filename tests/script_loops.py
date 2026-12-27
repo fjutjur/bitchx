@@ -24,7 +24,8 @@ PASSES = 200000
 PAD = " " * 256
 WHILE_COND = f"lcount <{PAD}{PASSES}"
 UNTIL_COND = f"lcount =={PAD}0"
-assert min(len(WHILE_COND), len(UNTIL_COND)) * PASSES > 6 * STACK
+if min(len(WHILE_COND), len(UNTIL_COND)) * PASSES <= 6 * STACK:
+    raise AssertionError
 
 
 def limit_stack():

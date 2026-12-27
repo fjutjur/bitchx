@@ -32,7 +32,8 @@ HUGE = 9000000
 # twice as much, does not.  A smaller inherited limit only makes the old
 # code fail sooner.
 QUOTED = 5000000
-assert QUOTED < STACK < 2 * QUOTED
+if not (QUOTED < STACK < 2 * QUOTED):
+    raise AssertionError
 
 
 def quote(text, chars):

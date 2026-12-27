@@ -31,7 +31,8 @@ class RecordPeer:
             except ssl.SSLWantReadError:
                 self.flush()
                 data = self.conn.recv(16384)
-                assert data, "client closed during TLS operation"
+                if not data:
+                    raise AssertionError("client closed during TLS operation")
                 self.incoming.write(data)
 
     def flush(self):
@@ -93,15 +94,19 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-pending-") as directory:
         received = b""
         while b"USER " not in received:
             chunk = conn.recv(4096)
-            assert chunk, "client closed before registration"
+            if not chunk:
+                raise AssertionError("client closed before registration")
             received += chunk
         # 8192 < payload < 16384: bigger than MyIO, smaller than a TLS record.
         payload = (b":localhost 001 review :Welcome\r\n"
                    b":localhost 376 review :End of MOTD\r\n")
         payload += (b":localhost NOTICE review :" + b"A" * 100 + b"\r\n") * 91
         payload += b"PING :buffered-probe\r\n"
-        assert 8192 < len(payload) < 16384
-        assert conn.send(payload) == len(payload)
+        if not (8192 < len(payload) < 16384):
+            raise AssertionError(f"unexpected record length {len(payload)}")
+        sent = conn.send(payload)
+        if sent != len(payload):
+            raise AssertionError(f"sent {sent} of {len(payload)} bytes")
         received = b""
         deadline = time.monotonic() + 5
         while b"PONG buffered-probe\r\n" not in received:
@@ -110,7 +115,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-pending-") as directory:
                 chunk = conn.recv(4096)
             except TimeoutError as exc:
                 raise AssertionError("OpenSSL-buffered PING was stranded until more traffic") from exc
-            assert chunk, "client closed while draining TLS record"
+            if not chunk:
+                raise AssertionError("client closed while draining TLS record")
             received += chunk
         # With only one encrypted byte readable, SSL_read must yield to stdin.
         conn.tls.write(b":localhost NOTICE review :fragment-delivered\r\n")
@@ -124,17 +130,21 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-pending-") as directory:
             time.sleep(0.01)
         responsive = b"fragment-responsive" in output
         conn.conn.sendall(encrypted[1:])
-        assert responsive, "partial TLS record froze the client interface"
+        if not responsive:
+            raise AssertionError("partial TLS record froze the client interface")
         deadline = time.monotonic() + 3
         while b"fragment-delivered" not in output and time.monotonic() < deadline:
             time.sleep(0.01)
-        assert b"fragment-delivered" in output, "TLS record was not resumed after its remainder arrived"
+        if b"fragment-delivered" not in output:
+            raise AssertionError("TLS record was not resumed after its remainder arrived")
         proc.stdin.write(b"/quit\n")
         proc.stdin.flush()
         proc.wait(timeout=5)
         reader.join(2)
-        assert proc.returncode == 0, output.decode(errors="replace")
-        assert b"runtime error:" not in output and b"ERROR: AddressSanitizer" not in output
+        if proc.returncode != 0:
+            raise AssertionError(output.decode(errors="replace"))
+        if b"runtime error:" in output or b"ERROR: AddressSanitizer" in output:
+            raise AssertionError(output[-3000:])
         print("TLS pending plaintext and fragmented-record responsiveness: PASS")
     finally:
         if proc.poll() is None:

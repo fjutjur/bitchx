@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import report
+from compat import report, require
 
 
 parser = argparse.ArgumentParser()
@@ -103,7 +103,8 @@ class Client:
         marker = marker.encode()
         wait_for(lambda: marker in self.output or self.proc.poll() is not None,
                  description=marker.decode())
-        assert marker in self.output, self.output[-4000:].decode(errors="replace")
+        if marker not in self.output:
+            raise AssertionError(self.output[-4000:].decode(errors="replace"))
 
     def echo(self, marker):
         self.send(f"/echo bind-{marker}")
@@ -113,8 +114,8 @@ class Client:
         if self.proc.poll() is None:
             self.proc.kill()
         self.proc.wait()
-        assert b"ERROR: AddressSanitizer" not in self.output
-        assert b"runtime error:" not in self.output
+        require(b"ERROR: AddressSanitizer" not in self.output)
+        require(b"runtime error:" not in self.output)
 
 
 def refused(root, name, irchost, hostname=None, socks=False):
@@ -135,8 +136,9 @@ def refused(root, name, irchost, hostname=None, socks=False):
         client.wait(f"Unable to connect to port {server.port}")
         client.echo("done")
         time.sleep(0.3)
-        assert not server.sources, (name, server.sources)
-        assert not proxy or not proxy.sources, (name, proxy.sources)
+        require(not server.sources, (name, server.sources))
+        if proxy:
+            require(not proxy.sources, (name, proxy.sources))
     finally:
         client.close()
         server.listener.close()
@@ -162,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-bind-") as td:
         client = Client(root / "bound", "127.0.0.2")
         client.send(f"/server 127.0.0.1:{server.port}")
         wait_for(lambda: server.sources, description="connection from 127.0.0.2")
-        assert server.sources[0] == "127.0.0.2", server.sources
+        require(server.sources[0] == "127.0.0.2", server.sources)
         client.close()
         server.listener.close()
         print("PASS the chosen local address is the one the server sees")

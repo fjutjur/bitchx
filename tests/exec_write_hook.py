@@ -25,6 +25,7 @@ import subprocess
 import tempfile
 import time
 
+from compat import require
 from network_regression import Client  # consumes binary path
 
 
@@ -44,22 +45,24 @@ def compile_closer():
 def wait_since(c, start, needle, timeout=8):
     end = time.monotonic() + timeout
     while needle not in c.output[start:]:
-        assert c.process.poll() is None, c.output[-2500:]
-        assert time.monotonic() < end, c.output[start:]
+        if c.process.poll() is not None:
+            raise AssertionError(c.output[-2500:])
+        if time.monotonic() >= end:
+            raise AssertionError(c.output[start:])
         time.sleep(0.02)
 
 
 def assert_real_diagnostic(chunk, echoed):
     # The confirmation is "On WINDOW from ...".  The diagnostic is
     # "Unable to write to process N: <errno>".
-    assert b"HOOK-SAW" in chunk, chunk
-    assert b"Unable to write to process" in chunk, chunk
-    assert b"On WINDOW from" not in chunk, chunk
-    assert b":" in chunk, chunk
+    require(b"HOOK-SAW" in chunk, chunk)
+    require(b"Unable to write to process" in chunk, chunk)
+    require(b"On WINDOW from" not in chunk, chunk)
+    require(b":" in chunk, chunk)
     if echoed:
-        assert b"lost-text" in chunk, chunk
+        require(b"lost-text" in chunk, chunk)
     else:
-        assert b"lost-text" not in chunk, chunk
+        require(b"lost-text" not in chunk, chunk)
 
 
 work, exe = compile_closer()
@@ -90,6 +93,8 @@ try:
 finally:
     c.close()
     shutil.rmtree(work, ignore_errors=True)
-    assert b"ERROR: AddressSanitizer" not in c.output, c.output[-4000:]
-    assert b"runtime error:" not in c.output
-    assert c.process.returncode == 0, c.output[-2500:]
+    if b"ERROR: AddressSanitizer" in c.output:
+        raise AssertionError(c.output[-4000:])
+    require(b"runtime error:" not in c.output)
+    if c.process.returncode != 0:
+        raise AssertionError(c.output[-2500:])

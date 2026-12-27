@@ -21,7 +21,7 @@ import threading
 import time
 import fcntl
 
-from compat import cpu_seconds, own_port
+from compat import cpu_seconds, own_port, require
 
 
 parser = argparse.ArgumentParser()
@@ -71,7 +71,8 @@ class Client:
         marker = marker if isinstance(marker, bytes) else marker.encode()
         wait_for(lambda: marker in self.output or self.proc.poll() is not None,
                  seconds, marker.decode(errors="replace"))
-        assert marker in self.output, self.output[-6000:].decode(errors="replace")
+        if marker not in self.output:
+            raise AssertionError(self.output[-6000:].decode(errors="replace"))
 
     def echo(self, marker):
         self.send(f"/echo nb-{marker}")
@@ -87,9 +88,10 @@ class Client:
                 self.proc.wait()
                 raise AssertionError("/quit stalled")
         self.reader.join(2)
-        assert self.proc.returncode == 0, self.output[-6000:].decode(errors="replace")
-        assert b"ERROR: AddressSanitizer" not in self.output
-        assert b"runtime error:" not in self.output
+        if self.proc.returncode != 0:
+            raise AssertionError(self.output[-6000:].decode(errors="replace"))
+        require(b"ERROR: AddressSanitizer" not in self.output)
+        require(b"runtime error:" not in self.output)
         self.proc.stdin.close()
         self.proc.stdout.close()
 
@@ -147,9 +149,10 @@ class TtyClient(Client):
                 self.proc.wait()
                 raise AssertionError("/quit stalled")
         self.reader.join(2)
-        assert self.proc.returncode == 0, self.output[-6000:].decode(errors="replace")
-        assert b"ERROR: AddressSanitizer" not in self.output
-        assert b"runtime error:" not in self.output
+        if self.proc.returncode != 0:
+            raise AssertionError(self.output[-6000:].decode(errors="replace"))
+        require(b"ERROR: AddressSanitizer" not in self.output)
+        require(b"runtime error:" not in self.output)
         os.close(self.master)
 
     def kill(self):
@@ -222,7 +225,7 @@ class Peer:
             self.done.set()
 
     def send(self, line):
-        assert self.conn and self.registered.is_set()
+        require(self.conn and self.registered.is_set())
         self.conn.sendall(line)
 
     def close(self):
@@ -235,7 +238,7 @@ class Peer:
                 pass
         self.listener.close()
         self.thread.join(8)
-        assert not self.thread.is_alive(), "peer thread stalled"
+        require(not self.thread.is_alive(), "peer thread stalled")
 
 
 class Pending:
@@ -250,12 +253,13 @@ class Pending:
             sock = socket.socket()
             sock.setblocking(False)
             result = sock.connect_ex(("127.0.0.1", self.port))
-            assert result in (0, errno.EINPROGRESS, errno.EALREADY)
+            require(result in (0, errno.EINPROGRESS, errno.EALREADY), result)
             self.fillers.append(sock)
         probe = socket.socket()
         probe.setblocking(False)
-        assert probe.connect_ex(("127.0.0.1", self.port)) == errno.EINPROGRESS
-        assert not select.select([], [probe], [], 0.25)[1], "accept queue was not full"
+        result = probe.connect_ex(("127.0.0.1", self.port))
+        require(result == errno.EINPROGRESS, result)
+        require(not select.select([], [probe], [], 0.25)[1], "accept queue was not full")
         self.fillers.append(probe)
 
     def close(self):
@@ -327,16 +331,16 @@ def case_refused_silent_closed(root):
         c.wait(f"Unable to connect to port {port}", 3)
         before = cpu_seconds(c.proc.pid)
         time.sleep(0.4)
-        assert cpu_seconds(c.proc.pid) - before < 0.25, "refused socket kept the event loop busy"
+        require(cpu_seconds(c.proc.pid) - before < 0.25, "refused socket kept the event loop busy")
         c.echo("refused-responsive")
         for mode in ("silent", "close"):
             p = Peer(mode=mode)
             c.send("/set connect_timeout 2")
             c.send(f"/server +127.0.0.1:{p.port}")
-            assert p.accepted.wait(6), mode
+            require(p.accepted.wait(6), mode)
             c.echo(f"{mode}-responsive")
             if mode == "close":
-                assert p.done.wait(3), "closing peer did not close"
+                require(p.done.wait(3), "closing peer did not close")
             p.close()
         print("PASS refused, silent and immediate-close peers keep input responsive")
     finally:
@@ -351,7 +355,8 @@ def case_refused_hook(root):
         c.send('/^on ^window "*Unable to connect to port*" '
                f'{{disconnect 1;server -delete 1;server 127.0.0.1:{replacement.port}}}')
         c.send(f"/server 127.0.0.1:{refused}")
-        assert replacement.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        if not replacement.registered.wait(6):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
         replacement.send(b"PING :after-refused-hook\r\n")
         wait_for(lambda: b"PONG after-refused-hook" in replacement.data, 3,
                  "replacement server PONG")
@@ -376,8 +381,9 @@ def case_pending_timeout(root):
         c.echo("pending-responsive")
         before = cpu_seconds(c.proc.pid)
         time.sleep(0.4)
-        assert cpu_seconds(c.proc.pid) - before < 0.25, "pending socket kept the event loop busy"
-        assert fallback.registered.wait(9), c.output[-6000:].decode(errors="replace")
+        require(cpu_seconds(c.proc.pid) - before < 0.25, "pending socket kept the event loop busy")
+        if not fallback.registered.wait(9):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
         print("PASS pending TCP connect stays responsive and fails over at CONNECT_TIMEOUT")
     finally:
         c.close()
@@ -395,7 +401,8 @@ def case_pending_commands(root):
         c.send(f"/server +127.0.0.1:{pending.port}")
         c.echo("repeat-responsive")
         c.send(f"/server 127.0.0.1:{other.port}")
-        assert other.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        if not other.registered.wait(6):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
         c.echo("switch-responsive")
         c.send("/disconnect 1")
         c.echo("disconnect-responsive")
@@ -411,12 +418,14 @@ def case_two_servers(root):
     c = Client(root / "two-servers")
     try:
         c.send(f"/server +127.0.0.1:{connected.port}")
-        assert connected.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        if not connected.registered.wait(6):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
         c.send("/window new")
         c.echo("second-window")
         c.send(f"/window server 127.0.0.1:{pending.port}")
         c.wait(f"Connecting to port {pending.port}")
-        assert not connected.done.is_set(), (connected.error, c.output[-6000:])
+        if connected.done.is_set():
+            raise AssertionError((connected.error, c.output[-6000:]))
         connected.send(b"PING :while-pending\r\n")
         wait_for(lambda: b"PONG while-pending" in connected.data, 4,
                  "PONG on connected server while another connect is pending")
@@ -453,7 +462,8 @@ def case_status_hook_deletes_tls_target(root):
             pass
         conn.close()
         # The entry is still TLS: a handshake, never a plaintext NICK or USER.
-        assert data.startswith(b"\x16") and b"USER " not in data, data[:200]
+        if not data.startswith(b"\x16") or b"USER " in data:
+            raise AssertionError(data[:200])
         c.echo("status-hook-done")
         print("PASS a status hook cannot turn a connecting TLS server into plaintext")
     finally:
@@ -472,7 +482,8 @@ def case_status_hook_pauses(root):
         c.send("/^on ^STATUS_UPDATE * {if (armed) {@armed = 0;pause 0.1}}")
         c.echo("status-pause-ready")
         c.send(f"/server +127.0.0.1:{peer.port}")
-        assert peer.registered.wait(6), c.output[-3000:].decode(errors="replace")
+        if not peer.registered.wait(6):
+            raise AssertionError(c.output[-3000:].decode(errors="replace"))
         c.echo("status-pause-done")
         print("PASS a status hook that waits does not expire a pending connect")
     finally:
@@ -488,14 +499,16 @@ def case_delete_shifts_pending_change(root):
     c = Client(root / "delete-shift")
     try:
         c.send(f"/server 127.0.0.1:{old.port}")
-        assert old.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        if not old.registered.wait(6):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
         c.send(f"/server 127.0.0.1:{late.port}")
         c.wait(f"Connecting to port {late.port}")
         c.send("/server -delete 0")
         c.wait("Deleting server [0]")
         late.release()
-        assert late.registered.wait(10), c.output[-6000:].decode(errors="replace")
-        assert old.done.wait(5), "the old server was not closed when the new one connected"
+        if not late.registered.wait(10):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
+        require(old.done.wait(5), "the old server was not closed when the new one connected")
         c.echo("delete-shift-done")
         print("PASS deleting an earlier entry keeps a pending change's old server")
     finally:
@@ -529,9 +542,9 @@ def case_pending_detach_rejected(root):
         c.send("/detach")
         c.wait("Native detach is unavailable; run BitchX inside tmux or screen.")
         c.echo("detach-rejected-responsive")
-        assert c.proc.pid == pid and c.proc.poll() is None
-        assert not (home / ".BitchX" / "screens").exists()
-        assert not (home / ".BitchX" / "pid.review").exists()
+        require(c.proc.pid == pid and c.proc.poll() is None)
+        require(not (home / ".BitchX" / "screens").exists())
+        require(not (home / ".BitchX" / "pid.review").exists())
         print("PASS /detach is rejected and input continues during pending TCP connect")
     finally:
         c.close()
@@ -583,7 +596,7 @@ class ReconnectPeer:
     def close(self):
         self.listener.close()
         self.thread.join(8)
-        assert not self.thread.is_alive(), "reconnect peer stalled"
+        require(not self.thread.is_alive(), "reconnect peer stalled")
 
 
 def case_reconnect(root):
@@ -594,8 +607,9 @@ def case_reconnect(root):
             c.send("/set connect_delay 0")
             c.send("/set max_server_reconnect 3")
             c.send(f"/server 127.0.0.1:{p.port}")
-            assert p.second.wait(7), (mode, c.output[-6000:])
-            assert all(b"USER " in wire for wire in p.received)
+            if not p.second.wait(7):
+                raise AssertionError((mode, c.output[-6000:]))
+            require(all(b"USER " in wire for wire in p.received))
             print(f"PASS reconnect after {mode}")
         finally:
             c.close()
@@ -609,7 +623,8 @@ def case_connect_hooks(root):
         c.send(f'/^on ^connect "127.0.0.1 {first.port} *" '
                f'{{server 127.0.0.1:{second.port}}}')
         c.send(f"/server 127.0.0.1:{first.port}")
-        assert second.registered.wait(7), c.output[-6000:].decode(errors="replace")
+        if not second.registered.wait(7):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
         c.echo("connect-hook-survived")
         print("PASS CONNECT hook can switch servers during registration")
     finally:
@@ -625,9 +640,11 @@ def case_disconnect_hook(root):
         c.send('/^on ^disconnect "Killed by *" '
                f'{{server 127.0.0.1:{second.port}}}')
         c.send(f"/server 127.0.0.1:{first.port}")
-        assert first.registered.wait(6), c.output[-6000:].decode(errors="replace")
+        if not first.registered.wait(6):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
         first.send(b":localhost KILL review :hook test\r\n")
-        assert second.registered.wait(7), c.output[-6000:].decode(errors="replace")
+        if not second.registered.wait(7):
+            raise AssertionError(c.output[-6000:].decode(errors="replace"))
         c.echo("disconnect-hook-survived")
         print("PASS DISCONNECT hook can switch servers during KILL")
     finally:
@@ -645,16 +662,17 @@ def case_plus_tls_refusal_keeps_plain(root):
         c.send("/set connect_delay 0")
         c.send("/set max_server_reconnect 3")
         c.send(f"/server 127.0.0.1:{plain.port}")
-        assert plain.registered.wait(6), c.output[-6000:]
+        if not plain.registered.wait(6):
+            raise AssertionError(c.output[-6000:])
         c.send(f"/server -SSL +127.0.0.1:{rejected.port}:secret")
         if args.without_ssl:
             c.wait(b"built without TLS")
-            assert not rejected.accepted.is_set()
+            require(not rejected.accepted.is_set())
         else:
             c.wait(f"TLS: refusing 127.0.0.1:{rejected.port}: ".encode())
-            assert rejected.accepted.wait(6)
-            assert not rejected.data, rejected.data
-        assert not plain.done.is_set(), "TLS refusal closed the existing plaintext server"
+            require(rejected.accepted.wait(6))
+            require(not rejected.data, rejected.data)
+        require(not plain.done.is_set(), "TLS refusal closed the existing plaintext server")
         plain.send(b"PING :after-tls-refusal\r\n")
         wait_for(lambda: b"PONG after-tls-refusal" in plain.data, 3,
                  "plaintext PONG after TLS refusal")
@@ -662,7 +680,8 @@ def case_plus_tls_refusal_keeps_plain(root):
         plain.close()
         restarted = Peer(port=port)
         try:
-            assert restarted.registered.wait(7), c.output[-6000:]
+            if not restarted.registered.wait(7):
+                raise AssertionError(c.output[-6000:])
             print("PASS /server -SSL +refused keeps plaintext server and reconnects after restart")
         finally:
             restarted.close()
@@ -678,15 +697,17 @@ def case_pending_window_order(root):
     c = Client(root / "pending-order", cert=cert)
     try:
         c.send(f"/server -SSL +127.0.0.1:{slow.port}")
-        assert slow.handshake_started.wait(5), c.output[-6000:]
+        if not slow.handshake_started.wait(5):
+            raise AssertionError(c.output[-6000:])
         c.send(f"/server +127.0.0.1:{fast.port}")
-        assert fast.registered.wait(6), c.output[-6000:]
+        if not fast.registered.wait(6):
+            raise AssertionError(c.output[-6000:])
         slow.gate.set()
-        assert slow.done.wait(5), "superseded TLS handshake was left open"
+        require(slow.done.wait(5), "superseded TLS handshake was left open")
         c.send("/quote PING :newer-request-wins")
         wait_for(lambda: b"PING :newer-request-wins" in fast.data, 3,
                  "newer server receives current-window command")
-        assert not slow.registered.is_set(), "superseded TLS server registered"
+        require(not slow.registered.is_set(), "superseded TLS server registered")
         print("PASS newer /server + request cancels older pending same-window connect")
     finally:
         c.close()
@@ -700,17 +721,20 @@ def case_repeat_pending_tls(root):
     c = Client(root / "repeat-pending-tls", cert=cert)
     try:
         c.send(f"/server 127.0.0.1:{old.port}")
-        assert old.registered.wait(6), c.output[-6000:]
+        if not old.registered.wait(6):
+            raise AssertionError(c.output[-6000:])
         c.send(f"/server -SSL +127.0.0.1:{slow.port}")
-        assert slow.handshake_started.wait(5), c.output[-6000:]
+        if not slow.handshake_started.wait(5):
+            raise AssertionError(c.output[-6000:])
         c.send(f"/server -SSL +127.0.0.1:{slow.port}")
         c.echo("repeat-tls-responsive")
-        assert not old.done.is_set(), "repeated pending TLS request stole the old window"
+        require(not old.done.is_set(), "repeated pending TLS request stole the old window")
         old.send(b"PING :repeat-tls-pending\r\n")
         wait_for(lambda: b"PONG repeat-tls-pending" in old.data, 3,
                  "old server PONG while TLS handshake is pending")
         slow.gate.set()
-        assert slow.registered.wait(6), c.output[-6000:]
+        if not slow.registered.wait(6):
+            raise AssertionError(c.output[-6000:])
         print("PASS repeated /server +TLS does not move window before verification")
     finally:
         c.close()
@@ -727,13 +751,16 @@ def case_independent_windows(root):
         c.send("/window goto 1")
         c.echo("window-one")
         c.send(f"/window server 127.0.0.1:+{slow.port}")
-        assert slow.handshake_started.wait(5), c.output[-6000:]
+        if not slow.handshake_started.wait(5):
+            raise AssertionError(c.output[-6000:])
         c.send("/window goto 2")
         c.echo("window-two")
         c.send(f"/server +127.0.0.1:{fast.port}")
-        assert fast.registered.wait(6), c.output[-6000:]
+        if not fast.registered.wait(6):
+            raise AssertionError(c.output[-6000:])
         slow.gate.set()
-        assert slow.registered.wait(6), c.output[-6000:]
+        if not slow.registered.wait(6):
+            raise AssertionError(c.output[-6000:])
         c.send("/quote PING :window-two")
         wait_for(lambda: b"PING :window-two" in fast.data, 3,
                  "window two remains on fast server")
@@ -768,13 +795,13 @@ def case_tls(root):
         try:
             c.send("/set connect_timeout 2")
             c.send(f"/server 127.0.0.1:+{p.port}:secret")
-            assert p.accepted.wait(6), mode
+            require(p.accepted.wait(6), mode)
             c.echo(f"tls-{mode}-responsive")
             if mode == "tls-stall":
-                assert p.done.wait(7), "stalled TLS handshake did not time out"
+                require(p.done.wait(7), "stalled TLS handshake did not time out")
             else:
-                assert p.done.wait(4)
-            assert b"PASS secret" not in p.data and b"USER " not in p.data
+                require(p.done.wait(4))
+            require(b"PASS secret" not in p.data and b"USER " not in p.data)
         finally:
             c.close()
             p.close()
@@ -786,11 +813,12 @@ def case_tls(root):
         try:
             c.send(f"/server 127.0.0.1:+{p.port}:secret")
             if trusted:
-                assert p.registered.wait(6), (p.error, c.output[-6000:])
-                assert b"PASS secret" in p.data
+                if not p.registered.wait(6):
+                    raise AssertionError((p.error, c.output[-6000:]))
+                require(b"PASS secret" in p.data)
             else:
                 c.wait(f"TLS: refusing 127.0.0.1:{p.port}: ".encode())
-                assert not p.data
+                require(not p.data)
         finally:
             c.close()
             p.close()
@@ -806,8 +834,9 @@ def case_tls(root):
     c = Client(pin_home)
     try:
         c.send(f"/server 127.0.0.1:+{p.port}:pinned-secret")
-        assert p.registered.wait(6), (p.error, c.output[-6000:])
-        assert b"PASS pinned-secret" in p.data
+        if not p.registered.wait(6):
+            raise AssertionError((p.error, c.output[-6000:]))
+        require(b"PASS pinned-secret" in p.data)
         print("PASS pinned self-signed TLS peer registers after verification")
     finally:
         c.close()

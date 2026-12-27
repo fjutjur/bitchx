@@ -4,6 +4,7 @@
  * or written.  The production function is static, so help.c is included
  * here; the rest of the client is reached through the function table.
  */
+#undef NDEBUG
 #include "../source/help.c"
 #include <assert.h>
 

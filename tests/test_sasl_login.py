@@ -149,8 +149,8 @@ class Client:
         os.write(self.master, text.encode() + b"\n")
 
     def wait(self, marker, seconds=8):
-        assert self.pump(lambda: marker in self.output[self.mark:], seconds), \
-            (marker, bytes(self.output[self.mark:]))
+        if not self.pump(lambda: marker in self.output[self.mark:], seconds):
+            raise AssertionError((marker, bytes(self.output[self.mark:])))
 
     def command(self, text, marker):
         self.type(text)

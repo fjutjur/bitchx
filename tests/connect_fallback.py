@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 
-from compat import client_preload, compiler, preload_libs, report
+from compat import client_preload, compiler, preload_libs, report, require
 
 
 parser = argparse.ArgumentParser()
@@ -91,7 +91,8 @@ class Client:
         marker = marker.encode()
         wait_for(lambda: marker in self.output or self.proc.poll() is not None,
                  seconds, marker.decode())
-        assert marker in self.output, self.text()
+        if marker not in self.output:
+            raise AssertionError(self.text())
 
     def echo(self, marker):
         self.send(f"/echo fb-{marker}")
@@ -110,9 +111,10 @@ class Client:
                 self.proc.wait()
                 raise AssertionError("/quit stalled")
         self.reader.join(2)
-        assert self.proc.returncode == 0, self.text()
-        assert b"ERROR: AddressSanitizer" not in self.output
-        assert b"runtime error:" not in self.output
+        if self.proc.returncode != 0:
+            raise AssertionError(self.text())
+        require(b"ERROR: AddressSanitizer" not in self.output)
+        require(b"runtime error:" not in self.output)
 
 
 class Peer:
@@ -166,12 +168,14 @@ class Silent:
         for _ in range(8):
             sock = socket.socket(socket.AF_INET6)
             sock.setblocking(False)
-            assert sock.connect_ex(("::1", port)) in (0, errno.EINPROGRESS, errno.EALREADY)
+            result = sock.connect_ex(("::1", port))
+            require(result in (0, errno.EINPROGRESS, errno.EALREADY), result)
             self.fillers.append(sock)
         probe = socket.socket(socket.AF_INET6)
         probe.setblocking(False)
-        assert probe.connect_ex(("::1", port)) == errno.EINPROGRESS
-        assert not select.select([], [probe], [], 0.25)[1], "accept queue was not full"
+        result = probe.connect_ex(("::1", port))
+        require(result == errno.EINPROGRESS, result)
+        require(not select.select([], [probe], [], 0.25)[1], "accept queue was not full")
         self.fillers.append(probe)
 
     def close(self):
@@ -259,9 +263,11 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
     peer = Peer()
     c = Client(root / "refused", preload)
     c.send(f"/server fallback.test:{peer.port}")
-    assert peer.registered.wait(8), c.text()
+    if not peer.registered.wait(8):
+        raise AssertionError(c.text())
     c.wait("Welcome")
-    assert b"Unable to connect" not in c.output, c.text()
+    if b"Unable to connect" in c.output:
+        raise AssertionError(c.text())
     c.close()
     peer.close()
     print("PASS name with ::1 and 127.0.0.1 reaches a server that listens on 127.0.0.1 only")
@@ -276,10 +282,13 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
     if not args.blocking:
         c.wait(f"Connecting to port {peer.port}")
         c.echo("pending-responsive")
-    assert not peer.accepted.wait(1.5), "127.0.0.1 was tried before ::1 had its share"
-    assert peer.registered.wait(4), c.text()
-    assert 2.5 < time.monotonic() - start < 5.5, time.monotonic() - start
-    assert b"Unable to connect" not in c.output, c.text()
+    require(not peer.accepted.wait(1.5), "127.0.0.1 was tried before ::1 had its share")
+    if not peer.registered.wait(4):
+        raise AssertionError(c.text())
+    if not (2.5 < time.monotonic() - start < 5.5):
+        raise AssertionError(time.monotonic() - start)
+    if b"Unable to connect" in c.output:
+        raise AssertionError(c.text())
     c.close()
     peer.close()
     silent.close()
@@ -291,8 +300,10 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
     c = Client(root / "short", preload)
     c.send("/set connect_timeout 1")
     c.send(f"/server fallback.test:{peer.port}")
-    assert peer.registered.wait(4), c.text()
-    assert b"Unable to connect" not in c.output, c.text()
+    if not peer.registered.wait(4):
+        raise AssertionError(c.text())
+    if b"Unable to connect" in c.output:
+        raise AssertionError(c.text())
     c.close()
     peer.close()
     silent.close()
@@ -309,8 +320,10 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
         c.wait(f"Connecting to port {peer.port}")
         c.send("/server -DELETE 0")
         c.echo("deleted")
-        assert peer.registered.wait(5), c.text()
-        assert b"Unable to connect" not in c.output, c.text()
+        if not peer.registered.wait(5):
+            raise AssertionError(c.text())
+        if b"Unable to connect" in c.output:
+            raise AssertionError(c.text())
         c.close()
         peer.close()
         silent.close()
@@ -324,7 +337,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
     c.send(f"/server fallback.test:{port}")
     c.wait(f"Unable to connect to port {port} of server fallback.test: Connection refused")
     c.echo("closed-done")
-    assert c.output.count(b"Unable to connect to port") == 1, c.text()
+    if c.output.count(b"Unable to connect to port") != 1:
+        raise AssertionError(c.text())
     c.close()
     print("PASS refusal on every address is one failed attempt")
 
@@ -346,9 +360,11 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
         start = time.monotonic()
         accepted = peer.accepted.wait(4)
         elapsed = time.monotonic() - start
-        assert accepted, c.text()
-        assert elapsed < 2.6, elapsed
-        assert peer.registered.wait(4), c.text()
+        if not accepted:
+            raise AssertionError(c.text())
+        require(elapsed < 2.6, elapsed)
+        if not peer.registered.wait(4):
+            raise AssertionError(c.text())
         c.close()
         peer.close()
         silent.close()
@@ -376,10 +392,12 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
         c = Client(root / "late-connected", preload, late_select=(late_select, 5000))
         c.send("/set connect_timeout 8")
         c.send(f"/server fallback.test:{peer.port}")
-        assert late.registered.wait(12), c.text()
+        if not late.registered.wait(12):
+            raise AssertionError(c.text())
         c.wait("Welcome")
-        assert not peer.accepted.is_set(), "a connected first address was thrown away"
-        assert b"Unable to connect" not in c.output and b"Connection closed" not in c.output, c.text()
+        require(not peer.accepted.is_set(), "a connected first address was thrown away")
+        if b"Unable to connect" in c.output or b"Connection closed" in c.output:
+            raise AssertionError(c.text())
         c.close()
         peer.close()
         late.close()
@@ -391,10 +409,12 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
         c = Client(root / "late-refused", preload, late_select=(late_select, 5000))
         c.send("/set connect_timeout 8")
         c.send(f"/server fallback.test:{peer.port}")
-        assert peer.registered.wait(12), c.text()
+        if not peer.registered.wait(12):
+            raise AssertionError(c.text())
         c.wait("Welcome")
         c.echo("late-refused-done")
-        assert b"Unable to connect" not in c.output and b"Connection closed" not in c.output, c.text()
+        if b"Unable to connect" in c.output or b"Connection closed" in c.output:
+            raise AssertionError(c.text())
         c.close()
         peer.close()
         print("PASS a refusal seen late moves to the next address and leaves it alone")
@@ -406,7 +426,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
         peer = Peer(context)
         c = Client(root / "tls", preload, cert)
         c.send(f"/server fallback.test:+{peer.port}")
-        assert peer.registered.wait(8), (peer.error, c.text())
+        if not peer.registered.wait(8):
+            raise AssertionError((peer.error, c.text()))
         c.wait("SSL server fallback.test connected")
         c.close()
         peer.close()
@@ -416,14 +437,17 @@ with tempfile.TemporaryDirectory(prefix="bitchx-fallback-") as td:
         peer = Peer(context)
         c = Client(root / "tls-wrong", preload, cert)
         c.send(f"/server fallback.test:+{peer.port}")
-        assert peer.accepted.wait(8), c.text()
+        if not peer.accepted.wait(8):
+            raise AssertionError(c.text())
         c.wait(f"TLS: refusing fallback.test:{peer.port}: ")
         # the reason's spelling depends on the OpenSSL version; this hint
         # follows a hostname mismatch only
         c.wait("TLS: fallback.test may be a round-robin name")
         c.echo("tls-wrong-done")
-        assert not peer.registered.is_set() and b"USER " not in peer.data, c.text()
-        assert b"SSL server fallback.test connected" not in c.output, c.text()
+        if peer.registered.is_set() or b"USER " in peer.data:
+            raise AssertionError(c.text())
+        if b"SSL server fallback.test connected" in c.output:
+            raise AssertionError(c.text())
         c.close()
         peer.close()
         print("PASS TLS after fallback refuses a certificate for another name")

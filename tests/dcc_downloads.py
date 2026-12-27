@@ -22,12 +22,17 @@ class PendingDCC:
         for _ in range(8):
             sock = socket.socket()
             sock.setblocking(False)
-            assert sock.connect_ex(self.listener.getsockname()) in (0, errno.EINPROGRESS, errno.EALREADY)
+            result = sock.connect_ex(self.listener.getsockname())
+            if result not in (0, errno.EINPROGRESS, errno.EALREADY):
+                raise AssertionError(f"filler connect returned {result}")
             self.fillers.append(sock)
         probe = socket.socket()
         probe.setblocking(False)
-        assert probe.connect_ex(self.listener.getsockname()) == errno.EINPROGRESS
-        assert not select.select([], [probe], [], 0.25)[1], "DCC accept queue was not full"
+        result = probe.connect_ex(self.listener.getsockname())
+        if result != errno.EINPROGRESS:
+            raise AssertionError(f"probe connect returned {result}")
+        if select.select([], [probe], [], 0.25)[1]:
+            raise AssertionError("DCC accept queue was not full")
         self.fillers.append(probe)
 
     def close(self):

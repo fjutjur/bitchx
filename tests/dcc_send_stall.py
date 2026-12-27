@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 
-from compat import client_preload, compiler, cpu_seconds, preload_libs, report
+from compat import client_preload, compiler, cpu_seconds, preload_libs, report, require
 import network_regression
 from network_regression import Client  # consumes binary path from argv
 
@@ -59,16 +59,19 @@ def start_client(env=None, seconds=90):
 def finish(c):
     c.watchdog.cancel()
     c.close()
-    assert c.process.returncode == 0, (c.process.returncode, c.output[-2500:])
-    assert b"ERROR: AddressSanitizer" not in c.output
-    assert b"runtime error:" not in c.output
+    if c.process.returncode != 0:
+        raise AssertionError((c.process.returncode, c.output[-2500:]))
+    require(b"ERROR: AddressSanitizer" not in c.output)
+    require(b"runtime error:" not in c.output)
 
 
 def wait_for(c, needle, seconds=10):
     end = time.monotonic() + seconds
     while needle not in c.output:
-        assert c.process.poll() is None, c.output[-2500:]
-        assert time.monotonic() < end, (needle, c.output[-1500:])
+        if c.process.poll() is not None:
+            raise AssertionError(c.output[-2500:])
+        if time.monotonic() >= end:
+            raise AssertionError((needle, c.output[-1500:]))
         time.sleep(0.05)
 
 
@@ -106,10 +109,11 @@ def responsive(c, marker):
     start = time.monotonic()
     c.barrier(marker)
     took = time.monotonic() - start
-    assert took < 2, f"client took {took:.1f}s to answer"
+    if took >= 2:
+        raise AssertionError(f"client took {took:.1f}s to answer")
     cpu = cpu_seconds(c.process.pid)
     time.sleep(1)
-    assert cpu_seconds(c.process.pid) - cpu < 0.5, "client busy while the peer does not read"
+    require(cpu_seconds(c.process.pid) - cpu < 0.5, "client busy while the peer does not read")
 
 
 def receive(conn, size, ack, pause=0.0005):
@@ -118,9 +122,11 @@ def receive(conn, size, ack, pause=0.0005):
     got = bytearray()
     end = time.monotonic() + 60
     while len(got) < size:
-        assert time.monotonic() < end, f"{len(got)} of {size} bytes"
+        if time.monotonic() >= end:
+            raise AssertionError(f"{len(got)} of {size} bytes")
         block = conn.recv(4096)
-        assert block, f"closed after {len(got)} of {size} bytes"
+        if not block:
+            raise AssertionError(f"closed after {len(got)} of {size} bytes")
         got += block
         if ack:
             conn.sendall(struct.pack(">I", len(got) & 0xffffffff))
@@ -138,11 +144,12 @@ def slow_reader():
             conn = None
             try:
                 data, conn = offered(c, command, fast)
-                assert receive(conn, SIZE, command == "send") == data, "file differs"
+                require(receive(conn, SIZE, command == "send") == data, "file differs")
                 conn.close()
                 conn = None
                 wait_for(c, f"DCC-LOST peer {command.upper()} out.bin".encode())
-                assert b"TRANSFER COMPLETE" in c.output, c.output[-1500:]
+                if b"TRANSFER COMPLETE" not in c.output:
+                    raise AssertionError(c.output[-1500:])
                 print(f"PASS /dcc {command}, DCC_FAST {fast}: slow reader got {SIZE} bytes intact", flush=True)
             finally:
                 if conn:
@@ -162,11 +169,12 @@ def partial_writes():
     try:
         c.command("/set DCC_BLOCK_SIZE 16384")
         data, conn = offered(c, "tsend", "ON")
-        assert receive(conn, SIZE, False) == data, "file differs"
+        require(receive(conn, SIZE, False) == data, "file differs")
         conn.close()
         conn = None
         wait_for(c, b"DCC-LOST peer TSEND out.bin")
-        assert b"TRANSFER COMPLETE" in c.output, c.output[-1500:]
+        if b"TRANSFER COMPLETE" not in c.output:
+            raise AssertionError(c.output[-1500:])
         print("PASS /dcc tsend, 16 KB blocks, small send buffer: file intact", flush=True)
     finally:
         if conn:
@@ -188,13 +196,15 @@ def idle_progress():
         c.command("/set _CDCC_CLOSE_IDLE_SENDS_TIME 1")    # idle after 3 s
         data, conn = offered(c, "tsend", "ON")
         start = time.monotonic()
-        assert receive(conn, SIZE, False, pause=0.01) == data, "file differs"
+        require(receive(conn, SIZE, False, pause=0.01) == data, "file differs")
         took = time.monotonic() - start
-        assert took > 5, f"too fast to test the idle limit: {took:.1f}s"
+        if took <= 5:
+            raise AssertionError(f"too fast to test the idle limit: {took:.1f}s")
         conn.close()
         conn = None
         wait_for(c, b"DCC-LOST peer TSEND out.bin")
-        assert b"TRANSFER COMPLETE" in c.output, c.output[-1500:]
+        if b"TRANSFER COMPLETE" not in c.output:
+            raise AssertionError(c.output[-1500:])
         print(f"PASS /dcc tsend by partial writes for {took:.0f}s: not closed as idle", flush=True)
     finally:
         if conn:
@@ -243,7 +253,8 @@ def half_close():
             time.sleep(1)
             responsive(c, f"half-{command}-{fast}")
             if command == "send":
-                assert b"closed dcc send" in c.output, c.output[-1500:]
+                if b"closed dcc send" not in c.output:
+                    raise AssertionError(c.output[-1500:])
             else:
                 c.command("/dcc close send peer")
             c.barrier(f"half-closed-{command}-{fast}")
@@ -268,9 +279,11 @@ def half_ack():
             got = bytearray()
             end = time.monotonic() + 60
             while len(got) < SIZE:
-                assert time.monotonic() < end, f"{len(got)} of {SIZE} bytes"
+                if time.monotonic() >= end:
+                    raise AssertionError(f"{len(got)} of {SIZE} bytes")
                 block = conn.recv(4096)
-                assert block, f"closed after {len(got)} of {SIZE} bytes"
+                if not block:
+                    raise AssertionError(f"closed after {len(got)} of {SIZE} bytes")
                 got += block
                 ack = struct.pack(">I", len(got))
                 if len(got) == len(block):
@@ -282,9 +295,10 @@ def half_ack():
                     conn.sendall(ack[:1])
                     time.sleep(0.0005)
                     conn.sendall(ack[1:])
-            assert bytes(got) == data, "file differs"
+            require(bytes(got) == data, "file differs")
             wait_for(c, b"DCC-LOST peer SEND out.bin")
-            assert b"TRANSFER COMPLETE" in c.output, c.output[-1500:]
+            if b"TRANSFER COMPLETE" not in c.output:
+                raise AssertionError(c.output[-1500:])
             print(f"PASS /dcc send, DCC_FAST {fast}: acks in pieces, file intact", flush=True)
         finally:
             if conn:
@@ -353,15 +367,18 @@ def get_slow_acks():
             responsive(c, f"get-eof-{fast}")       # the EOF is not polled while the last ack waits
             while len(acks) < 4 or len(acks) % 4 or struct.unpack(">I", acks[-4:])[0] != size:
                 block = conn.recv(64)
-                assert block, f"closed before the last ack: {len(acks)} bytes of acks"
+                if not block:
+                    raise AssertionError(f"closed before the last ack: {len(acks)} bytes of acks")
                 acks += block
                 time.sleep(0.001)
-            assert len(acks) % 4 == 0, f"{len(acks)} bytes of acks"
+            if len(acks) % 4 != 0:
+                raise AssertionError(f"{len(acks)} bytes of acks")
             values = [v for (v,) in struct.iter_unpack(">I", acks)]
-            assert all(a < b for a, b in zip(values, values[1:])), "acks out of order"
-            assert values[-1] == size
-            assert (c.path / "in.bin").read_bytes() == data, "file differs"
-            assert c.output.count(b"TRANSFER COMPLETE") == 1, c.output[-1500:]
+            require(all(a < b for a, b in zip(values, values[1:])), "acks out of order")
+            require(values[-1] == size)
+            require((c.path / "in.bin").read_bytes() == data, "file differs")
+            if c.output.count(b"TRANSFER COMPLETE") != 1:
+                raise AssertionError(c.output[-1500:])
             print(f"PASS GET, DCC_FAST {fast}: late ack reader, file intact, "
                   f"{len(values)} acks in order, last {values[-1]}", flush=True)
         finally:
@@ -397,7 +414,7 @@ def get_linger():
             # shows that the client is past both; the wait for the last ack
             # does not hold it up.
             c.barrier(f"linger-complete-{kind}")
-            assert (c.path / "in.bin").read_bytes() == data, "file differs"
+            require((c.path / "in.bin").read_bytes() == data, "file differs")
             fds = Path(f"/proc/{c.process.pid}/fd")
             if fds.exists():
                 files = []
@@ -406,16 +423,18 @@ def get_linger():
                         files.append(os.readlink(f))
                     except OSError:
                         pass
-                assert not any(t.endswith("/in.bin") for t in files), "download file left open"
+                require(not any(t.endswith("/in.bin") for t in files), "download file left open")
             # The sender still reads nothing: the last ack cannot leave.
             limit = 1 if kind == "TSEND" else 8
             port = conn.getsockname()[1]
             while client_has_socket(c.process.pid, port):
                 time.sleep(0.5)
                 c.barrier(f"linger-{kind}-{time.monotonic():.1f}")   # the deadline is checked on activity
-                assert time.monotonic() - done < limit, f"socket open {limit}s after completion"
+                if time.monotonic() - done >= limit:
+                    raise AssertionError(f"socket open {limit}s after completion")
             took = time.monotonic() - done      # also when the first answer came late
-            assert took < limit, f"socket closed only {took:.1f}s after completion"
+            if took >= limit:
+                raise AssertionError(f"socket closed only {took:.1f}s after completion")
             print(f"PASS {'TGET' if kind == 'TSEND' else 'GET'}, sender not reading acks: complete, "
                   f"file closed, socket closed after {took:.1f}s", flush=True)
         finally:
@@ -453,7 +472,7 @@ def get_reoffer():
             time.sleep(0.0001)
         wait_for(c, b"TRANSFER COMPLETE")
         done = time.monotonic()
-        assert client_has_socket(c.process.pid, first.getsockname()[1]), "not waiting for the last ack"
+        require(client_has_socket(c.process.pid, first.getsockname()[1]), "not waiting for the last ack")
 
         second = get_offer(c, "ON", "SEND", 4096)       # offered and fetched during the wait
         socks.append(second)
@@ -462,11 +481,12 @@ def get_reoffer():
         wait_for(c, b"TRANSFER COMPLETE", 10)
         end = time.monotonic() + 10
         while c.output.count(b"TRANSFER COMPLETE") < 2:
-            assert time.monotonic() < end, c.output[-1500:]
+            if time.monotonic() >= end:
+                raise AssertionError(c.output[-1500:])
             time.sleep(0.05)
         c.barrier("second-complete")    # the line comes just before the file is closed
-        assert (c.path / "in.bin").read_bytes() == again, "second file differs"
-        assert client_has_socket(c.process.pid, first.getsockname()[1]), "the wait ended too soon to test"
+        require((c.path / "in.bin").read_bytes() == again, "second file differs")
+        require(client_has_socket(c.process.pid, first.getsockname()[1]), "the wait ended too soon to test")
 
         time.sleep(max(0.0, done + 6 - time.monotonic()))   # past the deadline, no activity
         third = socket.socket()
@@ -476,9 +496,11 @@ def get_reoffer():
         c.send(f":peer!u@h PRIVMSG bxreview :\x01DCC SEND in.bin 2130706433 "
                f"{third.getsockname()[1]} 4096\x01\r\n".encode())
         c.barrier("third-offer")
-        assert c.output.count(b"DCC-REQUEST peer") == 3, c.output[-1500:]
-        assert b"while previous session active" not in c.output, c.output[-1500:]
-        assert not client_has_socket(c.process.pid, first.getsockname()[1]), "the wait did not end"
+        if c.output.count(b"DCC-REQUEST peer") != 3:
+            raise AssertionError(c.output[-1500:])
+        if b"while previous session active" in c.output:
+            raise AssertionError(c.output[-1500:])
+        require(not client_has_socket(c.process.pid, first.getsockname()[1]), "the wait did not end")
         c.command("/dcc close get peer")
         c.barrier("third-closed")
         print("PASS GET waiting for its last ack: same file offered again during and after the wait, accepted", flush=True)
