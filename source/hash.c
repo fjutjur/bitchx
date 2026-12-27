@@ -39,11 +39,7 @@ CVS_REVISION(hash_c)
 #define MAIN_SOURCE
 #include "modval.h"
 
-/*
- * hash_nickname: for now, does a simple hash of the 
- * nick by counting up the ascii values of the lower case, and 
- * then %'ing it by NICKLIST_HASHSIZE (always a prime!)
- */
+/* Use the same byte folding as my_stricmp() for all hash keys. */
 unsigned long hash_nickname(const char *nick, unsigned int size)
 {
 	const unsigned char *p = (const unsigned char *)nick;
@@ -51,7 +47,7 @@ unsigned long hash_nickname(const char *nick, unsigned int size)
 	if (!nick) return -1;
 	while (*p)
 	{
-		hash = (hash << 4) + ((*p >= 'A' && *p <= 'Z') ? (*p+32) : *p);
+		hash = (hash << 4) + stricmp_table[*p];
 		if ((g = hash & 0xF0000000))
 			hash ^= g >> 24;
 		hash &= ~g;
@@ -436,7 +432,7 @@ static unsigned long hash_userhost_channel(char *userhost, char *channel, unsign
 	if (!userhost) return -1;
 	while (*p)
 	{
-		hash = (hash << 4) + ((*p >= 'A' && *p <= 'Z') ? (*p+32) : *p);
+		hash = (hash << 4) + stricmp_table[*p];
 		if ((g = hash & 0xF0000000))
 			hash ^= g >> 24;
 		hash &= ~g;
@@ -449,7 +445,7 @@ static unsigned long hash_userhost_channel(char *userhost, char *channel, unsign
 		{
 			if (*p == ',')
 				return -1;
-			hash = (hash << 4) + ((*p >= 'A' && *p <= 'Z') ? (*p+32) : *p);
+			hash = (hash << 4) + stricmp_table[*p];
 			if ((g = hash & 0xF0000000))
 				hash ^= g >> 24;
 			hash &= ~g;
