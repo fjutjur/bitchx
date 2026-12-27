@@ -4033,6 +4033,25 @@ static void cof_addc(char *b, size_t sz, char c)
 	}
 }
 
+/*
+ * New size for a buffer of sz bytes with used bytes filled and extra more to
+ * come: at least double, so that a long result is not copied once for every
+ * BIG_BUFFER_SIZE added.  A size that would overflow becomes the largest
+ * size_t, which the allocator refuses.
+ */
+static size_t cof_grow(size_t sz, size_t used, size_t extra)
+{
+	const size_t max = (size_t)-1;
+	size_t need;
+
+	if (used > max - BIG_BUFFER_SIZE || extra > max - BIG_BUFFER_SIZE - used)
+		return max;
+	need = used + extra + BIG_BUFFER_SIZE;
+	if (sz > max / 2)
+		return max;
+	return sz * 2 > need ? sz * 2 : need;
+}
+
 char *convert_output_format_raw(const char *format, const char *str, va_list args)
 {
 #ifdef WANT_CHELP
@@ -4062,7 +4081,6 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 
 	if (!format)
 		return empty_string;
-	copy = LOCAL_COPY(format);
 
 	if (cparse_recurse >= MAX_RECURSE)
 	{
@@ -4070,6 +4088,8 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 		return empty_string;
 	}
     cparse_recurse++;
+	/* on the heap: a script can pass more than the stack holds */
+	copy = m_strdup(format);
 
 	p = str;
 	while (p && *p)
@@ -4170,7 +4190,7 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
         {
             size_t s_pos = s - cof_buffer[cparse_recurse];
 
-            cof_buffer_sz[cparse_recurse] += BIG_BUFFER_SIZE;
+            cof_buffer_sz[cparse_recurse] = cof_grow(cof_buffer_sz[cparse_recurse], s_pos, 0);
             RESIZE(cof_buffer[cparse_recurse], char, cof_buffer_sz[cparse_recurse]);
 
             s = cof_buffer[cparse_recurse] + s_pos;
@@ -4297,7 +4317,7 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
                 {
                     size_t s_pos = s - cof_buffer[cparse_recurse];
 
-                    cof_buffer_sz[cparse_recurse] += BIG_BUFFER_SIZE + strlen(subformat);
+                    cof_buffer_sz[cparse_recurse] = cof_grow(cof_buffer_sz[cparse_recurse], s_pos, strlen(subformat));
                     RESIZE(cof_buffer[cparse_recurse], char, cof_buffer_sz[cparse_recurse]);
 
                     s = cof_buffer[cparse_recurse] + s_pos;
@@ -4316,6 +4336,7 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 	*s = 0;
 
 done:
+	new_free(&copy);
 	s = cof_buffer[cparse_recurse];
 	who_level = old_who_level;
 	cparse_recurse--;
