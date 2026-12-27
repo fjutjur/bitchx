@@ -1,9 +1,9 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» fuzzing ─┐
 
-These targets feed made-up network input to the real client and stop at
-the first memory error, undefined behaviour, hang or broken promise.
-They use libFuzzer with ASan and UBSan.
+These targets feed made-up input to the real client and stop at the first
+memory error, undefined behaviour, hang or broken promise.  They use
+libFuzzer with ASan and UBSan.
 
  - server_line: lines from the server, as parse_server() gets them, on a
    connection that has logged in and joined one channel.
@@ -13,6 +13,16 @@ They use libFuzzer with ASan and UBSan.
    other functions that make remote text safe to show, log and send.  It
    also checks that no raw escape comes out and that CTCP quoting can be
    undone.
+ - channel_sync: numerics, modes, joins, parts and WHOIS replies for two
+   channels, with settings such as COMPRESS_MODES on and off.  Each line is
+   a letter for the message and the text to put in it, so most inputs get
+   past the first checks.  The same text goes to cluster() and
+   wild_match(); a mask made from an address must match that address.
+ - status_format: convert_output_format() with the built-in formats and
+   with made-up ones, the status bar, and the terminal's title, which must
+   hold no control character.
+ - file_parsers: translation tables, the help file, TLS pins, SASL
+   accounts, server lists, and the answers of a name server.
 
 
 ─── Running ───────────────────────────────────────────────── ── ─ ─
@@ -24,9 +34,14 @@ configured; the build goes to its own directory, fuzz-build by default.
     sh tests/fuzz/build.sh
     sh tests/fuzz/run.sh fuzz-build 600
 
-The number is seconds per target; the targets run at the same time.  With
-0 the known inputs are replayed and nothing new is tried.  Inputs that
-reach new code are kept in fuzz-build/corpus and used by the next run.
+The number is seconds per target; the targets run at the same time.  To
+run only some, name them in a third argument or in FUZZ_TARGETS:
+
+    sh tests/fuzz/run.sh fuzz-build 600 "channel_sync file_parsers"
+
+With 0 seconds the known inputs are replayed and nothing new is tried.
+Inputs that reach new code are kept in fuzz-build/corpus and used by the
+next run.  FUZZ_BUILD_JOBS limits the compilers build.sh runs at once.
 
 
 ─── When it finds something ───────────────────────────────── ── ─ ─
@@ -51,21 +66,47 @@ tests/fuzz/corpus/<target>, so that every later run replays it.
 ─── How it works ──────────────────────────────────────────── ── ─ ─
 
 client.c runs the client's own main() in dumb mode, with a temporary
-HOME, up to its main loop.  Each input then gets a new connection, and
-the connection, its DCCs and downloaded files are gone before the next
-one.  Other state, such as the lastlog, lives on; an input that fails
-only after others is a hint of that.
+HOME, up to its main loop.  In server_line, dcc_offer, channel_sync and the
+status bar and title parts of status_format, each input gets a new
+connection.  fuzz_disconnect() closes it and drops what it left behind:
+
+ - servers other than the idle one, their queues and netsplit lists
+ - DCCs, downloaded files and the flood list
+ - timers, with the arguments of their callbacks
+ - joins still waiting for names, modes or bans
+ - channels and users that left, also in a netsplit
+ - DNS queries without an answer
+
+text_clean, file_parsers and the format part of status_format open no
+connection.  Other state, such as the lastlog and settings made with /set,
+lives on; an input that fails only after others is a hint of that.
+
+An alias or a variable must never be left behind: it would mean that text
+from the network ran as a script.  fuzz_disconnect() and status_format
+check that there are none.
 
 Nothing leaves the process.  The linker replaces connect(),
-getpeername(), sendto() and the name lookups: connections seem to succeed
-and stay silent, names are not found, and queries from the client's own
-resolver are dropped.  fork() is an error, since no network input may
-start a program.  alarm() does nothing, because it shares its timer with
-libFuzzer's -timeout.
+getpeername(), sendto(), recv() and the name lookups: connections seem to
+succeed and stay silent, names are not found, and queries from the
+client's own resolver are dropped.  Only file_parsers answers them: recv()
+then returns the input as the packet, with the id of the last query put
+in.  Without such a packet recv() is the real one.  fork() is
+an error, since no network input may start a program.  fsync() does
+nothing, to save time, and neither does alarm(), because it shares its
+timer with libFuzzer's -timeout.  BX_add_timer() is the client's own, but
+notes the callback arguments for fuzz_disconnect(); no timer goes off.
 
 time() is replaced too, and moves on by one hour for each input.
 gettimeofday() and /dev/urandom are not replaced, so the start times of
 DCCs and random numbers differ from run to run.
+
+A format or help file is the user's own and may run any script function,
+$exec() too.  status_format therefore keeps only the "$" of arguments, such
+as $0 and $[-10]1-, in its made-up formats and cuts widths to four digits.
+file_parsers keeps no "$" in the help file.  Text from the network keeps
+its "$" everywhere.  The built-in LASTLOG and SEND_AWAY formats give a
+number from the client to $strftime(), so status_format passes a number
+there too.
 
 Not covered: the sockets themselves (reads, TLS, DCC transfers), the
 full-screen display, scripts, hooks and plugins.

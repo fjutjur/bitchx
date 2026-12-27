@@ -1,0 +1,6 @@
+40[EFnet]
+irc.test:6667
+irc2.test:+6697:pass:nick:net other.test
+[Under net]
+2001:db8::1,6667,pw # comment
+:0:

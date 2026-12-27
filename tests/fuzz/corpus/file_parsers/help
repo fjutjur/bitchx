@@ -1,0 +1,10 @@
+10join
+# comment
+JOIN
+ %GJOIN%n #channel
+ Joins a channel.
+-RELATED PART, %RKICK%n
+JOINED
+ other
+PART
+ leaves
