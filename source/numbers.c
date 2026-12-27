@@ -560,7 +560,8 @@ static void get_nat_address(UserhostItem *stuff, char *nick, char *args)
 	bitchsay("using NAT address for DCC");
 }
 
-static void got_initial_version_28(char *server, char *sversion, char *channel_modes)
+static void got_initial_version_28(char *server, char *sversion, char *channel_modes,
+                                   unsigned long source_stamp)
 {
 	extern int use_nat_address;
 	extern struct in_addr nat_address;
@@ -600,17 +601,25 @@ static void got_initial_version_28(char *server, char *sversion, char *channel_m
 	set_server_version_string(from_server, sversion ? sversion : "2.8");
 	set_server_itsname(from_server, server);
 	reconnect_all_channels(from_server);
+	if (!return_to_server(source_stamp))
+		return;
 
 	reset_display_target();
 	reinstate_user_modes(from_server);
+	if (!return_to_server(source_stamp))
+		return;
 	if (use_nat_address == 1)
 	{
 		/* Not known until this server has answered; an address learned
 		 * on an earlier connection is not this one's. */
 		nat_address.s_addr = htonl(INADDR_ANY);
 		userhostbase(get_server_nickname(from_server), get_nat_address, 1, "%s", get_server_nickname(from_server));
+		if (!return_to_server(source_stamp))
+			return;
 	}
 	update_all_status(current_window, NULL, 0);
+	if (!return_to_server(source_stamp))
+		return;
 	do_hook(CONNECT_LIST, "%s %d %s", get_server_name(from_server), get_server_port(from_server), get_server_itsname(from_server));
 }
 
@@ -675,11 +684,19 @@ void numbered_command(char *from, int comm, char **ArgList)
 	}		
 	case 4:	/* #define RPL_MYINFO           004 */
 	{
-		got_initial_version_28(ArgList[0], ArgList[1], ArgList[3]);
+		unsigned long source_stamp = server_connection_stamp(from_server);
+
+		got_initial_version_28(ArgList[0], ArgList[1], ArgList[3], source_stamp);
+		if (!return_to_server(source_stamp))
+			break;
 		load_scripts();
+		if (!return_to_server(source_stamp))
+			break;
 		PasteArgs(ArgList, 0);
 		if (do_hook(current_numeric, "%s %s", from, *ArgList))
 			display_msg(from, ArgList);
+		if (!return_to_server(source_stamp))
+			break;
 		/* if the server kicks us, then we maybe should reconnect to 
 		 * all our previous channels.
 		 */
@@ -692,8 +709,12 @@ void numbered_command(char *from, int comm, char **ArgList)
 				{
 					if (!in_join_list(tmp->name, from_server))
 					{
-						if ((get_server_version(from_server) > Server2_8hybrid))
+						if (get_server_version(from_server) > Server2_8hybrid)
+						{
 							send_to_server("JOIN %s%s%s", tmp->name, tmp->key ? space : empty_string, tmp->key ? tmp->key : empty_string);
+							if (!return_to_server(source_stamp))
+								break;
+						}
 						else
 						{
 							m_s3cat(&channels, ",", tmp->name);
@@ -717,7 +738,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 					}
 				}
 			}
-			if (channels)
+			if (channels && return_to_server(source_stamp))
 				send_to_server("JOIN %s %s", channels, keys?keys:empty_string);
 			new_free(&channels); new_free(&keys);
 		}
@@ -1172,13 +1193,19 @@ void numbered_command(char *from, int comm, char **ArgList)
 	case 438:		/* #define ERR_NICKNAMEINUSE    433 */ 
 	case 453:
 	{
-		if (get_server_orignick(from_server))
-			check_orig_nick(NULL);
-		/* for orignick */
-		clean_server_queues(from_server);
-
 		if (is_server_connected(from_server))
+		{
+			unsigned long source_stamp = server_connection_stamp(from_server);
+
+			orignick_is_pending(from_server, 0);
+			clean_server_queues(from_server);
+			/* A delayed or reserved nick can have no owner. An empty
+			 * USERHOST must not trigger another NICK immediately. */
+			schedule_orig_nick_retry();
+			if (!return_to_server(source_stamp))
+				break;
 			userhostbase(ArgList[0], whohas_nick, 1, "%s", ArgList[0]);
+		}
 		else
 		{
 			change_alt_nick(from_server, ArgList[0]);

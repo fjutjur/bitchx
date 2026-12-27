@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""/IG and its siblings turn the server's USERHOST reply into ignore masks.
+"""USERHOST callbacks, connection lifetime and ignore masks.
 
 Usage: python3 tests/userhost_ignore.py /absolute/path/to/BitchX
 The reply's user and host are as long as the server likes.  The client has
 to survive them, and the ignore list has to hold the right mask or nothing.
 """
 import re
+import subprocess
 import time
 import unittest
+from unittest.mock import patch
 
 from network_regression import Client  # consumes the binary path
+from ban_masks import PtyClient
+from server_hook_identity import Peer
 
 # ":s 302 x :v=+" USER "@a" in the longest line the client reads (2045 bytes).
 LONGEST_USER = 2030
@@ -21,16 +25,12 @@ REFUSED = b"too long for an ignore mask"
 UNUSABLE = b"cannot be used in an ignore mask"
 
 
-class IgnoreTests(unittest.TestCase):
-    def setUp(self):
-        self.client = Client()
+class UserhostTests(unittest.TestCase):
+    def start(self, client):
+        self.client = client
         self.addCleanup(self.client.close)
         self.step = 0
-        # The client asks for its own user@host when it connects; replies
-        # are matched to requests in order, so answer that one first.
-        self.assertIn(b"USERHOST bxreview", self.client.received)
-        self.client.send(b":s 302 bxreview :bxreview=+x@y\r\n")
-        self.barrier("own-userhost")
+        return client
 
     def tearDown(self):
         c = self.client
@@ -46,6 +46,143 @@ class IgnoreTests(unittest.TestCase):
     def barrier(self, what):
         self.step += 1
         self.client.barrier(f"{what}-{self.step}")
+
+    def registered(self):
+        c = self.start(Client())
+        # USERHOST replies are matched to requests in order.
+        self.assertIn(b"USERHOST bxreview", c.received)
+        c.send(b":s 302 bxreview :bxreview=+x@y\r\n")
+        self.barrier("own-userhost")
+        return c
+
+
+class FollowThroughTests(UserhostTests):
+    def test_orignick_disconnected(self):
+        c = self.registered()
+        c.command("/disconnect offline")
+        c.wait_wire(lambda line: line == b"QUIT :offline")
+        c.wait_output("offline")
+        start = len(c.output)
+        c.command("/orignick foo")
+        c.wait_output("asked")
+        self.assertNotIn(b"(null)", c.output[start:])
+        self.assertNotIn(b"Trying to regain", c.output[start:])
+
+    def test_orignick_disconnected_during_query(self):
+        c = self.registered()
+        c.command('/on +SEND_TO_SERVER "% % USERHOST *" {disconnect stopped}')
+        c.command("/orignick foo")
+        c.wait_wire(lambda line: line == b"QUIT :stopped")
+        c.wait_output("stopped")
+        self.assertNotIn(b"Trying to regain", c.output)
+
+    def expect_orignick_command(self, expected):
+        line = self.client.wait_wire(lambda line: line in (b"USERHOST foo", b"NICK foo"))
+        self.assertEqual(line, expected)
+
+    def request_orignick(self, interval):
+        c = self.registered()
+        c.command(f"/set ORIGNICK_TIME {interval}")
+        c.command("/orignick foo")
+        self.expect_orignick_command(b"USERHOST foo")
+        c.send(b":s 302 bxreview :\r\n")
+        self.expect_orignick_command(b"NICK foo")
+        return c
+
+    def accept_orignick_retry(self):
+        c = self.client
+        c.send(b":s 302 bxreview :\r\n")
+        self.expect_orignick_command(b"NICK foo")
+        c.send(b":bxreview!x@y NICK :foo\r\n")
+        self.barrier("regained")
+        c.command("/eval echo current=<$N>")
+        c.wait_output("nick")
+        self.assertIn(b"current=<foo>", c.output)
+
+    def test_orignick_retries_after_433(self):
+        c = self.request_orignick(1)
+        c.command("/eval echo before-433=<$SERVER(0)->ORIGNICK_PENDING>")
+        c.wait_output("pending")
+        self.assertIn(b"before-433=<1>", c.output)
+        c.send(b":s 433 bxreview foo :Nickname in use\r\n")
+        self.expect_orignick_command(b"USERHOST foo")
+        c.command("/eval echo after-433=<$SERVER(0)->ORIGNICK_PENDING>")
+        c.wait_output("rejected")
+        self.assertIn(b"after-433=<0>", c.output, c.output[-300:])
+        # Answer the owner lookup and the first timed poll while foo is busy.
+        c.send(b":s 302 bxreview :foo=+user@host\r\n")
+        self.expect_orignick_command(b"USERHOST foo")
+        c.send(b":s 302 bxreview :foo=+user@host\r\n")
+        self.expect_orignick_command(b"USERHOST foo")
+        self.accept_orignick_retry()
+
+    def test_orignick_waits_after_437_without_owner(self):
+        interval = 1
+        c = self.request_orignick(interval)
+        rejected = time.monotonic()
+        c.send(b":s 437 bxreview foo :Nick temporarily unavailable\r\n")
+        # Only the owner lookup may go out immediately. Nick delay can
+        # prevent a change even when every USERHOST reply is empty.
+        self.expect_orignick_command(b"USERHOST foo")
+        c.send(b":s 302 bxreview :\r\n")
+        self.expect_orignick_command(b"USERHOST foo")
+        self.assertGreaterEqual(time.monotonic() - rejected, interval)
+        self.accept_orignick_retry()
+
+    def test_orignick_no_poll_after_438_with_zero_interval(self):
+        c = self.request_orignick(0)
+        start = len(c.received)
+        c.send(b":s 438 bxreview foo :Nick change too fast\r\n")
+        self.expect_orignick_command(b"USERHOST foo")
+        c.send(b":s 302 bxreview :\r\n")
+        self.barrier("no-poll")
+        c.command("/eval echo retry=<$istimer(orignick)>")
+        c.wait_output("timer")
+        self.assertIn(b"retry=<0>", c.output)
+        self.assertEqual([line for line in c.received[start:]
+                          if line in (b"USERHOST foo", b"NICK foo")], [b"USERHOST foo"])
+
+    def test_nat_disconnect_stops_004(self):
+        # NAT discovery is enabled only by the startup option -Z.
+        launch = subprocess.Popen
+        with patch.object(subprocess, "Popen",
+                          lambda argv, **kw: launch([argv[0], "-Z", *argv[1:]], **kw)):
+            c = self.start(Client())
+        c.command("/ajoin #later")
+        c.wait_wire(lambda line: line.startswith(b"JOIN #later"))
+        c.command('/on +CONNECT "*" {echo unexpected-$toupper(connect)}')
+        c.command('/on +004 "*" {echo unexpected-$toupper(myinfo)}')
+        c.command('/on ^DISCONNECT "No Connection*" {echo unexpected-$toupper(send)}')
+        c.command('/on +SEND_TO_SERVER "% % USERHOST *" {disconnect nat}')
+        self.barrier("hooks")
+        c.send(b":s 004 bxreview s 2.8 iow ovbnt\r\n")
+        c.wait_wire(lambda line: line == b"QUIT :nat")
+        c.wait_output("closed")
+        self.assertEqual(re.findall(rb"unexpected-[A-Z]+", c.output), [])
+
+    def test_kboot_does_not_kick_on_primary(self):
+        # Keeping both connections open requires two windows.
+        c = self.start(PtyClient())
+        source = Peer()
+        self.addCleanup(source.close)
+        c.command(f"/window new server 127.0.0.1:{source.port}")
+        source.accept()
+        source.send(b":s 302 bxreview :bxreview=+x@y\r\n"
+                    b":bxreview!x@y JOIN :#source\r\n"
+                    b":peer!u@h PRIVMSG bxreview :reason\r\nPING :ready\r\n")
+        source.wait_wire(lambda line: line.startswith(b"PONG ") and b"ready" in line)
+        c.command('/on +SEND_TO_SERVER "1 % USERHOST *" '
+                  '{disconnect 1 stopped;server -delete 1}')
+        c.command("/relm -kboot victim")
+        source.wait_wire(lambda line: line == b"QUIT :stopped")
+        self.barrier("primary")
+        self.assertIn(b"Deleting server [1]", c.output)
+        self.assertFalse([line for line in c.received if line.startswith(b"KICK ")])
+
+
+class IgnoreTests(UserhostTests):
+    def setUp(self):
+        self.registered()
 
     def reply(self, command, user, host, nick="v"):
         """Run an ignore command and answer its USERHOST with user@host."""
