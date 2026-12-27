@@ -1336,6 +1336,23 @@ static	void p_ping(char *from, char **ArgList)
 	send_to_server("PONG %s", ArgList[0]);
 }
 
+/* Only extend the pre-WHO hook to an open query on this connection.
+ * A script using $querywin() could otherwise follow a different server. */
+static int joining_query(char *nick)
+{
+	Window *win = NULL;
+	int found = 0;
+
+	while (traverse_all_windows(&win))
+		if (win->query_nick && !my_stricmp(win->query_nick, nick))
+		{
+			if (win->server != from_server)
+				return 0;
+			found = 1;
+		}
+	return found;
+}
+
 static	void p_nick(char *from, char **ArgList)
 {
 	int	one_prints = 0,
@@ -1357,7 +1374,8 @@ static	void p_nick(char *from, char **ArgList)
 		goto do_nick_rename;
 	for (chan = get_server_channels(from_server); chan; chan = chan->next)
 	{
-		if (find_nicklist_in_channellist(from, chan, 0)) {
+		if (find_nicklist_in_channellist(from, chan, 0) ||
+		    (!its_me && join_has_nick(chan->channel, from_server, from) && joining_query(from))) {
 #ifdef WANT_TCL
 			if (!its_me)
 				check_tcl_nick(from, FromUserHost, from, chan->channel, line);

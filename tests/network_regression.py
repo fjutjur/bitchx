@@ -191,6 +191,82 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotIn(b"runtime error:", c.output)
         self.assertNotIn(b"ERROR: AddressSanitizer", c.output)
 
+    def join_pending(self):
+        c = self.client
+        script = Path(__file__).resolve().parents[1] / "script" / "query.bx"
+        (c.path / "query.bx").write_bytes(script.read_bytes())
+        c.command("/load query.bx")
+        c.command('/on #-nickname 77 "*" {quote NOTICE observer :nick $0 $1}')
+        c.command("/query lina")
+        c.barrier("query")
+        c.send(b":bxreview!guest@h JOIN :#nord\r\n"
+               b":test.local 353 bxreview = #nord :@bxreview +lina kai\r\n"
+               b":test.local 353 bxreview = #nord :lina lee\r\n"
+               b":test.local 366 bxreview #nord :End of names\r\n")
+        c.wait_wire(lambda line: line.startswith(b"WHO #nord"))
+
+    def check_query(self, target, hooks):
+        c = self.client
+        c.barrier("renamed")
+        self.assertEqual([line for line in c.received
+                          if line.startswith(b"NOTICE observer :nick ")],
+                         [b"NOTICE observer :nick " + pair for pair in hooks])
+        c.command("first reply")
+        self.assertEqual(c.wait_wire(lambda line: line.startswith(b"PRIVMSG ")),
+                         b"PRIVMSG " + target + b" :first reply")
+
+    def test_query_nick_during_join(self):
+        self.join_pending()
+        self.client.send(b":lina!u@h NICK :lise\r\n"
+                         b":test.local 352 bxreview #nord u h srv lise H :0 Person\r\n"
+                         b":test.local 315 bxreview #nord :End of WHO\r\n")
+        self.check_query(b"lise", [b"lina lise"])
+
+    def test_query_nick_after_who_row(self):
+        self.join_pending()
+        self.client.send(b":test.local 352 bxreview #nord u h srv lina H :0 Person\r\n"
+                         b":lina!u@h NICK :lise\r\n")
+        self.check_query(b"lise", [b"lina lise"])
+
+    def test_query_nick_twice(self):
+        self.join_pending()
+        self.client.send(b":lina!u@h NICK :lise\r\n"
+                         b":lise!u@h NICK :liv\r\n")
+        self.check_query(b"liv", [b"lina lise", b"lise liv"])
+
+    def test_query_nick_after_part(self):
+        self.join_pending()
+        self.client.send(b":lina!u@h PART #nord :gone\r\n"
+                         b":lina!u@h NICK :lise\r\n")
+        self.check_query(b"lina", [])
+
+    def test_query_nick_after_kick(self):
+        self.join_pending()
+        self.client.send(b":op!u@h KICK #nord lina :gone\r\n"
+                         b":lina!u@h NICK :lise\r\n")
+        self.check_query(b"lina", [])
+
+    def test_query_nick_partial_match(self):
+        self.join_pending()
+        self.client.command("/query lin")
+        self.client.barrier("shorter")
+        self.client.send(b":lin!u@h NICK :other\r\n")
+        self.check_query(b"lin", [])
+
+    def test_query_nick_after_quit(self):
+        self.join_pending()
+        self.client.send(b":lina!u@h QUIT :gone\r\n"
+                         b":lina!u@h NICK :lise\r\n")
+        self.check_query(b"lina", [])
+
+    def test_query_nick_outside_join(self):
+        self.join_pending()
+        self.client.send(b":lin!u@h NICK :prefix\r\n"
+                         b":kai!u@h NICK :other\r\n"
+                         b":test.local 315 bxreview #nord :End of WHO\r\n"
+                         b":lina!u@h NICK :lise\r\n")
+        self.check_query(b"lina", [])
+
     def test_malformed_protocol(self):
         lines = [b"", b"\r", b":", b":test.local", b":test.local CAP",
                  b":test.local CAP bxreview", b":test.local 004 bxreview",

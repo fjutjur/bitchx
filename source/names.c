@@ -73,8 +73,93 @@ static struct  joinlist
 	gotinfo,
 	winref;
 	struct  timeval tv;
+	Array	names;
 	struct  joinlist        *next;
 }	*join_list = NULL;
+
+/* NAMES precedes the WHO rows during a join.  Keep the names separate
+ * from NickList: they establish neither a userhost nor privileges. */
+static struct joinlist *joining(char *channel, int server)
+{
+	struct joinlist *j;
+
+	for (j = join_list; j; j = j->next)
+		if (j->server == server && !my_stricmp(j->chan, channel))
+			return j;
+	return NULL;
+}
+
+static void free_join_names(struct joinlist *j)
+{
+	Array_item *item;
+
+	if (!j)
+		return;
+	while (j->names.max)
+	{
+		item = j->names.list[--j->names.max];
+		new_free(&item->name);
+		new_free((char **)&item);
+	}
+	new_free((char **)&j->names.list);
+	j->names.total_max = 0;
+}
+
+static void remember_name(struct joinlist *j, char *nick)
+{
+	Array_item *item, *old;
+
+	/* Bound the extra storage even if WHO never finishes. */
+	if (!*nick || strlen(nick) > NICKNAME_LEN || j->names.max >= 4096)
+		return;
+	item = new_malloc(sizeof(*item));
+	item->name = m_strdup(nick);
+	if ((old = add_to_array(&j->names, item)))
+	{
+		new_free(&old->name);
+		new_free((char **)&old);
+	}
+}
+
+void join_names(char *channel, int server, char *line)
+{
+	struct joinlist *j = joining(channel, server);
+	char *copy, *nick;
+
+	if (!j || (j->gotinfo & GOTWHO) || !lookup_channel(channel, server, CHAN_NOUNLINK))
+		return;
+	copy = LOCAL_COPY(line);
+	while ((nick = next_arg(copy, &copy)))
+	{
+		nick += strspn(nick, "@%+");
+		remember_name(j, nick);
+	}
+}
+
+int join_has_nick(char *channel, int server, char *nick)
+{
+	struct joinlist *j = joining(channel, server);
+	int count, loc;
+
+	return j && j->names.max &&
+		find_array_item(&j->names, nick, &count, &loc) && count < 0;
+}
+
+static void change_join_name(char *channel, int server, char *nick, char *next)
+{
+	struct joinlist *j = joining(channel, server);
+	Array_item *item;
+
+	if (j && (item = remove_from_array(&j->names, nick)))
+	{
+		new_free(&item->name);
+		new_free((char **)&item);
+		if (!j->names.max)
+			free_join_names(j);
+		if (next)
+			remember_name(j, next);
+	}
+}
 
 /*
  * check_channel_type: checks if the given channel is a normal #channel
@@ -95,6 +180,7 @@ char *	check_channel_type (char *channel)
 static	void clear_channel(ChannelList *chan)
 {
 NickList *Nick, *n;
+	free_join_names(joining(chan->channel, chan->server));
 	while((Nick = next_nicklist(chan, NULL)))
 	{
 		n = find_nicklist_in_channellist(Nick->nick, chan, REMOVE_FROM_LIST);
@@ -1277,6 +1363,7 @@ void BX_remove_from_channel(char *channel, char *nick, int server, int netsplit,
 	{
 		if ((chan = lookup_channel(channel, server, CHAN_NOUNLINK)))
 		{
+			change_join_name(chan->channel, server, nick, NULL);
 			if ((tmp = find_nicklist_in_channellist(nick, chan, REMOVE_FROM_LIST)))
 			{
 				do_hook(NETSPLIT_LIST, "%d", netsplit);
@@ -1294,6 +1381,7 @@ void BX_remove_from_channel(char *channel, char *nick, int server, int netsplit,
 	{
 		for (chan = get_server_channels(server); chan; chan = chan->next)
 		{
+			change_join_name(chan->channel, server, nick, NULL);
 			if ((tmp = find_nicklist_in_channellist(nick, chan, REMOVE_FROM_LIST)))
 			{
 				add_to_whowas_buffer(tmp, chan->channel, server1, server2);
@@ -1335,6 +1423,7 @@ void BX_rename_nick(char *old_nick, char *new_nick, int server)
 	{
 		if ((chan->server == server))
 		{
+			change_join_name(chan->channel, server, old_nick, new_nick);
 			if ((tmp = find_nicklist_in_channellist(old_nick, chan, REMOVE_FROM_LIST)))
 			{
 				tmp->stat_nicks++;
@@ -1780,6 +1869,7 @@ void remove_from_join_list(char *chan, int server)
 				join_list = next;
 			else
 				prev->next = next;
+			free_join_names(tmp);
 			new_free(&tmp->chan);
 			new_free((char **)&tmp);
 			return;
@@ -1875,6 +1965,8 @@ int got_info(char *chan, int server, int type)
 				required |= GOTEXEMPT;
 
 			tmp->gotinfo |= type;
+			if (type & GOTWHO)
+				free_join_names(tmp);
 
 			if ((tmp->gotinfo & required) == required)
 			{
@@ -1904,6 +1996,9 @@ void add_to_join_list(char *chan, int server, int winref)
 	tmp->chan = m_strdup(chan);
 	tmp->server = server;
 	tmp->gotinfo = 0;
+	memset(&tmp->names, 0, sizeof(tmp->names));
+	tmp->names.func = BX_my_strnicmp;
+	tmp->names.hash = HASH_INSENSITIVE;
 	tmp->winref = winref;
 	tmp->next = join_list;
 	get_time(&tmp->tv);
