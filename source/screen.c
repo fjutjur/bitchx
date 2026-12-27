@@ -819,11 +819,12 @@ char **BX_prepare_display(const char *orig_str,
 				word_break++;
 			*pds.dest = 0;
 
-			pos_copy = alloca(strlen(buffer) + strlen(cont) + 20);
-			strcpy(pos_copy, word_break);
+			/* not alloca: that would grow the stack with every line */
+			pos_copy = m_strdup(word_break);
 			
 			strcpy(buffer, cont);
 			strcat(buffer, pos_copy);
+			new_free(&pos_copy);
 			pds.dest = &buffer[strlen(buffer)];
 			utf8_walk(buffer, INT_MAX, &pds.col);
 
