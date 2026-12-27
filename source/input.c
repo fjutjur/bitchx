@@ -114,6 +114,12 @@ Display *get_screen_hold(Window *win)
 	return win->screen_hold;
 }
 
+/* Is this a prompt that does not show what is typed, for a password? */
+static int input_hidden(void)
+{
+	return last_input_screen->promptlist && !last_input_screen->promptlist->echo;
+}
+
 /* Keep byte offsets in the editor, but clip and scroll in terminal cells.
  * Translated bytes and hidden input are displayed one cell per byte. */
 static int input_width(const char *str, int *width)
@@ -125,7 +131,12 @@ static int input_width(const char *str, int *width)
 	if (translation)
 		return 1;
 #endif
-	if (current_screen->promptlist && !current_screen->promptlist->echo)
+	if (input_hidden())
+		return 1;
+	/* term_putchar interrupts an encoded C1 with standout, so the
+	 * lead byte and the displayed control each take a cell. */
+	if ((unsigned char)str[0] == 0xc2 && (unsigned char)str[1] >= 0x80 &&
+	    (unsigned char)str[1] <= 0x9f)
 		return 1;
 	if ((n = utf8_input_char(str, width)))
 		return n;
@@ -162,6 +173,9 @@ extern void BX_cursor_to_input (void)
 		{
 			output_screen = screen;
 			last_input_screen = screen;
+			/* A resize can precede the next input redraw. */
+			if (INPUT_CURSOR >= screen->co)
+				INPUT_CURSOR = screen->co > 0 ? screen->co - 1 : 0;
 			term_move_cursor(INPUT_CURSOR, INPUT_LINE);
 			cursor_not_in_display(screen);
 			term_flush();
@@ -189,7 +203,7 @@ extern void BX_cursor_to_input (void)
  */
 extern void	BX_update_input (int update)
 {
-	int old_zone, pos, cells, width, n;
+	int old_zone, pos, cells, width, n, cols, margin;
 	char *ptr;
 	char	*prompt;
 	Screen	*os = last_input_screen;
@@ -279,103 +293,60 @@ extern void	BX_update_input (int update)
 			}
 		}
 
-		/*
-		 * 
-		 * HAS THE SCREEN CHANGED SIZE SINCE THE LAST TIME?
-		 *
-		 */
-
-		/*
-		 * If the screen has resized, then we need to re-compute the
-		 * side-to-side scrolling effect.
-		 */
-		if ((last_input_screen->li != last_input_screen->old_li) || 
-		    (last_input_screen->co != last_input_screen->old_co))
+		cols = ns->co > 0 ? ns->co : 1;
+		if (ns->li != ns->old_li || ns->co != ns->old_co)
 		{
-			/*
-			 * The input line is always the bottom line
-			 */
-
-			INPUT_LINE = last_input_screen->li - 1;
-
-			/*
-			 * The "zone" is the range in which when you type, the
-			 * input line does not scroll.  Its WIDTH chars in from
-			 * either side.
-			 */
-			ZONE = last_input_screen->co - (WIDTH * 2);
-			if (ZONE < 10)
-				ZONE = 10;		/* Take that! */
-	
-			START_ZONE = WIDTH;
-			END_ZONE = last_input_screen->co - WIDTH;
-	
-			last_input_screen->old_co = last_input_screen->co;
-			last_input_screen->old_li = last_input_screen->li;
+			INPUT_LINE = ns->li - 1;
+			ns->old_co = ns->co;
+			ns->old_li = ns->li;
+			update = UPDATE_ALL;
 		}
-		/*
-		 * About zones:
-		 * The input line is divided into "zones".  A "zone" is set above,
-		 * and is the width of the screen minus 20 (by default).  The input
-		 * line, as displayed, is therefore composed of the current "zone",
-		 * plus 10 characters from the previous zone, plus 10 characters 
-		 * from the next zone.  When the cursor moves to an adjacent zone,
-		 * (by going into column 9 from the right or left of the edge), the
-		 * input line is redrawn.  There is one catch.  The first "zone"
-		 * includes the first ten characters of the input line.
-		 */
+
+		/* Leave room for the cursor.  Omit a prompt that cannot fit
+		 * and shrink both scroll margins before computing the zone.
+		 * The first zone must hold the prompt and at least one cell. */
+		if (INPUT_PROMPT_LEN >= cols)
+			INPUT_PROMPT_LEN = 0;
+		margin = (cols - INPUT_PROMPT_LEN) / 3;
+		if (margin > WIDTH)
+			margin = WIDTH;
+		ZONE = cols - 2 * margin;
 		old_zone = START_ZONE;
 
-		/*
-		 * The BEGINNING of the current "zone" is a calculated value:
-		 *	The number of characters since the origin of the input buffer
-		 *	is the number of printable chars in the input prompt plus the
-		 *	current position in the input buffer.  We subtract from that
-		 * 	the WIDTH delta to take off the first delta, which doesn't
-		 *	count towards the width of the zone.  Then we divide that by
-		 * 	the size of the zone, to get an integer, then we multiply it
-		 * 	back.  This gives us the first character on the screen.  We
-		 *	add WIDTH to the result in order to get the start of the zone
-		 *	itself.
-		 * The END of the current "zone" is just the beginning plus the width.
-		 * If we have moved to an adjacent "zone" since last time, we want to
-		 * 	completely redraw the input line.
-		 */
+		/* Count cells up to the cursor.  Crossing a zone boundary
+		 * scrolls the line by a whole zone and requires a redraw. */
 		for (pos = cells = 0; pos < THIS_POS && INPUT_BUFFER[pos]; pos += n)
 		{
 			n = input_width(INPUT_BUFFER + pos, &width);
 			cells += width;
 		}
-		START_ZONE = ((INPUT_PROMPT_LEN + cells - WIDTH) / ZONE) * ZONE + WIDTH;
+		START_ZONE = ((INPUT_PROMPT_LEN + cells - margin) / ZONE) * ZONE + margin;
 		END_ZONE = START_ZONE + ZONE;
 
 		if (old_zone != START_ZONE)
 			update = UPDATE_ALL;
 
-		/*
-		 * Now that we know where the "zone" is in the input buffer, we can
-		 * easily calculate where where we want to start displaying stuff
-		 * from the INPUT_BUFFER.  If we're in the first "zone", then we will
-		 * output from the beginning of the buffer.  If we're not in the first
-		 * "zone", then we will begin to output from 10 characters to the
-		 * left of the zone, after adjusting for the length of the prompt.
-		 */
+		/* Scroll by whole characters, keeping the left margin visible. */
 		INPUT_ONSCREEN = 0;
 		pos = 0;
-		while (pos < START_ZONE - WIDTH - INPUT_PROMPT_LEN && INPUT_ONSCREEN < THIS_POS)
+		while (pos < START_ZONE - margin - INPUT_PROMPT_LEN && INPUT_ONSCREEN < THIS_POS)
 		{
 			n = input_width(&INPUT_VISIBLE, &width);
 			INPUT_ONSCREEN += n;
 			pos += width;
 		}
+		/* Skip marks whose base just scrolled off the left edge. */
+		while (INPUT_ONSCREEN && INPUT_VISIBLE)
+		{
+			n = input_width(&INPUT_VISIBLE, &width);
+			if (width)
+				break;
+			INPUT_ONSCREEN += n;
+		}
 		INPUT_CURSOR = cells - pos;
 		if (!INPUT_ONSCREEN)
 			INPUT_CURSOR += INPUT_PROMPT_LEN;
 
-		/*
-		 * If the cursor moved, or if we're supposed to do a full update,
-		 * then redrwa the entire input line.
-		 */
 		if (last_input_screen->promptlist)
 			term_echo(last_input_screen->promptlist->echo);
 		if (update == UPDATE_ALL)
@@ -387,20 +358,13 @@ extern void	BX_update_input (int update)
 			 * display at the beginning of the input buffer, then we
 			 * output the prompt first.
 			 */
-			if (INPUT_ONSCREEN == 0 && INPUT_PROMPT && *INPUT_PROMPT)
+			if (INPUT_ONSCREEN == 0 && INPUT_PROMPT && INPUT_PROMPT_LEN)
 			{
 				/*
 				 * Forcibly turn on echo.
 				 */
 				int	echo = term_echo(1);
 	
-				/*
-				 * Crop back the input prompt so it does not extend
-				 * past the end of the zone.
-				 */
-				if (INPUT_PROMPT_LEN > (last_input_screen->co - WIDTH))
-					INPUT_PROMPT_LEN = last_input_screen->co - WIDTH - 1;
-
 				/*
 				 * Output the prompt.
 				 */
@@ -411,14 +375,14 @@ extern void	BX_update_input (int update)
 				 * and output the rest of the input buffer.
 				 */
 				term_echo(echo);
-				safe_puts(INPUT_BUFFER, last_input_screen->co - INPUT_PROMPT_LEN);
+				safe_puts(INPUT_BUFFER, cols - INPUT_PROMPT_LEN);
 			}
 
 			/*
 			 * Otherwise we just output whatever we have.
 			 */
 			else
-				safe_puts(&INPUT_VISIBLE, last_input_screen->co);
+				safe_puts(&INPUT_VISIBLE, cols);
 
 			/*
 			 * Clear the rest of the input line and reset the cursor
@@ -434,7 +398,7 @@ extern void	BX_update_input (int update)
 			 * and then output it.
 			 */
 			term_move_cursor(INPUT_CURSOR, INPUT_LINE);
-			safe_puts(&THIS_CHAR, last_input_screen->co - INPUT_CURSOR);
+			safe_puts(&THIS_CHAR, cols - INPUT_CURSOR);
 			term_clear_to_eol();
 		}
 		term_move_cursor(INPUT_CURSOR, INPUT_LINE);
@@ -607,7 +571,7 @@ int	pos;
 	if (!THIS_CHAR)
 		return;	
 	ov_strcpy(&THIS_CHAR, &NEXT_CHAR);
-	if (!(termfeatures & TERM_CAN_DELETE))
+	if (input_hidden() || !(termfeatures & TERM_CAN_DELETE))
 		update_input(UPDATE_FROM_CURSOR);
 	else
 	{
@@ -638,7 +602,7 @@ BUILT_IN_KEYBINDING(input_backspace)
 		term_cursor_left();
 		if (THIS_CHAR)
 		{
-			if (!(termfeatures & TERM_CAN_DELETE))
+			if (input_hidden() || !(termfeatures & TERM_CAN_DELETE))
 				update_input(UPDATE_FROM_CURSOR);
 			else
 			{
@@ -648,7 +612,7 @@ BUILT_IN_KEYBINDING(input_backspace)
 				 * If the prompt is visible right now,
 				 * then we have to cope with that.
 				 */
-				if (START_ZONE == WIDTH)
+				if (!INPUT_ONSCREEN)
 					pos -= INPUT_PROMPT_LEN;
 				if (pos < strlen(INPUT_BUFFER))
 				{
@@ -724,12 +688,6 @@ BUILT_IN_KEYBINDING(input_delete_to_previous_space)
 	update_input(UPDATE_FROM_CURSOR);
 }
 
-
-/* Is this a prompt that does not show what is typed, for a password? */
-static int input_hidden(void)
-{
-	return last_input_screen->promptlist && !last_input_screen->promptlist->echo;
-}
 
 /* To the cut buffer, but not a password: $U and the yank key show that. */
 static void input_cut(const char *text)
