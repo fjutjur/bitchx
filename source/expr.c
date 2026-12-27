@@ -1802,6 +1802,10 @@ static	void	TruncateAndQuote(char **buff, const char *add, int length, const cha
 	 */
 	char *padded = NULL, *quoted = NULL;
 
+	/* $* is NULL in a command run without arguments, as at top level. */
+	if (!add)
+		add = empty_string;
+
 	if (length)
 	{
 		/*
@@ -1814,7 +1818,7 @@ static	void	TruncateAndQuote(char **buff, const char *add, int length, const cha
 		strformat(padded, add, length, pad_char ? pad_char:get_int_var(PAD_CHAR_VAR));
 		add = padded;
 	}
-	if (quote_em && add)
+	if (quote_em)
 	{
 		size_t len = strlen(add);
 

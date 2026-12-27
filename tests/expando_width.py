@@ -122,6 +122,28 @@ class ExpandoWidth(unittest.TestCase):
                       b"W13<longwor><7>"):
             self.assertIn(shown + b"\n", output)
 
+    def test_repeat_without_args(self):
+        # At top level subargs is NULL.  Five spaces count as zero.
+        output = self.run_commands("/repeat $[5]* echo unexpected-repeat")
+        self.assertNotIn(b"unexpected-repeat\n", output)
+
+    def test_switch_without_args(self):
+        # /eval supplies an empty string instead of NULL.  Compare both
+        # with five spaces, using $chr because /switch trims its labels.
+        spaces = "$chr(32 32 32 32 32)"
+        output = self.run_commands(
+            "/eval echo baseline[$[5]*]",
+            f"/switch ($[5]*) {{({spaces}) {{echo positive}}}}",
+            f"/switch ($[-5]*) {{({spaces}) {{echo negative}}}}",
+            f"/switch ($^x[5]*) {{({spaces}) {{echo quoted}}}}",
+            f"/switch ({spaces}) {{($[5]*) {{echo label}}}}",
+            # Here ^ quotes a double quote in x, leaving "[5]* literal.
+            "/assign x abc",
+            r'/switch ($^"x"[5]*) {(abc"[5]\\*) {echo literal}}')
+        for line in (b"baseline[     ]", b"positive", b"negative", b"quoted",
+                     b"label", b"literal"):
+            self.assertIn(b"\n" + line + b"\n", b"\n" + output)
+
     def run_quoted(self, setup, cases):
         """Expand each case unquoted, then quoted, in one client.
 
