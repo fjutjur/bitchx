@@ -431,6 +431,9 @@ char *function_timer(char *n, char *args)
  * You call this to register a timer callback.
  *
  * The arguments:
+ *  update:	 replace the command timer refnum_want.  Without a new
+ *		 'what' it keeps its command and subargs.  Internal timers
+ *		 cannot be updated.
  *  refnum_want: The refnum requested.  This should only be specified
  *		 by the user, functions wanting callbacks should specify
  *		 the value -1 which means "don't care".
@@ -454,6 +457,15 @@ char *BX_add_timer(int update, char *refnum_want, double when, long events, int 
 	TimerList	*ntimer, *otimer = NULL;
 	char		refnum_got[REFNUM_MAX+1] = "";
 	
+	if (update)
+		otimer = get_timer(refnum_want);
+	/* only the callback knows what its argument is and who frees it */
+	if (otimer && otimer->callback)
+	{
+		say("TIMER: Can't update %s, it is an internal timer", refnum_want);
+		return NULL;
+	}
+
 	ntimer = (TimerList *) new_malloc(sizeof(TimerList));
 
 	get_time(&ntimer->time);
@@ -465,9 +477,7 @@ char *BX_add_timer(int update, char *refnum_want, double when, long events, int 
 	ntimer->window = winref;
 	if (whom) 
 		ntimer->whom = m_strdup(whom);
-	if (update)
-		otimer = get_timer(refnum_want);
-                        
+
 	if (otimer)
 	{
 		if (when == -1)
@@ -479,17 +489,18 @@ char *BX_add_timer(int update, char *refnum_want, double when, long events, int 
 		if (events == -1)
 			ntimer->events = otimer->events;
 
-		ntimer->callback = otimer->callback;
 		if (what && *what)
 		{
-			ntimer->command = (void *)what;
+			ntimer->command = m_strdup(what);
 			if (subargs)
 				ntimer->subargs = m_strdup(subargs);
 		}
 		else
 		{
 			ntimer->command = m_strdup(otimer->command);
-			ntimer->subargs = m_strdup(otimer->subargs);
+			/* without subargs the command is not expanded */
+			if (otimer->subargs)
+				ntimer->subargs = m_strdup(otimer->subargs);
 		}
 
 		delete_timer(refnum_want);
