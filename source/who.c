@@ -191,6 +191,7 @@ void BX_whobase(char *args, void (*line) (WhoEntry *, char *, char **), void (*e
 			if ((len = strlen(arg)) == 0)
 			{
 				say("Unknown or missing flag");
+				delete_who_item(new_w);
 				return;
 			}
 
@@ -232,6 +233,7 @@ void BX_whobase(char *args, void (*line) (WhoEntry *, char *, char **), void (*e
 				if ((arg = next_arg(args, &args)) == NULL)
 				{
 					say("WHO -HOST: missing argument");
+					delete_who_item(new_w);
 					return;
 				}
 
@@ -248,6 +250,7 @@ void BX_whobase(char *args, void (*line) (WhoEntry *, char *, char **), void (*e
 				if ((arg = next_arg(args, &args)) == NULL)
 				{
 					say("WHO -SERVER: missing argument");
+					delete_who_item(new_w);
 					return;
 				}
 
@@ -260,6 +263,7 @@ void BX_whobase(char *args, void (*line) (WhoEntry *, char *, char **), void (*e
 				if ((arg = next_arg(args, &args)) == NULL)
 				{
 					say("WHO -NAME: missing argument");
+					delete_who_item(new_w);
 					return;
 				}
 
@@ -272,6 +276,7 @@ void BX_whobase(char *args, void (*line) (WhoEntry *, char *, char **), void (*e
 				if ((arg = next_arg(args, &args)) == NULL)
 				{
 					say("WHO -REALNAME: missing argument");
+					delete_who_item(new_w);
 					return;
 				}
 
@@ -284,6 +289,7 @@ void BX_whobase(char *args, void (*line) (WhoEntry *, char *, char **), void (*e
 				if ((arg = next_arg(args, &args)) == NULL)
 				{
 					say("WHO -NICK: missing argument");
+					delete_who_item(new_w);
 					return;
 				}
 
