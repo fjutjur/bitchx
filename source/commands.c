@@ -4249,7 +4249,8 @@ void BX_parse_line (const char *name, char *org_line, const char *args, int hist
 			if (!(stuff = next_expr(&line, '{'))) 
 			{
 				error("Unmatched {");
-				destroy_local_stack();
+				if (handle_local)
+					destroy_local_stack();
 				return;
 			}
 			if (((internal_debug & DEBUG_CMDALIAS) || (internal_debug & DEBUG_HOOK)) && alias_debug && !in_debug_yell)

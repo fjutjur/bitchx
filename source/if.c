@@ -697,6 +697,7 @@ BUILT_IN_COMMAND(switchcmd)
 			if (!(header = next_expr(&body, '(')))
 			{
 				error("SWITCH: Case label not found where expected");
+				destroy_local_stack();
 				new_free(&control);
 				return;
 			}
@@ -705,6 +706,7 @@ BUILT_IN_COMMAND(switchcmd)
 				if (def)
 				{
 					error("SWITCH: No more than one \"default\" case");
+					destroy_local_stack();
 					new_free(&control);
 					return;
 				}
