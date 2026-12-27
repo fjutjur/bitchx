@@ -63,7 +63,7 @@ static	char	*levels[] =
 	"TOPIC",	"HELP",		"NOTIFY",	"DEBUG"
 };
 
-#define NUMBER_OF_LEVELS (sizeof(levels) / sizeof(char *))
+#define NUMBER_OF_LEVELS ((int)(sizeof(levels) / sizeof(levels[0])))
 
 
 void reset_hold_mode(Window *win)

@@ -116,9 +116,9 @@ static int translated_control(const char *ptr, int n)
 #define translated_control(ptr, n) 0
 #endif
 
-static void delchar(char **text, int cnum)
+static void delchar(char **text, size_t cnum)
 {
-	int i;
+	size_t i;
 
 	for (i = 0; i < strlen(*text) - 1; i++)
 		if (i >= cnum) text[0][i] = text[0][i+1];
@@ -130,7 +130,7 @@ char *BX_skip_incoming_mirc(char *text)
 {
 	int i, x;
 
-	for (i = 0; i < strlen(text); i++) {
+	for (i = 0; i >= 0 && (size_t)i < strlen(text); i++) {
 		if (text[i] == 3)
 		{
 			x = 0;
@@ -1882,6 +1882,7 @@ extern	Window	*BX_create_additional_screen (void)
 		case -1:
 			if ((errno == EINTR) || (errno == EAGAIN))
 				continue;
+		/* fall through */
 		case 0:
 		{
 			int old_errno = errno;
@@ -2410,7 +2411,7 @@ char *BX_strip_ansi(const char *str)
 	 * at being smart.
 	 * (JKJ: perhaps we should allow a user to /set this?)
 	 */
-	const static char gcxlate[256] = {
+	static const char gcxlate[256] = {
 	  '*', '*', '*', '*', '*', '*', '*', '*',
 	  '#', '*', '#', '*', '*', '*', '*', '*',
 	  '>', '<', '|', '!', '|', '$', '_', '|',
@@ -2454,7 +2455,7 @@ char *BX_strip_ansi(const char *str)
 	 * State 5 is "ROM character" (022)
 	 * State 6 is a character that should never be printed
 	 */
-	const static char ansi_state[256] = {
+	static const char ansi_state[256] = {
 	/*	^@	^A	^B	^C	^D	^E	^F	^G */
 		6,	6,	4,	3,	6,	4,	4,	4,  /* 000 */
 	/*	^H	^I	^J	^K	^D	^M	^N	^O */
@@ -3159,7 +3160,7 @@ void put_color(int fore, int back)
 	char retbuf[512];
 	static int last_fore = -2, last_back = -2;
 
-	const static int fore_conv[] = {
+	static const int fore_conv[] = {
 		15,  0,  4,  2,  1,  3,  5,  9,		/*  0-7  */
 		11, 10,  6, 14, 12, 13,  8,  7,		/*  8-15 */
 		15,  0,  0,  0,  0,  0,  0,  0, 	/* 16-23 */
@@ -3169,7 +3170,7 @@ void put_color(int fore, int back)
 		 0,  0,  8,  9, 10, 11, 12, 13, 	/* 48-55 */
 		14, 15 					/* 56-57 */
 	};
-	const static int back_conv[] = {
+	static const int back_conv[] = {
 		 7,  0,  4,  2,  1,  3,  5,  1,
 		 3,  2,  6,  6,  4,  5,  0,  0,
 		 7,  0,  0,  0,  0,  0,  0,  0,

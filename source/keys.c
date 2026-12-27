@@ -1107,8 +1107,8 @@ BUILT_IN_COMMAND(bindcmd)
  */
 static int lookup_function(const char *orig_name, int *lf_index)
 {
-	size_t len;
-	int cnt, i;
+	size_t len, i;
+	int cnt;
 	char *name;
 
 	if (!orig_name)

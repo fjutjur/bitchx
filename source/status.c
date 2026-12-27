@@ -364,7 +364,7 @@ static	char	*convert_format(Window *win, char *format, int k)
 	int	*cp;
 	int	map;
 	char	key;
-	int	i;
+	size_t	i;
 
 	cp = &win->func_cnt[k];
 	while (*format && pos < BIG_BUFFER_SIZE - 4)
@@ -832,7 +832,8 @@ void make_status(Window *win)
  * for the $statsparse() scripting function. */
 char *stat_convert_format(Window *win, char *form)
 {
-	int map, key, i, pos = 0;
+	int map, key, pos = 0;
+	size_t i;
 	char *ptr = form;
 	char buffer[2 * BIG_BUFFER_SIZE + 1];
 	int expandos = get_int_var(STATUS_DOES_EXPANDOS_VAR);
