@@ -53,12 +53,13 @@ class StructRead(unittest.TestCase):
 
     def echoed(self, tag, text):
         c = self.client
-        c.command(f"/eval echo {tag}=<{text}>")
+        start = len(c.output)
+        c.command(f"/eval echo {tag}={text}")
         c.barrier(tag.lower())
-        lines = [line for line in c.output.decode(errors="replace").splitlines()
+        lines = [line for line in c.output[start:].decode(errors="replace").splitlines()
                  if line.startswith(tag + "=")]
         self.assertTrue(lines, c.output[-2000:])
-        return lines[-1][len(tag) + 2:-1]
+        return lines[-1][len(tag) + 1:]
 
     def test_values(self):
         self.assertEqual(self.echoed("REFNUM", "$WINDOW()->REFNUM"), "1")
@@ -72,6 +73,69 @@ class StructRead(unittest.TestCase):
         self.assertEqual(self.echoed("CHANNELS", "$SERVER(0)->CHANNEL"), "#x")
         self.assertEqual(self.echoed("SET", "$WINDOW()->PROMPT[bx]"), "bx")
         self.assertEqual(self.echoed("GET", "$WINDOW()->PROMPT"), "bx")
+
+    def test_text_after_field_is_not_a_write(self):
+        level = "$WINDOW()->WINDOW_LEVEL"
+        prompt = "$WINDOW()->PROMPT"
+        for field, value, text, expected in (
+                (level, "4", level + " [x]", "4 [x]"),
+                (level, "4", level + " [8]", "4 [8]"),
+                (level, "4", level + " 8 foo", "4 8 foo"),
+                (level, "4", level + " is 4", "4 is 4"),
+                (level, "4", level + " is the level", "4 is the level"),
+                (level, "4", f"<{level}> tail", "<4> tail"),
+                (prompt, "p>", prompt + " hello", "p> hello"),
+                (prompt, "p>", prompt + " is my prompt", "p> is my prompt")):
+            with self.subTest(text=text):
+                self.assertEqual(self.echoed("SET", f"{field}[{value}]"), value)
+                expanded = self.echoed("READ", text)
+                stored = self.echoed("GET", field)
+                self.assertEqual((expanded, stored), (expected, value))
+
+    def test_adjacent_writes(self):
+        level = "$WINDOW()->WINDOW_LEVEL"
+        prompt = "$WINDOW()->PROMPT"
+        self.assertEqual(self.echoed("SET", level + "[8]"), "8")
+        self.assertEqual(self.echoed("GET", level), "8")
+        self.assertEqual(self.echoed("PROMPT", prompt + "[p>]"), "p>")
+        # An empty value on a direct field leaves the previous value in place.
+        self.assertEqual(self.echoed("EMPTY", prompt + "[]"), "p>")
+        self.assertEqual(self.echoed("GET", prompt), "p>")
+
+    def test_chained_field(self):
+        field = "$CHANNEL(#x)->CSET->AINV"
+        self.assertEqual(self.echoed("SET", field + "[5]"), "5")
+        self.assertEqual(self.echoed("GET", field), "5")
+        self.assertEqual(self.echoed("TAIL", f"<{field}> tail"), "<5> tail")
+        self.assertEqual(self.echoed("SPACE", field + " [8]"), "5 [8]")
+        self.assertEqual(self.echoed("GET", field), "5")
+
+    def test_list_selectors(self):
+        self.assertTrue(self.echoed("NICK", "$CHANNEL(#x)->NICK->peer").startswith("peer,"))
+        ban = self.echoed("BAN", "$CHANNEL(#x)->BANS->*!*@bad.example")
+        self.assertTrue(ban.startswith("*!*@bad.example,"))
+        self.assertTrue(self.echoed("CHAN", "$SERVER(0)->CHANNEL->#x").startswith("#x,"))
+
+    def test_channel_selector_with_greater_than(self):
+        self.client.send(b":bxreview!u@h JOIN :#a\r\n"
+                         b":bxreview!u@h JOIN :#a>b\r\n")
+        self.client.barrier("channels")
+        # A truncated key would still match the shorter channel.
+        for channel in ("#a", "#a>b"):
+            record = self.echoed("CHAN", f"$SERVER(0)->CHANNEL->{channel}")
+            self.assertTrue(record.startswith(channel + ","), record)
+
+    def test_ban_selector_with_greater_than(self):
+        self.client.send(b":peer!pu@ph MODE #x +b *!*a>b@host\r\n")
+        self.client.barrier("banned")
+        record = self.echoed("BAN", "$CHANNEL(#x)->BANS->*!*a>b@host")
+        self.assertTrue(record.startswith("*!*a>b@host,"), record)
+
+    def test_arrow_in_nick_selector(self):
+        # List lookups take a single key. No nick matches "peer->HOST".
+        selector = "$CHANNEL(#x)->NICK->peer->HOST"
+        self.assertEqual(self.echoed("NICK", selector), "")
+        self.assertEqual(self.echoed("TAIL", selector + " tail"), " tail")
 
     def test_unsigned_int_fields(self):
         # Fields over unsigned int members were read as int: bit 31 read

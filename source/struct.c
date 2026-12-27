@@ -609,13 +609,45 @@ char *lookup_structure_item(int idx, LookupStruct *name, void *user, char *arg)
 	return NULL;
 }
 
-char *lookup_structure_member(int type, char *name, char *rest, NickList *n, ChannelList *ch, Window *w, DCC_int *dcc, int serv)
+/* A list key runs to the next space, including any '>' or "->" in it.
+ * Other selectors are field names with an optional adjacent [value]. */
+char *after_structure_selector(char *member, char *next)
+{
+	int call = 0;
+
+	switch (find_structure(member))
+	{
+		case NICKLIST_LOOKUP:
+		case BANS_LOOKUP:
+		case CHANNEL_LOOKUP:
+			return next + strcspn(next, " ");
+		default:
+			return after_expando(next, 0, &call);
+	}
+}
+
+static char *structure_value(char *member)
+{
+	char *value = strchr(member, '[');
+	char *end;
+
+	if (value)
+	{
+		*value++ = 0;
+		if ((end = MatchingBracket(value, '[', ']')))
+			*end = 0;
+	}
+	return value;
+}
+
+char *lookup_structure_member(int type, char *name, char *next, NickList *n, ChannelList *ch, Window *w, DCC_int *dcc, int serv)
 {
 LookupStruct *tmp = NULL;
 int i = -1;
 char *ret = NULL;
 void *user = NULL;
 int code = -1;
+char *value;
 	switch (type)
 	{
 		case WINDOW_LOOKUP:
@@ -655,7 +687,8 @@ int code = -1;
 		return NULL;
 	if (!name || !*name)
 		return return_structure(tmp, user);
- 	if ((i = lookup_code(tmp, name)) == -1)
+	value = structure_value(name);
+	if ((i = lookup_code(tmp, name)) == -1)
 		return NULL;
  	switch(tmp[i].type)
 	{
@@ -668,14 +701,8 @@ int code = -1;
 		case STR_TYPE_VAR:
 		case BOOL_TYPE_VAR:
 		case CHAR_TYPE_VAR:
-		{
-			char *lparen;
-			if (rest && !*rest)
-				rest = NULL;
-			lparen = rest;
-			ret = lookup_structure_item(i, tmp, user, lparen);
+			ret = lookup_structure_item(i, tmp, user, value && *value ? value : NULL);
 			break;
-		}
 		case SPECIAL_TYPE_VAR:
 		{
 			code = find_structure(name);
@@ -688,9 +715,9 @@ int code = -1;
 					/* the loop runs n to NULL: keep the head to free the copy */
 					list = n = sorted_nicklist(ch, NICKSORT_NONE);
 					for (; n; n = n->next)
-						if (!rest || !*rest)
+						if (!next || !*next)
 							m_s3cat(&ret, ",", n->nick);
-						else if (*rest == '>' &&  *(rest+1) && !my_stricmp(rest+1, n->nick))
+						else if (!my_stricmp(next, n->nick))
 						{
 							/* should a nick be listed twice, the last match is returned */
 							new_free(&ret);
@@ -732,9 +759,9 @@ int code = -1;
 					if (ch)
 						user = ch->bans;
 					for (b = ch->bans; b; b= b->next)
-						if (!rest || !*rest)
+						if (!next || !*next)
 							m_s3cat(&ret, ",", b->ban);
-						else if (*rest == '>' &&  *(rest+1) && !my_stricmp(rest+1, b->ban))
+						else if (!my_stricmp(next, b->ban))
 						{
 							/* should a mask be listed twice, the last match is returned */
 							new_free(&ret);
@@ -747,25 +774,18 @@ int code = -1;
 					tmp = channel_struct;
 					ch = ((Server *)user)->chan_list;
 					for (; ch; ch = ch->next)
-						if (!rest || !*rest)
+						if (!next || !*next)
 							m_s3cat(&ret, ",", ch->channel);
-						else if (*rest == '>' &&  *(rest+1) && !my_stricmp(rest+1, ch->channel))
+						else if (!my_stricmp(next, ch->channel))
 							ret = return_structure(tmp, ch);
 					return ret;
 					break;
 			}
-			if (rest && *rest == '>' && *(rest + 1))
+			if (next && *next)
 			{
-				char *lparen, *rparen;
-				if ((lparen = strchr(rest+1, '[')))
-				{
-					if ((rparen = MatchingBracket(lparen+1, '[', ']')))
-						*rparen++ = 0;
-					*lparen++ = 0;
-				} else if (rest && !*rest)
-					rest = NULL;
-				i = lookup_code(tmp, rest+1);
-				ret = lookup_structure_item(i, tmp, user, lparen);
+				value = structure_value(next);
+				i = lookup_code(tmp, next);
+				ret = lookup_structure_item(i, tmp, user, value);
 			}
 			else
 				ret = return_structure(tmp, user);
@@ -777,7 +797,7 @@ int code = -1;
 }
 
 
-char *call_structure_internal(char *name, char *args, char *rest, char *rest1)
+char *call_structure_internal(char *name, char *args, char *member, char *next)
 {
 	Window		*win	= NULL; 
 	ChannelList	*chan	= NULL;
@@ -786,16 +806,9 @@ char *call_structure_internal(char *name, char *args, char *rest, char *rest1)
 	char		*ret	= NULL;
 	int		type =  -1;
 	int		server = -1;
-	char		*lparen, *rparen;
+
 	type = setup_structure(name, args, &win, &dcc, &chan, &nick, &server);
-	if ((lparen = strchr(rest, '[')))
-	{
-		if ((rparen = MatchingBracket(lparen+1, '[', ']')))
-			*rparen++ = 0;
-		*lparen++ = 0;
-		rest1 = lparen;
-	}
 	if (type != -1)
-		ret = lookup_structure_member(type, rest, rest1, nick, chan, win ? win : current_window, dcc, server);
+		ret = lookup_structure_member(type, member, next, nick, chan, win ? win : current_window, dcc, server);
 	return ret;
 }
