@@ -4658,12 +4658,17 @@ BUILT_IN_FUNCTION(function_glob, word)
 		*retval = NULL;
 	int	numglobs,
 		i;
-	glob_t	globbers;
 
-	memset(&globbers, 0, sizeof(glob_t));
 	while (word && *word)
 	{
-		GET_STR_ARG(path, word);
+		glob_t	globbers = {0};
+
+		path = new_next_arg(word, &word);
+		if (!path)
+			break;
+		if (!*path)
+			continue;
+
 		path2 = expand_twiddle(path);
 		if (!path2)
 			path2 = m_strdup(path);
@@ -4671,8 +4676,10 @@ BUILT_IN_FUNCTION(function_glob, word)
 		numglobs = glob(path2, GLOB_MARK, NULL, &globbers);
 		if (numglobs < 0)
 		{
+			globfree(&globbers);
 			new_free(&path2);
-			RETURN_INT(numglobs);
+			new_free(&retval);
+			return m_sprintf("%d", numglobs);
 		}
 		for (i = 0; i < globbers.gl_pathc; i++)
 		{

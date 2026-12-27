@@ -86,6 +86,8 @@ class GlobStack(unittest.TestCase):
         (plain / "b c").touch()
         (plain / "dir").mkdir()
         (plain / "d e").mkdir()
+        (work / "one.a").touch()
+        (work / "two words.a").touch()
 
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
@@ -106,7 +108,10 @@ class GlobStack(unittest.TestCase):
             "/eval echo $toupper(glob-small) [$glob(plain/*)]",
             "/eval echo $toupper(glob-two) [$glob(plain/a plain/b*)]",
             '/eval echo $toupper(glob-quoted) [$glob("plain/b c")]',
-            "/eval echo $toupper(glob-none) [$glob(plain/zzz*)] [$glob()]",
+            "/eval echo $toupper(glob-none) [$glob(plain/zzz*)]",
+            "/eval echo $toupper(glob-spaces) [$glob(*.a  )]",
+            '/eval echo $toupper(glob-empty-last) [$glob(*.a "")]',
+            '/eval echo $toupper(glob-empty) [$glob()] [$glob("")]',
             "/quit glob done",
         ]
         script = "".join(line + "\n" for line in commands)
@@ -148,7 +153,16 @@ class GlobStack(unittest.TestCase):
                          b'[plain/a "plain/b c" "plain/d e/" plain/dir/]')
         self.assertEqual(self.result(b"GLOB-TWO"), b'[plain/a "plain/b c"]')
         self.assertEqual(self.result(b"GLOB-QUOTED"), b'["plain/b c"]')
-        self.assertEqual(self.result(b"GLOB-NONE"), b"[] []")
+        self.assertEqual(self.result(b"GLOB-NONE"), b"[]")
+
+    def test_trailing_spaces_preserve_matches(self):
+        self.assertEqual(self.result(b"GLOB-SPACES"), b'[one.a "two words.a"]')
+
+    def test_empty_quoted_pattern_preserves_matches(self):
+        self.assertEqual(self.result(b"GLOB-EMPTY-LAST"), b'[one.a "two words.a"]')
+
+    def test_empty_patterns(self):
+        self.assertEqual(self.result(b"GLOB-EMPTY"), b"[] []")
 
 
 if __name__ == "__main__":
