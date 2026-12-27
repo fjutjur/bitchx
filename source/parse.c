@@ -1356,7 +1356,8 @@ static int joining_query(char *nick)
 static	void p_nick(char *from, char **ArgList)
 {
 	int	one_prints = 0,
-		its_me = 0;
+		its_me = 0,
+		follow_provisional;
 	ChannelList	*chan;
 	char	*line;
 	
@@ -1372,10 +1373,12 @@ static	void p_nick(char *from, char **ArgList)
 	}
 	if (check_ignore(from, FromUserHost, NULL, IGNORE_NICKS, NULL) == IGNORED)
 		goto do_nick_rename;
+	/* A CHANNEL_NICK hook can change the query on the first channel. */
+	follow_provisional = !its_me && joining_query(from);
 	for (chan = get_server_channels(from_server); chan; chan = chan->next)
 	{
 		if (find_nicklist_in_channellist(from, chan, 0) ||
-		    (!its_me && join_has_nick(chan->channel, from_server, from) && joining_query(from))) {
+		    (follow_provisional && join_has_nick(chan->channel, from_server, from))) {
 #ifdef WANT_TCL
 			if (!its_me)
 				check_tcl_nick(from, FromUserHost, from, chan->channel, line);
@@ -1754,6 +1757,7 @@ static	void p_kick(char *from, char **ArgList)
 			if (do_hook(KICK_LIST, "%s %s %s %s", target, from, channel, comment?comment:empty_string))
 				put_it("%s",convert_output_format(fget_string_var(FORMAT_KICK_USER_FSET),"%s %s %s %s %s",update_clock(GET_TIME),from, channel, target, comment));
 			remove_channel(channel);
+			remove_from_join_list(channel, from_server);
 			update_all_status(window ? window : current_window, NULL, 0);
 			update_input(UPDATE_ALL);
 			logmsg(LOG_KICK_USER, from, 0, "%s %s %s %s", FromUserHost, target, channel, comment);

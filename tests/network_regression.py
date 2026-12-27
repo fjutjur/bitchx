@@ -4,13 +4,16 @@
 Usage: python3 tests/network_regression.py /absolute/path/to/BitchX
 No third-party Python modules, live IRC servers, or existing user config.
 """
+import fcntl
 import os
 from pathlib import Path
 import queue
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import time
 import unittest
@@ -22,7 +25,7 @@ BINARY = str(Path(sys.argv.pop(1)).resolve())
 
 
 class Client:
-    def __init__(self, *, measure_rss=False):
+    def __init__(self, *, measure_rss=False, terminal=False):
         self.temp = tempfile.TemporaryDirectory(prefix="bitchx-network-")
         self.path = Path(self.temp.name)
         (self.path / ".BitchX").mkdir(mode=0o700)
@@ -47,10 +50,20 @@ class Client:
         self.waits = 0
         self.lines = queue.Queue()
         self.received = []
-        self.process = subprocess.Popen(
-            [BINARY, "-d", "-A", "-q", "-n", "bxreview",
-             f"127.0.0.1:{self.port}"], cwd=self.path, env=env,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        args = ["-A", "-q", "-n", "bxreview", f"127.0.0.1:{self.port}"]
+        self.master = None
+        if terminal:
+            # Dumb mode only supports one window.
+            self.master, slave = os.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+            self.process = subprocess.Popen(
+                [BINARY, *args], cwd=self.path, env=env, stdin=slave,
+                stdout=slave, stderr=slave, start_new_session=True)
+            os.close(slave)
+        else:
+            self.process = subprocess.Popen(
+                [BINARY, "-d", *args], cwd=self.path, env=env,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.reader = threading.Thread(target=self._read_output, daemon=True)
         self.reader.start()
         self.connection = None
@@ -76,7 +89,13 @@ class Client:
 
     def _read_output(self):
         while True:
-            data = self.process.stdout.read1(65536)
+            if self.master is None:
+                data = self.process.stdout.read1(65536)
+            else:
+                try:
+                    data = os.read(self.master, 65536)
+                except OSError:
+                    return
             if not data:
                 return
             self.output.extend(data)
@@ -105,6 +124,9 @@ class Client:
         self.connection.sendall(data)
 
     def command(self, line):
+        if self.master is not None:
+            os.write(self.master, line.encode() + b"\r")
+            return
         self.process.stdin.write(line.encode() + b"\n")
         self.process.stdin.flush()
 
@@ -168,17 +190,22 @@ class Client:
             self.connection.close()
         self.listener.close()
         self.reader.join(timeout=2)
-        self.process.stdout.close()
-        try:
-            self.process.stdin.close()
-        except BrokenPipeError:
-            pass
+        if self.master is not None:
+            os.close(self.master)
+        else:
+            self.process.stdout.close()
+            try:
+                self.process.stdin.close()
+            except BrokenPipeError:
+                pass
         self.temp.cleanup()
 
 
-class ProtocolTests(unittest.TestCase):
+class ClientTest(unittest.TestCase):
+    terminal = False
+
     def setUp(self):
-        self.client = Client()
+        self.client = Client(terminal=self.terminal)
         self.addCleanup(self.client.close)
 
     def tearDown(self):
@@ -191,14 +218,18 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotIn(b"runtime error:", c.output)
         self.assertNotIn(b"ERROR: AddressSanitizer", c.output)
 
-    def join_pending(self):
+    def open_query(self, nick="lina"):
         c = self.client
         script = Path(__file__).resolve().parents[1] / "script" / "query.bx"
         (c.path / "query.bx").write_bytes(script.read_bytes())
         c.command("/load query.bx")
         c.command('/on #-nickname 77 "*" {quote NOTICE observer :nick $0 $1}')
-        c.command("/query lina")
+        c.command("/query " + nick)
         c.barrier("query")
+
+    def join_pending(self):
+        self.open_query()
+        c = self.client
         c.send(b":bxreview!guest@h JOIN :#nord\r\n"
                b":test.local 353 bxreview = #nord :@bxreview +lina kai\r\n"
                b":test.local 353 bxreview = #nord :lina lee\r\n"
@@ -215,12 +246,157 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(c.wait_wire(lambda line: line.startswith(b"PRIVMSG ")),
                          b"PRIVMSG " + target + b" :first reply")
 
+    def next_connection(self, command):
+        c = self.client
+        listener = c.listener
+        if command != "/reconnect":
+            listener = socket.create_server(("127.0.0.1", 0))
+            self.addCleanup(listener.close)
+            listener.settimeout(8)
+            command += f" 127.0.0.1:{listener.getsockname()[1]}"
+        c.command("/set CONNECT_DELAY 0")
+        c.command(command)
+        peer, _ = listener.accept()
+        self.addCleanup(peer.close)
+        peer.settimeout(8)
+        stream = peer.makefile("rb")
+        self.addCleanup(stream.close)
+
+        def until(prefix):
+            lines = []
+            for line in stream:
+                lines.append(line.rstrip(b"\r\n"))
+                if line.startswith(prefix):
+                    return lines
+            self.fail(f"server closed before {prefix!r}: {lines!r}")
+
+        until(b"USER ")
+        peer.sendall(b":other.local 001 bxreview :Welcome\r\n"
+                     b":other.local 004 bxreview other.local test-1 iow ovbnt\r\n"
+                     b":other.local 376 bxreview :End of MOTD\r\n"
+                     b"PING :registered\r\n")
+        until(b"PONG ")
+        c.command("/set CONNECT_DELAY 1")
+        return peer, until
+
+
+class WindowTests(ClientTest):
+    terminal = True
+
+    def test_query_nick_ambiguous_servers(self):
+        c = self.client
+        self.join_pending()
+        _, until = self.next_connection("/window new server")
+        c.command("/query lina")
+        c.command("second reply")
+        self.assertEqual(until(b"PRIVMSG ")[-1], b"PRIVMSG lina :second reply")
+        c.command("/window hide")
+        c.barrier("first-window")
+        c.send(b":lina!u@h NICK :lise\r\n")
+        self.check_query(b"lina", [])
+
+    def test_query_nick_bound_window_reconnect(self):
+        c = self.client
+        # The initial JOIN is received in the query window, but the
+        # reconnect uses the refnum of the window bound to the channel.
+        c.command("/window new bind #nord hide")
+        self.join_pending()
+        c.barrier("before-reconnect")
+        peer, until = self.next_connection("/reconnect")
+        peer.sendall(b":bxreview!guest@h JOIN :#nord\r\n"
+                     b":other.local 353 bxreview = #nord :bxreview kai\r\n"
+                     b":other.local 324 bxreview #nord +nt\r\n"
+                     b":other.local 368 bxreview #nord :End of bans\r\n"
+                     b":other.local 315 bxreview #nord :End of WHO\r\n"
+                     b":lina!u@h NICK :lise\r\nPING :after-sync\r\n")
+        self.assertNotIn(b"NOTICE observer :nick lina lise", until(b"PONG "))
+        c.command("first reply")
+        self.assertEqual(until(b"PRIVMSG ")[-1], b"PRIVMSG lina :first reply")
+
+
+class ProtocolTests(ClientTest):
+    def test_query_nick_switch_and_delete_server(self):
+        c = self.client
+        self.open_query()
+        c.send(b":bxreview!guest@h JOIN :#nord\r\n"
+               b":test.local 353 bxreview = #nord :bxreview lina\r\n")
+        c.barrier("old-names")
+        peer, until = self.next_connection("/server")
+        peer.sendall(b":bxreview!guest@h JOIN :#nord\r\n"
+                     b":other.local 353 bxreview = #nord :bxreview kai\r\n"
+                     b"PING :new-names\r\n")
+        until(b"PONG ")
+        c.command("/server -delete 0")
+        c.command("/query lina")
+        c.wait_output("deleted")
+        self.assertIn(b"Deleting server [0]", c.output)
+        # The surviving server now occupies slot zero. Only kai is here.
+        peer.sendall(b":lina!u@h NICK :lise\r\nPING :old-nick\r\n")
+        self.assertNotIn(b"NOTICE observer :nick lina lise", until(b"PONG "))
+        c.command("/query kai")
+        c.wait_output("new-query")
+        # A second rename also needs the channel record's new index.
+        peer.sendall(b":kai!u@h NICK :kaj\r\n"
+                     b":kaj!u@h NICK :kaja\r\nPING :new-nick\r\n")
+        self.assertEqual([line for line in until(b"PONG ")
+                          if line.startswith(b"NOTICE observer :nick ")],
+                         [b"NOTICE observer :nick kai kaj",
+                          b"NOTICE observer :nick kaj kaja"])
+        c.command("first reply")
+        self.assertEqual(until(b"PRIVMSG ")[-1], b"PRIVMSG kaja :first reply")
+
     def test_query_nick_during_join(self):
         self.join_pending()
         self.client.send(b":lina!u@h NICK :lise\r\n"
                          b":test.local 352 bxreview #nord u h srv lise H :0 Person\r\n"
                          b":test.local 315 bxreview #nord :End of WHO\r\n")
         self.check_query(b"lise", [b"lina lise"])
+
+    def check_prefixed_nick(self, prefix, nick, new):
+        self.open_query(nick)
+        self.client.send(":bxreview!guest@h JOIN :#nord\r\n"
+                         f":test.local 353 bxreview = #nord :bxreview {prefix}{nick}\r\n"
+                         f":{nick}!u@h NICK :{new}\r\n".encode())
+        self.check_query(new.encode(), [f"{nick} {new}".encode()])
+
+    def test_query_nick_owner(self):
+        self.check_prefixed_nick("~", "lina", "lise")
+
+    def test_query_nick_admin(self):
+        self.check_prefixed_nick("&", "kai", "kaj")
+
+    def test_query_nick_multi_prefix(self):
+        self.check_prefixed_nick("~@", "lina", "lise")
+
+    def test_query_nick_after_rejoin(self):
+        c = self.client
+        c.command("/set AUTO_REJOIN 1")
+        self.join_pending()
+        # WHO has ended, but the mode and ban replies are outstanding.
+        c.send(b":test.local 315 bxreview #nord :End of WHO\r\n"
+               b":op!u@h KICK #nord bxreview :gone\r\n")
+        c.wait_wire(lambda line: line.startswith(b"JOIN #nord"))
+        c.send(b":bxreview!guest@h JOIN :#nord\r\n"
+               b":test.local 353 bxreview = #nord :bxreview lina\r\n"
+               b":lina!u@h NICK :lise\r\n")
+        self.check_query(b"lise", [b"lina lise"])
+
+    def test_query_nick_two_pending_channels(self):
+        c = self.client
+        self.open_query()
+        c.command('/on #-channel_nick 77 "*" {quote NOTICE observer :channel $0 $Q}')
+        c.command('/on #-channel_nick 78 "#a *" {query $2}')
+        c.barrier("channel-hook")
+        c.send(b":bxreview!guest@h JOIN :#a\r\n"
+               b":test.local 353 bxreview = #a :bxreview lina\r\n"
+               b":bxreview!guest@h JOIN :#b\r\n"
+               b":test.local 353 bxreview = #b :bxreview lina\r\n"
+               b":lina!u@h NICK :lise\r\n")
+        self.check_query(b"lise", [b"lina lise"])
+        self.assertEqual([line for line in c.received
+                          if line.startswith(b"NOTICE observer :channel ")],
+                         [b"NOTICE observer :channel #a lina",
+                          b"NOTICE observer :channel #b lise"])
 
     def test_query_nick_after_who_row(self):
         self.join_pending()
