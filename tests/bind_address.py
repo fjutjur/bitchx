@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A local address chosen with IRCHOST or /HOSTNAME is used or the connect fails.
+"""Exercise /SERVER host parsing and local addresses set by IRCHOST or /HOSTNAME.
 
 Usage: python3 tests/bind_address.py source/BitchX [--ipv6]
 The server is a loopback listener.  No case may reach it from an address
@@ -7,8 +7,10 @@ other than the one that was asked for.
 """
 import argparse
 import atexit
+from contextlib import closing
 import os
 from pathlib import Path
+import select
 import signal
 import socket
 import subprocess
@@ -67,16 +69,20 @@ class Server:
 
 
 class Client:
-    def __init__(self, home, irchost):
+    def __init__(self, home, irchost=None, server="127.0.0.1:1"):
         (home / ".BitchX").mkdir(parents=True, exist_ok=True)
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
-        env.update(HOME=str(home), TERM="xterm", IRCHOST=irchost,
+        env.update(HOME=str(home), IRCLIB=str(home), TERM="xterm",
                    ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
                    UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+        if irchost:
+            env["IRCHOST"] = irchost
+        argv = [args.binary, "-d", "-N", "-A", "-q", "review"]
+        if server:
+            argv.append(server)
         self.output = bytearray()
-        self.proc = subprocess.Popen([args.binary, "-d", "-N", "-A", "-q", "review",
-                                      "127.0.0.1:1"], stdin=subprocess.PIPE,
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
         # A client left behind has lost its stdin; it does not exit by itself.
         atexit.register(self.reap)
@@ -153,8 +159,145 @@ def can_bind(family, address):
     return True
 
 
+def empty_hosts(home):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        entry = f"127.0.0.1:{listener.getsockname()[1]}:keep"
+        with closing(Client(home, server=entry)) as c:
+            for i, bad in enumerate(("::1 6667", ":6667", ",6667"), 1):
+                c.send(f"/server {bad}")
+                c.send("/server -save")
+                c.echo(f"checked-{i}")
+                assert c.output.count(b"Empty server name") == i, c.output
+                assert b"Connecting to port" not in c.output, c.output
+                assert not select.select([listener], [], [], 0)[0], bad
+                saved = (home / ".ircservers").read_text().splitlines()
+                assert saved[1:] == [entry], saved
+    print("PASS empty hosts leave server zero and its password untouched")
+
+
+def invalid_servers(home):
+    saved = home / ".ircservers"
+    with closing(Client(home)) as c:
+        c.send("/server -add [2001:db8::1]:6697:keep")
+        c.send("/server -add [::10]:6667:first")
+        c.send("/server -add [::1]:6667:last")
+        c.send("/server -save")
+        c.echo("baseline")
+        entries = saved.read_text().splitlines()
+        assert entries[-3:] == ["2001:db8::1,6697,keep", "::10,6667,first", "::1,6667,last"], entries
+
+        # A missing closing bracket must never turn ::12 into ::1.
+        for i, bad in enumerate(("[::1", "[2001:db8::12", "[]:6667", "[not-ipv6]:6667",
+                                 "[]", "[group]x", "[a,b]", "[a:b:c]", "2001:db8::1")):
+            saved.unlink()
+            start = len(c.output)
+            c.send(f"/server {bad}")
+            c.send("/server -save")
+            c.echo(f"invalid-{i}")
+            error = b"Invalid server name" if bad.startswith("[") else b"For IPv6 use"
+            assert error in c.output[start:], (bad, c.output[start:])
+            assert b"Connecting to port" not in c.output, (bad, c.output)
+            assert saved.read_text().splitlines() == entries, (bad, saved.read_text())
+
+        # Exercise the prefix lookup directly, independently of parsing.
+        c.send("/server -delete 2001")
+        c.send("/server -delete [::1]")
+        c.send("/server -save")
+        c.echo("deleted")
+        assert saved.read_text().splitlines() == entries[:-1], saved.read_text()
+    print("PASS invalid server names leave the list intact and deletion matches IPv6 exactly")
+
+
+def ipv6_servers(home):
+    if args.ipv6 and not can_bind(socket.AF_INET6, "::1"):
+        report("SKIP", "IPv6 server connections: this host has no ::1")
+        return
+    with socket.socket(socket.AF_INET6 if args.ipv6 else socket.AF_INET) as listener:
+        listener.bind(("::1" if args.ipv6 else "127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+        saved = home / ".ircservers"
+        rc = home / "servers.rc"
+        with closing(Client(home)) as c:
+            c.send(f"/server -add [::10]:{port}:first")
+            c.send(f"/server -add [::1]:{port}:secret:alice:local")
+            c.send("/server -add [2001:db8::1],+6697,other")
+            c.send("/server -save")
+            c.send(f"/saveirc -server -file {rc}")
+            c.echo("saved")
+        entries = saved.read_text()
+        assert f"::10,{port},first\n" in entries, entries
+        assert f"[local]\n::1,{port},secret\n" in entries, entries
+        assert "2001:db8::1,+6697,other\n" in entries, entries
+        assert f"SERVER -ADD ::1,{port},secret," in rc.read_text(), rc.read_text()
+
+        def registration(password, nick, reconnect=None):
+            with listener.accept()[0] as conn:
+                conn.settimeout(5)
+                with conn.makefile("rb") as wire:
+                    if password:
+                        assert wire.readline().rstrip() == b"PASS secret"
+                    assert wire.readline().startswith(b"USER ")
+                    assert wire.readline().rstrip() == b"NICK " + nick
+                    if reconnect:
+                        conn.sendall(b":s 001 %s :hi\r\n:s 376 %s :end\r\nPING :ok\r\n"
+                                     % (nick, nick))
+                        assert any(line.startswith(b"PONG") for line in wire)
+                        reconnect.send("/reconnect")
+                        assert any(line.startswith(b"QUIT ") for line in wire)
+
+        # Try each spelling in a fresh process with no saved port unless
+        # we explicitly load one from a file or the initial server list.
+        def check(command, server="127.0.0.1:1", load=False, password=False,
+                  nick=b"review", reconnect=False):
+            with closing(Client(home, server=server)) as c:
+                if load:
+                    c.send(f"/load {rc}")
+                c.send(command)
+                c.wait(f"Connecting to port {port} of server ::1 [")
+                if args.ipv6:
+                    registration(password, nick, c if reconnect else None)
+                    if reconnect:
+                        registration(password, nick)
+                else:
+                    c.wait(f"Unable to connect to port {port} of server ::1")
+
+        check(f"/server [::1]:{port}")
+        check(f"/server [::1] {port}")
+        check(f"/window server [::1]:{port}")
+        check("/server [local]", server=None, password=True)
+        check("/server [::1]", load=True, password=True)
+        check("/server [test]", server=f"[test] [::1]:{port}:secret:alice",
+              password=True, nick=b"alice", reconnect=True)
+
+        for command in (f"/server [::1]:+{port}", f"/server -ssl [::1]:{port}"):
+            with closing(Client(home)) as c:
+                c.send(command)
+                connecting = f"Connecting to port {port} of server ::1 [".encode()
+                refused = b"TLS: refusing ::1: this BitchX was built without TLS"
+                wait_for(lambda: connecting in c.output or refused in c.output,
+                         description=command)
+                if args.ipv6 and connecting in c.output:
+                    with listener.accept()[0] as conn:
+                        conn.settimeout(5)
+                        # A TLS handshake record, before any IRC registration.
+                        with conn.makefile("rb") as wire:
+                            assert wire.read(2) == b"\x16\x03", command
+                saved.unlink()
+                c.send("/server -save")
+                c.echo("tls-saved")
+                assert f"::1,+{port}" in saved.read_text().splitlines(), saved.read_text()
+    print("PASS bracketed IPv6 server commands, TLS, groups and both save formats")
+
+
 with tempfile.TemporaryDirectory(prefix="bitchx-bind-") as td:
     root = Path(td)
+    empty_hosts(root / "empty")
+    invalid_servers(root / "invalid")
+    ipv6_servers(root / "ipv6")
     second_loopback = can_bind(socket.AF_INET, "127.0.0.2")
 
     if second_loopback:

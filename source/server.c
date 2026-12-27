@@ -1213,9 +1213,14 @@ int server_match_exact = 0;
  */
 static int lookup_server_name(const char *server, int port, int claimed)
 {
-	int	i, hintfound = -1;
-	size_t	len = strlen(server);
+	int	i, hintfound = -1, allow_prefix;
+	size_t	len;
 
+	if (!server || !*server)
+		return -1;
+	/* Neither ::1 nor 2001 may abbreviate a saved IPv6 address. */
+	allow_prefix = !server_match_exact && !strchr(server, ':');
+	len = strlen(server);
 	for (i = 0; i < number_of_servers; i++)
 	{
 		const char *name = claimed ? server_list[i].itsname : server_list[i].name;
@@ -1226,7 +1231,9 @@ static int lookup_server_name(const char *server, int port, int claimed)
 			continue;
 		if (!my_stricmp(server, name))
 			return i;
-		if (hintfound == -1 && !server_match_exact && !my_strnicmp(server, name, len))
+		if (hintfound == -1 && allow_prefix && !strchr(name, ':') &&
+		    (!claimed || !strchr(server_list[i].name, ':')) &&
+		    !my_strnicmp(server, name, len))
 			hintfound = i;
 	}
 	return hintfound;
@@ -1264,13 +1271,86 @@ int	BX_parse_server_index (char *str)
 	return (-1);
 }
 
+static int is_ipv6_literal(const char *name)
+{
+	struct in6_addr addr;
+
+	return strchr(name, ':') && inet_pton(AF_INET6, name, &addr) == 1;
+}
+
+/* Return the suffix after [addr], leaving groups and invalid tokens intact. */
+static char *unwrap_ipv6(char *name, const char *delimiters)
+{
+	char *end = strchr(name, ']');
+
+	if (!end || (end[1] && !strchr(delimiters, end[1])))
+		return NULL;
+	*end = 0;
+	if (!is_ipv6_literal(name + 1))
+	{
+		*end = ']';
+		return NULL;
+	}
+	/* Move the terminating NUL too, leaving the fields in place. */
+	memmove(name, name + 1, end - name);
+	return end + 1;
+}
+
+/*
+ * Split host:port:password:nick:network in place.  Return whether the
+ * token includes a delimiter, so a bare [::1] can take a separate port.
+ * Saved IPv6 entries use commas and have no brackets.
+ */
+static int split_server_info(char *name, char **port, char **password, char **nick, char **snetwork)
+{
+	char **fields[] = { port, password, nick, snetwork };
+	char *p, delim;
+	size_t i;
+
+	*port = *password = *nick = *snetwork = NULL;
+	if (!name)
+		return 0;
+	if (*name == '[')
+	{
+		p = unwrap_ipv6(name, ":,");
+		if (!p || !*p)
+			return 0;
+	}
+	else if (!(p = strchr(name, ',')) && !(p = strchr(name, ':')))
+		return 0;
+
+	delim = *p;
+	for (i = 0; p && i < sizeof(fields) / sizeof(fields[0]); i++)
+	{
+		*p++ = 0;
+		if (!*p)
+			break;
+		*fields[i] = p;
+		p = strchr(p, delim);
+	}
+	return 1;
+}
+
+void	BX_parse_server_info (char *name, char **port, char **password, char **nick, char **snetwork)
+{
+	split_server_info(name, port, password, nick, snetwork);
+}
+
+static int empty_server_name(const char *server)
+{
+	if (server && *server)
+		return 0;
+	say("Empty server name. For IPv6 use [::1]:6667 or ::1,6667");
+	return 1;
+}
+
 /*
  * This replaces ``get_server_index''.
  */
 int 	BX_find_server_refnum (char *server, char **rest)
 {
 	int 	refnum;
-	int	port = irc_port;
+	int	port = irc_port, inline_fields;
 	int	ssl = server_match_exact, old_match;
 	char 	*cport = NULL, 
 		*password = NULL,
@@ -1282,29 +1362,35 @@ int 	BX_find_server_refnum (char *server, char **rest)
 	 */
 	if ((refnum = parse_server_index(server)) != -1)
 		return refnum;
-	/*
-	 * Next check to see if its a "server:port:password:nick:network"
-	 */
-	else if (index(server, ':') || index(server, ','))
-		parse_server_info(server, &cport, &password, &nick, &snetwork);
 
-	else if (index(server, '['))
+	/* A bare IPv6 address would split into a different host and port. */
+	if (server && *server != ':' && is_ipv6_literal(server))
 	{
+		say("For IPv6 use [::1]:6667 or ::1,6667");
+		return -1;
+	}
+	inline_fields = split_server_info(server, &cport, &password, &nick, &snetwork);
+	if (empty_server_name(server))
+		return -1;
+	if (*server == '[')
+	{
+		char *end = strchr(server, ']');
 		int i;
-		server++; 
-		chop(server, 1);
-		if (!server || !*server)
-			return from_server;
+
+		if (!end || end[1] || end == server + 1 || strpbrk(server, ":,"))
+		{
+			say("Invalid server name. Use [group] or [::1]:6667");
+			return -1;
+		}
+		*end = 0;
+		server++;
 		for (i = 0; i < number_of_servers; i++)
 		{
-			if (server && server_list[i].snetwork && !my_stricmp(server, server_list[i].snetwork))
+			if (server_list[i].snetwork && !my_stricmp(server, server_list[i].snetwork))
 				return i;
 		}
 	}
-	/*
-	 * Next check to see if its "server port password nick"
-	 */
-	else if (rest && *rest)
+	else if (!inline_fields && rest && *rest)
 	{
 		cport = next_arg(*rest, rest);
 		password = next_arg(*rest, rest);
@@ -1359,6 +1445,8 @@ int 	BX_find_server_refnum (char *server, char **rest)
 void 	BX_add_to_server_list (char *server, int port, char *password, char *nick, char *snetwork, int ssl, int overwrite)
 {
 extern int default_swatch;
+	if (empty_server_name(server))
+		return;
 	if ((from_server = lookup_server_name(server, port, 0)) == -1)
 	{
 		from_server = number_of_servers++;
@@ -1542,64 +1630,6 @@ void 	remove_from_server_list (int i)
 
 
 /*
- * parse_server_inFo:  This parses a single string of the form
- * "server:portnum:password:nickname:snetwork".  It the points port to the portnum
- * portion and password to the password portion.  This chews up the original
- * string, so * upon return, name will only point the the name.  If portnum
- * or password are missing or empty,  their respective returned value will
- * point to null. 
- *
- * With IPv6 patch it also supports comma as a delimiter.
- */
-void	BX_parse_server_info (char *name, char **port, char **password, char **nick, char **snetwork)
-{
-	char *ptr, delim;
-
-	delim = (index(name, ',')) ? ',' : ':';
-
-	*port = *password = *nick = NULL;
-	if ((ptr = (char *) strchr(name, delim)) != NULL)
-	{
-		*(ptr++) = (char) 0;
-		if (strlen(ptr) == 0)
-			*port = NULL;
-		else
-		{
-			*port = ptr;
-			if ((ptr = (char *) strchr(ptr, delim)) != NULL)
-			{
-				*(ptr++) = (char) 0;
-				if (strlen(ptr) == 0)
-					*password = 0;
-				else
-				{
-					*password = ptr;
-					if ((ptr = (char *) strchr(ptr, delim))
-							!= NULL)
-					{
-						*(ptr++) = 0;
-						if (!strlen(ptr))
-							*nick = NULL;
-						else
-						{
-							*nick = ptr;
-							if ((ptr = strchr(ptr, delim)) !=NULL)
-							{
-								*(ptr++) = 0;
-								if  (!strlen(ptr))
-									*snetwork = NULL;
-								else
-									*snetwork = ptr;
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-}
-
-/*
  * build_server_list: given a whitespace separated list of server names this
  * builds a list of those servers using add_to_server_list().  Since
  * add_to_server_list() is used to added each server specification, this can
@@ -1645,10 +1675,13 @@ int	BX_build_server_list (char *servers)
 		{
 			if (!host || !*host)
 				break;
+			split_server_info(host, &port, &password, &nick, &snetwork);
+			if (empty_server_name(host))
+				continue;
 			if (*host == '[')
 			{
 				host++;
-				if (host[strlen(host)-1] != ']' && servers && *servers)
+				if ((!*host || host[strlen(host)-1] != ']') && servers && *servers)
 				{
 					char *ptr = NULL;
 					host[strlen(host)] = ' ';
@@ -1658,13 +1691,11 @@ int	BX_build_server_list (char *servers)
 						servers = ptr;
 					}
 				}
-				if (host[strlen(host)-1] == ']')
+				if (*host && host[strlen(host)-1] == ']')
 					chop(host, 1);
 				malloc_strcpy(&default_network, host);
-				snetwork = NULL;
 				continue;
 			}
-			parse_server_info(host, &port, &password, &nick, &snetwork);
 			ssl = do_use_ssl;
 			if (port && *port == '+')
 			{
@@ -2394,7 +2425,8 @@ BUILT_IN_COMMAND(servercmd)
 		{
 			if ((i = parse_server_index(server)) == -1)
 			{
-				if ((i = find_in_server_list(server, 0)) == -1)
+				if ((*server == '[' && !unwrap_ipv6(server, "")) ||
+				    (i = find_in_server_list(server, 0)) == -1)
 				{
 					say("No such server in list");
 					return;
@@ -2530,6 +2562,8 @@ BUILT_IN_COMMAND(servercmd)
 		if (*++server)
 		{
 			i = find_server_refnum(server, &args);
+			if (i < 0)
+				return;
 			if (i == primary_server)
 			{
 			    say("You can't close your primary server!");
