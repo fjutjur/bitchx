@@ -7,5 +7,6 @@
 #define CHELP_H_
 
 extern void chelp (char *, char *, char *, char *);
+extern void get_script_help(const char *);
 
 #endif

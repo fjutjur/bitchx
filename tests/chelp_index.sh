@@ -43,6 +43,48 @@ counts=$(LC_ALL=C awk '
 # A UBSan report must stop the fixture, also when run outside run.sh.
 ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
     "$build/chelp_index" "$build/help" "$shipped" $counts
+
+# The fixture can also run before the client is built.  When available,
+# use the real display path and retry $help() in the same client process.
+client="$bx_build_dir/source/BitchX"
+if [ -x "$client" ] && ! grep -q '^#define PUBLIC_ACCESS ' "$build/macros"; then
+    home=$(mktemp -d /tmp/bx-home.XXXXXX)
+    trap 'rm -rf "$build" "$home"' EXIT HUP INT TERM
+    : > "$home/script.help"
+    HOME="$home" TERM=xterm bx_timeout 15 "$client" -d -N -A -q review 127.0.0.1:1 > "$build/output" <<EOF
+/set SCRIPT_HELP $home/script.help
+/eval echo first=[\$help(foo)]
+/@ fd = open($home/script.help w)
+/eval echo written=[\$write(\$fd foo\$chr(10 32)retry-body)]
+/eval echo closed=[\$close(\$fd)]
+/eval echo second=[\$help(foo)]
+/set BITCHX_HELP $build/help
+/bhelp topic00000
+/bhelp topic20000
+/bhelp topic39999
+/bhelp topic40000
+/quit
+EOF
+    # $help() expands to an empty string and prints its result separately.
+    # Discard the client's startup messages and terminal formatting.
+    LC_ALL=C awk '
+        { sub(/\033\[0m$/, "") }
+        /^(first|second)=/ { print }
+        sub(/.*No help on /, "missing ") { print }
+        /^ (retry-body|body[0-9]+)/ { print substr($0, 2) }
+    ' "$build/output" > "$build/results"
+    diff -u - "$build/results" <<'EOF'
+missing foo
+first=[]
+retry-body
+second=[]
+body00000
+body20000
+body39999
+missing topic40000
+EOF
+    echo 'chelp_index: $help() retry and /BHELP lookups: PASS'
+fi
 if [ "$qsort_checked" = no ]; then
     bx_skip 'all cases passed, but this build cannot detect a null qsort() base (no UBSan report for it), so the files without topics are not checked for one'
 fi

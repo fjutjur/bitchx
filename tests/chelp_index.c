@@ -38,6 +38,7 @@
 #include "../source/chelp.c"
 
 #include <fcntl.h>
+#include <time.h>
 
 #define CHECK(x) do { \
 	if (!(x)) \
@@ -62,6 +63,7 @@ static const char *path;
 
 /* Blocks allocated through the function table and not yet freed. */
 static long live;
+static long resizes; /* Calls to RESIZE during a load. */
 
 /*
  * When fail_fp is set, the m_strdup() of the title fail_title replaces
@@ -87,6 +89,7 @@ static void *count_free(void *ptr, const char *module, const char *file, const i
 
 static void *count_realloc(void *ptr, size_t size, const char *module, const char *file, const int line)
 {
+	resizes++;
 	if (!ptr && size)
 		live++;
 	else if (ptr && !size)
@@ -592,6 +595,73 @@ static void check_shipped(const char *shipped, long topics, long lines, long byt
 	check_released();
 }
 
+/* A single large body must also grow in logarithmically many steps. */
+static void check_large_body(void)
+{
+	static const char *const short_body[] = { " short", NULL };
+	char line[32];
+	int i;
+
+	flen = 0;
+	add_str("long\n");
+	for (i = 0; i < 1024; i++)
+	{
+		snprintf(line, sizeof line, " line %d\n", i);
+		add_str(line);
+	}
+	add_str("next\n short\n");
+	resizes = 0;
+	load_bytes(fbuf, flen, 1);
+	CHECK(resizes < 32);
+	CHECK(script_help.size == 2);
+	for (i = 0; i < 1024; i++)
+	{
+		snprintf(line, sizeof line, " line %d", i);
+		CHECK(script_help.entries[0].contents[i]);
+		CHECK(!strcmp(script_help.entries[0].contents[i], line));
+	}
+	CHECK(!script_help.entries[0].contents[1024]);
+	check_topic(&script_help, 1, "next", short_body, NULL);
+	check_released();
+}
+
+/* Leave the reverse-ordered file for the client's /BHELP lookups. */
+static void check_large_index(void)
+{
+	FILE *fp = fopen(path, "w");
+	clock_t start, end;
+	double seconds;
+	int i;
+
+	CHECK(fp);
+	for (i = 39999; i >= 0; i--)
+		fprintf(fp, "topic%05d\n body%05d\n", i, i);
+	CHECK(!fclose(fp));
+	fp = fopen(path, "r");
+	CHECK(fp);
+	/* Measure only the reader's CPU time, excluding waits on busy hosts. */
+	resizes = 0;
+	start = clock();
+	CHECK(!read_file(fp, 0));
+	end = clock();
+	fclose(fp);
+	CHECK(start != (clock_t)-1 && end != (clock_t)-1);
+	seconds = (double)(end - start) / CLOCKS_PER_SEC;
+	printf("chelp_index: 40000 topics loaded in %.3f CPU seconds\n", seconds);
+	CHECK(seconds < 0.5);
+	CHECK(resizes < 32);
+	CHECK(bitchx_help.size == 40000);
+	for (i = 0; i < bitchx_help.size; i++)
+	{
+		char title[32], body[32];
+		const char *lines[] = { body, NULL };
+		snprintf(title, sizeof title, "topic%05d", i);
+		snprintf(body, sizeof body, " body%05d", i);
+		check_topic(&bitchx_help, i, title, lines, NULL);
+	}
+	check_released();
+}
+
 int main(int argc, char **argv)
 {
 	static const char *no_topic[] = {
@@ -644,6 +714,8 @@ int main(int argc, char **argv)
 		check_released();
 	}
 	check_shipped(argv[2], atol(argv[3]), atol(argv[4]), atol(argv[5]));
+	check_large_body();
+	check_large_index();
 
 	puts("chelp_index: help files with and without topics, hostile lines, read errors, shipped file: PASS");
 	return 0;
