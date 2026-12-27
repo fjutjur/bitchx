@@ -149,6 +149,45 @@ class Session:
             self.temp.cleanup()
 
 
+def check_edits(s):
+    """Check what Enter sends, independently of terminal echo."""
+    s.type("/bind ^B BACKWARD_CHARACTER")
+    s.type("/bind ^F FORWARD_CHARACTER")
+    s.type("/query lina")
+    s.sync("edits")
+
+    def check(keys, want):
+        s.wire = b""
+        s.type(keys)
+        s.pump(lambda: b"PRIVMSG lina :" in s.wire and s.wire.endswith(b"\n"))
+        assert b"PRIVMSG lina :" + want in s.wire.splitlines(), (keys, s.wire)
+
+    check(b"Ax\x7fZ", b"AZ")
+    check(b"A\xf8\x08Z", b"AZ")
+    if not s.utf8:
+        check(b"A\xc3\xb8\x7fZ", b"A\xc3Z")
+        return
+    for keys, want in (("Aø\x7fZ", "AZ"), ("A日\x08Z", "AZ"), ("A🙂\x7fZ", "AZ"),
+                       ("Ae\u0301\x7fZ", "AeZ"), ("A日Z\x02\x7f", "AZ"),
+                       ("A日Z\x01\x06\x04", "AZ"), ("A日Z\x02\x02ø", "Aø日Z"),
+                       ("A日ø\x14", "Aø日"), ("A日Z\x01\x04", "日Z")):
+        check(keys.encode(), want.encode())
+    # A character may span reads. No cursor escape inside it before Enter.
+    start = len(s.output)
+    s.type(b"A\xe6", end=b"")
+    s.settle(0.1)
+    s.type(b"\x97\xa5", end=b"")
+    s.settle()
+    assert "日".encode() in s.output[start:], s.output[-200:]
+    s.type(b"\x15", end=b"")
+    s.type("/set INSERT_MODE OFF")
+    s.sync("overwrite")
+    for keys, want in (("A日Z\x01\x06ø", "AøZ"), ("AxZ\x01\x06日", "A日Z"),
+                       ("A日Z\x01\x06x", "AxZ")):
+        check(keys.encode(), want.encode())
+    s.type("/set INSERT_MODE ON")
+
+
 def c1_reached(output, utf8):
     """C1 controls in what the terminal got, as (offset, text) pairs."""
     found = []
@@ -179,7 +218,6 @@ def exercise(session, tag):
            b":peer!u@h NOTICE bxreview :notice" + RAW + ENCODED + b"\r\n")
     s.sync(tag + "-text")
     # Text pasted into the input line, then cleared without running it.
-    # The input line moves the cursor between the bytes of a character.
     s.type(b"pasted" + RAW + ENCODED + UTF8_TEXT, end=b"")
     s.settle()
     s.type(b"\x15", end=b"")
@@ -222,6 +260,7 @@ for locale in [LOCALES[name] for name in sys.argv[2:] or LOCALES]:
             if found:
                 failures.append((locale, name, found[:3]))
             if name == "default":
+                check_edits(session)
                 plain = bytes(session.output)
                 if utf8:
                     # Whole characters pass, CP437 art is converted.

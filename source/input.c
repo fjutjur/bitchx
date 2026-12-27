@@ -23,6 +23,7 @@ CVS_REVISION(input_c)
 #include "bsdglob.h"
 #include "hook.h"
 #include "input.h"
+#include "utf8.h"
 #include "ircaux.h"
 #include "keys.h"
 #include "screen.h"
@@ -440,8 +441,15 @@ extern void	BX_update_input (int update)
 	current_window = saved_current_window;
 }
 
+static void reset_input_bytes(void)
+{
+	memset(current_screen->input_pending, 0, sizeof(current_screen->input_pending));
+	current_screen->input_pending_len = 0;
+}
+
 void change_input_prompt (int direction)
 {
+	reset_input_bytes();
 	if (!last_input_screen->promptlist)
 	{
 		strcpy(INPUT_BUFFER, last_input_screen->saved_input_buffer);
@@ -467,6 +475,40 @@ void change_input_prompt (int direction)
 	}
 }
 
+/* Keep script offsets in bytes.  A bad byte or a byte in a legacy
+ * translation table is still one editing unit. */
+static int input_char_len(int pos)
+{
+	int n, width;
+
+#ifdef TRANSLATE
+	if (translation)
+		return 1;
+#endif
+	n = utf8_char(INPUT_BUFFER + pos, &width);
+	return n ? n : 1;
+}
+
+/* Byte-indexed terminal insert/delete shortcuts can split a character
+ * at the right margin, even when the key itself is ASCII. */
+static int input_has_multibyte(int pos)
+{
+	for (; INPUT_BUFFER[pos]; pos++)
+		if ((unsigned char)INPUT_BUFFER[pos] >= 0xc2 && input_char_len(pos) > 1)
+			return 1;
+	return 0;
+}
+
+static int input_prev(int pos)
+{
+	int start;
+
+	for (start = pos - 2; start >= MIN_POS && pos - start <= 4; start--)
+		if (input_char_len(start) == pos - start)
+			return start;
+	return pos - 1;
+}
+
 /* input_move_cursor: moves the cursor left or right... got it? */
 extern void	input_move_cursor (int dir)
 {
@@ -475,16 +517,14 @@ extern void	input_move_cursor (int dir)
 	{
 		if (THIS_CHAR)
 		{
-			THIS_POS++;
-			term_cursor_right();
+			THIS_POS += input_char_len(THIS_POS);
 		}
 	}
 	else
 	{
 		if (THIS_POS > MIN_POS)
 		{
-			THIS_POS--;
-			term_cursor_left();
+			THIS_POS = input_prev(THIS_POS);
 		}
 	}
 	update_input(NO_UPDATE);
@@ -496,6 +536,7 @@ extern void	input_move_cursor (int dir)
  */
 void	BX_set_input (char *str)
 {
+	reset_input_bytes();
 	strlcpy(INPUT_BUFFER + MIN_POS, str, INPUT_BUFFER_SIZE - MIN_POS);
 	THIS_POS = strlen(INPUT_BUFFER);
 }
@@ -524,6 +565,7 @@ char	*BX_get_input (void)
 /* init_input: initialized the input buffer by clearing it out */
 extern void init_input (void)
 {
+	reset_input_bytes();
 	*INPUT_BUFFER = (char) 0;
 	THIS_POS = MIN_POS;
 }
@@ -594,6 +636,13 @@ int	pos;
 	in_completion = STATE_NORMAL;
 	if (!THIS_CHAR)
 		return;	
+	pos = THIS_POS + input_char_len(THIS_POS);
+	if (input_has_multibyte(MIN_POS))
+	{
+		ov_strcpy(&THIS_CHAR, INPUT_BUFFER + pos);
+		update_input(UPDATE_ALL);
+		return;
+	}
 	ov_strcpy(&THIS_CHAR, &NEXT_CHAR);
 	if (!(termfeatures & TERM_CAN_DELETE))
 		update_input(UPDATE_FROM_CURSOR);
@@ -620,6 +669,14 @@ BUILT_IN_KEYBINDING(input_backspace)
 		char	*ptr = NULL;
 		int	pos;
 
+		pos = input_prev(THIS_POS);
+		if (input_has_multibyte(MIN_POS))
+		{
+			ov_strcpy(INPUT_BUFFER + pos, &THIS_CHAR);
+			THIS_POS = pos;
+			update_input(UPDATE_ALL);
+			goto done;
+		}
 		ptr = LOCAL_COPY(&THIS_CHAR);
 		strcpy(&(PREV_CHAR), ptr);
 		THIS_POS--;
@@ -653,6 +710,7 @@ BUILT_IN_KEYBINDING(input_backspace)
 			update_input(NO_UPDATE);
 		}
 	}
+done:
 	if (THIS_POS == MIN_POS)
 		HOLDLAST = NULL;
 	in_completion = STATE_NORMAL;
@@ -775,6 +833,94 @@ BUILT_IN_KEYBINDING(input_delete_next_word)
 	update_input(UPDATE_FROM_CURSOR);
 }
 
+/* Insert a complete character or leave the line unchanged.  In overwrite
+ * mode replacing one character may grow or shrink the line. */
+static void input_replace(const char *text, int len)
+{
+	int old = THIS_CHAR && !get_int_var(INSERT_MODE_VAR) ? input_char_len(THIS_POS) : 0;
+
+	if (strlen(INPUT_BUFFER) - old + len > INPUT_BUFFER_SIZE)
+		return;
+	if (!THIS_POS)
+		HOLDLAST = current_window->display_ip;
+	if (!THIS_CHAR)
+	{
+		int i;
+
+		if (current_screen->promptlist)
+			term_echo(current_screen->promptlist->echo);
+		cursor_to_input();
+		for (i = 0; i < len; i++)
+		{
+			THIS_CHAR = text[i];
+			term_putchar(text[i]);
+			THIS_POS++;
+		}
+		THIS_CHAR = 0;
+		update_input(NO_UPDATE);
+		term_echo(1);
+		return;
+	}
+	ov_strcpy(&THIS_CHAR + len, &THIS_CHAR + old);
+	memcpy(&THIS_CHAR, text, len);
+	THIS_POS += len;
+	update_input(UPDATE_ALL);
+}
+
+/* Keep incomplete self-inserts local to this screen.  A malformed sequence
+ * keeps its original bytes, each as a single editing unit. */
+static void flush_input_bytes(void)
+{
+	int i, len = current_screen->input_pending_len;
+	char bytes[4];
+
+	memcpy(bytes, current_screen->input_pending, len);
+	reset_input_bytes();
+	for (i = 0; i < len; i++)
+		input_replace(bytes + i, 1);
+}
+
+static int input_multibyte(unsigned char key)
+{
+	unsigned char *bytes = current_screen->input_pending;
+	int n = current_screen->input_pending_len;
+	int width, need;
+
+	if (n && (key & 0xc0) != 0x80)
+	{
+		flush_input_bytes();
+		n = 0;
+	}
+	if (!n)
+	{
+		if (key < 0xc2 || key > 0xf4)
+			return 0;
+#ifdef TRANSLATE
+		if (translation)
+			return 0;
+#endif
+		if (!utf8_char("\303\251", &width))
+			return 0;
+	}
+	bytes[n++] = key;
+	current_screen->input_pending_len = n;
+	need = bytes[0] < 0xe0 ? 2 : bytes[0] < 0xf0 ? 3 : 4;
+	if (n == need)
+	{
+		if (utf8_char((char *)bytes, &width) == n)
+		{
+			char text[4];
+
+			memcpy(text, bytes, n);
+			reset_input_bytes();
+			input_replace(text, n);
+		}
+		else
+			flush_input_bytes();
+	}
+	return 1;
+}
+
 /*
  * input_add_character: adds the character c to the input buffer, repecting
  * the current overwrite/insert mode status, etc 
@@ -782,6 +928,14 @@ BUILT_IN_KEYBINDING(input_delete_next_word)
 BUILT_IN_KEYBINDING(input_add_character)
 {
 	int	display_flag = NO_UPDATE;
+
+	if (input_multibyte(key))
+		return;
+	if (THIS_CHAR && input_has_multibyte(THIS_POS))
+	{
+		input_replace(&key, 1);
+		goto complete;
+	}
 
 	if (last_input_screen->promptlist)
 		term_echo(last_input_screen->promptlist->echo);
@@ -833,6 +987,7 @@ BUILT_IN_KEYBINDING(input_add_character)
 		HOLDLAST = current_window->display_ip;
 	THIS_POS++;
 	update_input(display_flag);
+complete:
 	if (in_completion == STATE_COMPLETE && key == ' ' && input_lastmsg)
 	{
 		new_free(&input_lastmsg);
@@ -911,6 +1066,25 @@ BUILT_IN_KEYBINDING(input_transpose_characters)
 		else
 			return;
 
+		/* Swap complete characters, keeping the cursor between them. */
+		if (end_of_line)
+			pos = input_prev(THIS_POS);
+		if (pos <= MIN_POS)
+			return;
+		if (input_char_len(pos) > 1 || input_prev(pos) != pos - 1)
+		{
+			char left[4];
+			int start = input_prev(pos);
+			int n = pos - start, m = input_char_len(pos);
+
+			memcpy(left, INPUT_BUFFER + start, n);
+			memmove(INPUT_BUFFER + start, INPUT_BUFFER + pos, m);
+			memcpy(INPUT_BUFFER + start + m, left, n);
+			if (!end_of_line)
+				THIS_POS = start + m;
+			update_input(UPDATE_ALL);
+			return;
+		}
 		c1[0] = INPUT_BUFFER[pos];
 		c1[1] = INPUT_BUFFER[pos] = INPUT_BUFFER[pos - 1];
 		INPUT_BUFFER[pos - 1] = c1[0];
@@ -1384,6 +1558,8 @@ void edit_char(char key)
 			last_input_screen->meta_hit = i;
 		else if (last_input_screen->meta_hit != 4)
 			last_input_screen->meta_hit = 0;
+		if (func != input_add_character && last_input_screen->input_pending_len)
+			flush_input_bytes();
 		if (func)
 			func(extended_key, SAFE(ptr));
 	}

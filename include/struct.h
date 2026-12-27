@@ -708,6 +708,8 @@ typedef	struct	ScreenStru
 	char	*menu;		/* windows menu struct */
 
 	int	alive;
+	unsigned char	input_pending[4];	/* UTF-8 bytes awaiting self-insert */
+	int	input_pending_len;
 }	Screen;
 
 /* BanList: structure for the list of bans on a channel */
