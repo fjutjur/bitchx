@@ -1408,7 +1408,7 @@ static void	delete_all_var_alias (char *name)
 	upper(name);
 	while ((item = (Alias *) remove_all_from_array((Array *)&var_alias, name)))
 	{
-		for (i = 0; i < ALIAS_CACHE_SIZE; i++)
+		for (i = 0; i < var_alias.cache_size; i++)
 		{
 			if (var_alias.cache[i] == item)
 				var_alias.cache[i] = NULL;
