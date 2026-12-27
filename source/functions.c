@@ -756,7 +756,7 @@ static BuiltInFunctions built_in_functions[] =
 #include "hash2.h"
 
 #define FUNCTION_HASHSIZE 251
-HashEntry functions[FUNCTION_HASHSIZE] = { { NULL } };
+HashEntry functions[FUNCTION_HASHSIZE] = { { NULL, 0, 0 } };
 
 int done_init_functions = 0;
 
@@ -821,7 +821,7 @@ static inline void move_link_to_top(NewBuiltInFunctions *tmp, NewBuiltInFunction
 
 static void init_functions(void)
 {
-int i;
+size_t i;
 unsigned long hash;
 NewBuiltInFunctions *new;
 
@@ -903,7 +903,7 @@ static BuiltInFunctions new;
 char **get_builtins(char *name, int *cnt)
 {
 int matches_size = 5;
-int i = 0;
+size_t i = 0;
 int len;
 char **matches = NULL;
 #ifdef WANT_DLL	
@@ -1225,7 +1225,7 @@ BUILT_IN_FUNCTION(function_left, input)
 	if (count < 0)
 		RETURN_EMPTY;
 		
-	if (strlen(input) > count)
+	if (strlen(input) > (size_t)count)
 		input[count] = 0;
 
 	RETURN_STR(input);
@@ -1253,7 +1253,7 @@ BUILT_IN_FUNCTION(function_right, word)
 	if (count < 0)
 		RETURN_EMPTY;
 		
-	if (strlen(word) > count)
+	if (strlen(word) > (size_t)count)
 		word += strlen(word) - count;
 
 	RETURN_STR(word);
@@ -1274,12 +1274,12 @@ BUILT_IN_FUNCTION(function_mid, word)
 	GET_INT_ARG(length, word);
 	RETURN_IF_EMPTY(word);
 
-	if (start < strlen(word))
+	if (start >= 0 && (size_t)start < strlen(word))
 	{
 		word += start;
 		if (length < 0)
 			RETURN_EMPTY;
-		if (length < strlen(word))
+		if ((size_t)length < strlen(word))
 			word[length] = 0;
 	}
 	else
@@ -5748,7 +5748,7 @@ BUILT_IN_FUNCTION(function_uname, input)
 	*tmp = 0;
 	for (i = 0, len = strlen(input); i < len; i++)
 	{
-		if (ptr - tmp >= size)
+		if ((size_t)(ptr - tmp) >= size)
 			break;
 
 		if (input[i] == '%') 
@@ -6222,7 +6222,7 @@ BUILT_IN_FUNCTION(function_rest, input)
 	if (start <= 0)
 		RETURN_STR(input);
 
-	if (start >= strlen(input))
+	if ((size_t)start >= strlen(input))
 		RETURN_EMPTY;
 
 	RETURN_STR(input + start);
@@ -6342,7 +6342,6 @@ long l = 0;
 
 BUILT_IN_FUNCTION(function_dccitem, word)
 {
-int dcc_item;
 SocketList *s = NULL;
 DCC_int *n1 = NULL;
 int i = 0, found = 0;
@@ -6351,7 +6350,7 @@ char *str;
 		RETURN_EMPTY;
 	if (*str == '#' && *(str+1))
 	{
-		dcc_item = my_atol(str+1);
+		int dcc_item = my_atol(str+1);
 		if (check_dcc_socket(dcc_item) && (s = get_socket(dcc_item)))
 		{
 			found++;	
@@ -6361,7 +6360,7 @@ char *str;
 	}		
 	else if (isdigit((unsigned char)*str))
 	{
-		dcc_item = my_atol(str);
+		unsigned int dcc_item = my_atol(str);
 		for (i = 0; i < get_max_fd()+1; i++)
 		{
 			if (check_dcc_socket(i) && (s = get_socket(i)) && !(s->flags & DCC_DONE))
@@ -6451,7 +6450,7 @@ char *ret = NULL;
 			m_s3cat(&ret, ",", new->name);
 			m_s3cat(&ret, space, new->key ? new->key : "<none>");
 		}
-		if ((count == ajl_num))
+		if (count == ajl_num)
 			break;
 		count++;
 	}

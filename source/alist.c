@@ -358,8 +358,8 @@ Array_item *BX_find_array_item (Array *set, char *name, int *cnt, int *loc)
  */
 void * BX_find_fixed_array_item (void *list, size_t size, int howmany, const char *name, int *cnt, int *loc)
 {
-	int	len = strlen(name),
-		min = 0,
+	size_t	len = strlen(name);
+	int	min = 0,
 		max = howmany,
 		old_pos = -1,
 		pos,

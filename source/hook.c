@@ -293,7 +293,8 @@ static char *	fill_it_out (char *str, int params)
  */
 static int 	find_hook (char *name, int *first)
 {
-	int which = INVALID_HOOKNUM, i, len, cnt;
+	int which = INVALID_HOOKNUM, i, cnt;
+	size_t len;
 
 	if (first)
 		*first = -1;
@@ -850,7 +851,7 @@ int 	BX_do_hook (int which, char *format, ...)
 	}
 
 	/* Named list */
-	else if (which < HOOK_COUNT)
+	else if ((size_t)which < HOOK_COUNT)
 	{
 		/*
 		 * If we're already executing the type, and we're

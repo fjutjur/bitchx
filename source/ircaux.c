@@ -772,10 +772,10 @@ int	BX_my_strnstr (const char *str1, const char *str2, size_t n)
 char *BX_chop (char *stuff, int nchar)
 {
 	size_t sl = strlen(stuff);
-	if (nchar > 0 && sl > 0 && nchar <= sl)
-		stuff[sl - nchar] = 0;
-	else if (nchar > sl)
+	if (nchar < 0 || (size_t)nchar > sl)
 		stuff[0] = 0;
+	else if (nchar > 0)
+		stuff[sl - nchar] = 0;
 	return stuff;
 }
 
@@ -1199,7 +1199,7 @@ void	BX_ircpanic (char *format, ...)
 /* Not very complicated, but very handy function to have */
 int BX_end_strcmp (const char *one, const char *two, int bytes)
 {
-	if (bytes < strlen(one))
+	if (bytes >= 0 && (size_t)bytes < strlen(one))
 		return (strcmp(one + strlen (one) - (size_t) bytes, two));
 	else
 		return -1;
@@ -1698,7 +1698,7 @@ char *BX_strformat (char *dest, const char *src, int length, char padc)
 		length = -length;
 		ptr1 = dest;
 		ptr2 = (char *)src;
-		if (strlen(src) < length)
+		if (strlen(src) < (size_t)length)
 			ptr1 += length - strlen(src);
 		while ((length-- > 0) && *ptr2)
 			*ptr1++ = *ptr2++;

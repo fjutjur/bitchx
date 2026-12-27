@@ -268,13 +268,13 @@ static int doing_multi = 0;	/*
  */
 static int get_dcc_type(const char *name)
 {
-	int i;
+	size_t i;
 
 	/* Start at 1 to ignore the <none> type */
 	for (i = 1; i < n_dcc_types; i++)
 	{
 		if (dcc_types[i] && !my_stricmp(name, dcc_types[i]->name))
-			return i;
+			return (int)i;
 	}
 
 	return -1;
@@ -476,9 +476,9 @@ static int dcc_match(const SocketList *s, const char *nick, const char *desc, co
 
 	if (s->flags & DCC_DONE)	/* reported complete: a new offer may reuse the name */
 		return 0;
-	if (type != -1 && type != (s->flags & DCC_TYPES))
+	if (type != -1 && type != (int)(s->flags & DCC_TYPES))
 		return 0;
-	if (num != -1 && num != n->dccnum)
+	if (num != -1 && (unsigned int)num != n->dccnum)
 		return 0;
 	if (nick && my_stricmp(nick, s->server))
 		return 0;
@@ -1482,10 +1482,13 @@ static int rename_file(char **new_file)
 /* Logic to determine whether or not to autoget a file offer */
 static int do_autoget(const char *nick, unsigned long filesize)
 {
+	int max_kb;
+
 	if (!get_int_var(DCC_AUTOGET_VAR) &&
 		!find_name_in_genericlist(nick, dcc_no_flood, DCC_HASHSIZE, 0))
 		return 0;
-	if (filesize/1024 > get_int_var(DCC_MAX_AUTOGET_SIZE_VAR))
+	max_kb = get_int_var(DCC_MAX_AUTOGET_SIZE_VAR);
+	if (max_kb >= 0 && filesize / 1024 > (unsigned long)max_kb)
 		return 0;
 	if (!filesize)
 		return 0;
@@ -2232,7 +2235,6 @@ void real_file_send(char *nick, char *filename, char *port, int tdcc, unsigned l
 {
 	DCC_int *new 	= NULL;
 	SocketList *s	= NULL;
-	unsigned long	filesize = 0;
 	char	FileBuf[BIG_BUFFER_SIZE+1];
 	struct	stat st;
 	
@@ -2297,7 +2299,7 @@ void real_file_send(char *nick, char *filename, char *port, int tdcc, unsigned l
 					dcc_repeat_request(s, nick, dcc_types[type]->name, filebuf);
 				continue;
 			}
-			if ((new = dcc_create(nick, filebuf, NULL, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
+			if ((new = dcc_create(nick, filebuf, NULL, st.st_size, port ? atol(port) : 0, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
 				new->blocksize = dcc_clamp_blocksize(blocksize);
 			
 			count++;
@@ -2337,7 +2339,7 @@ void real_file_send(char *nick, char *filename, char *port, int tdcc, unsigned l
 			dcc_repeat_request(s, nick, dcc_types[type]->name, FileBuf);
 		return;
 	}
-	if ((new = dcc_create(nick, FileBuf, NULL, st.st_size, port? atol(port) : filesize, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
+	if ((new = dcc_create(nick, FileBuf, NULL, st.st_size, port ? atol(port) : 0, type, (tdcc? DCC_TDCC: 0) |DCC_TWOCLIENTS, start_dcc_send)))
 		new->blocksize = dcc_clamp_blocksize(blocksize);
 }
 
@@ -2750,7 +2752,7 @@ static const char * const bar_format[] = {
 	const int idx = pcomplete * 10;
 
 	if (!get_int_var(DCC_BAR_TYPE_VAR) &&
-		idx >= 0 && idx < (sizeof bar_format / sizeof bar_format[0]))
+		idx >= 0 && (size_t)idx < (sizeof bar_format / sizeof bar_format[0]))
 	{
 		return bar_format[idx];
 	}
@@ -4534,7 +4536,7 @@ int BX_add_dcc_bind(char *name, char *module, const struct dcc_ops *dcc_ops)
 	if (i < 0)
 	{
 		/* New DCC type, requires a new entry in the list */
-		for (i = 0; i < n_dcc_types; i++)
+		for (i = 0; (size_t)i < n_dcc_types; i++)
 		{
 			if (!dcc_types[i])
 				break;
@@ -4547,7 +4549,7 @@ int BX_add_dcc_bind(char *name, char *module, const struct dcc_ops *dcc_ops)
 			return 0;
 		}
 
-		if (i >= n_dcc_types)
+		if ((size_t)i >= n_dcc_types)
 		{
 			n_dcc_types = i + 1;
 			RESIZE(dcc_types, struct dcc_type *, n_dcc_types);
@@ -4574,12 +4576,12 @@ int BX_add_dcc_bind(char *name, char *module, const struct dcc_ops *dcc_ops)
 
 int BX_remove_dcc_bind(char *name, int type)
 {
-	if (type >= n_dcc_types || !dcc_types[type] || !dcc_types[type]->module)
+	if (type < 0 || (size_t)type >= n_dcc_types || !dcc_types[type] || !dcc_types[type]->module)
 		return 0;
 
 	new_free(&dcc_types[type]->module);
 	dcc_types[type]->dcc_ops = &null_ops;
-	if (type >= n_builtin_dcc_types)
+	if ((size_t)type >= n_builtin_dcc_types)
 	{
 		new_free(&dcc_types[type]->name);
 		new_free(&dcc_types[type]);
@@ -4594,12 +4596,12 @@ int BX_remove_dcc_bind(char *name, int type)
 int BX_remove_all_dcc_binds(const char *module)
 {
 	int ret = 0;
-	int i;
+	size_t i;
 
 	for (i = 0; i < n_dcc_types; i++)
 	{
 		if (dcc_types[i] && dcc_types[i]->module && !strcasecmp(dcc_types[i]->module, module))
-			ret += remove_dcc_bind(dcc_types[i]->name, i);
+			ret += remove_dcc_bind(dcc_types[i]->name, (int)i);
 	}
 
 	return ret;
@@ -4607,7 +4609,7 @@ int BX_remove_all_dcc_binds(const char *module)
 
 void init_dcc_table(void)
 {
-	int i;
+	size_t i;
 
 	n_dcc_types = n_builtin_dcc_types;
 	RESIZE(dcc_types, struct dcc_type *, n_dcc_types);

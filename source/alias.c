@@ -1404,7 +1404,7 @@ static void	delete_all_var_alias (char *name)
 {
 	Alias *item;
 	int i;
-	int count = 0;
+
 	upper(name);
 	while ((item = (Alias *) remove_all_from_array((Array *)&var_alias, name)))
 	{
@@ -1418,7 +1418,6 @@ static void	delete_all_var_alias (char *name)
 		new_free(&(item->stuff));
 		new_free(&(item->stub));
 		new_free((char **)&item);
-		count++;
 	}
 }
 
