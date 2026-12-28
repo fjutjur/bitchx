@@ -55,6 +55,9 @@ are listed below. TLS is in tls.txt.
    12 or later all of the flags are used.
    ./configure --disable-hardening, or make HARDEN_CFLAGS=
    HARDEN_LDFLAGS=, builds without them.
+ - configure enables 64-bit file offsets (AC_SYS_LARGEFILE) where the C
+   library provides them.  --disable-largefile leaves the check out.
+   32-bit targets were not tested.
  - make check runs the regression suite (tests/README); it needs python3
    and the openssl command.
  - IPv6 is off unless configured with --enable-ipv6. Builds without
@@ -86,6 +89,61 @@ are listed below. TLS is in tls.txt.
    (not counting the newline) are dropped with a notice instead of being
    shown in pieces.  Splitting them was how text could be smuggled in as
    a second line.
+ - In a UTF-8 locale the input line is edited by character.  Cursor
+   movement, Backspace, Delete, transpose and overwrite act on whole
+   characters.  The cursor and horizontal scrolling follow their width
+   on the screen.  With a TRANSLATION table loaded, editing stays by
+   byte.  Script cursor positions still count bytes.  Incomplete UTF-8
+   from /XTYPE -L or TYPE_TEXT is kept when a prompt opens or another
+   key function runs.  A NUL from the quote key or /PARSEKEY SELF_INSERT
+   is ignored.  Backspace and Delete at a prompt that hides a password
+   no longer show one of its characters at the right edge.
+ - With script/query.bx loaded, an open /QUERY follows a nick change on
+   a shared channel, now also while you are joining it: the nick may be
+   known only from the 353 reply, before WHO finishes for that join.
+   This needs the query to be on that server only.  BitchX remembers up
+   to 4096 such names of at most 30 bytes for each join.  CHANNEL_NICK
+   runs for such a change, and so does NICKNAME unless hooks suppress
+   CHANNEL_NICK for every channel.  Neither runs for an ignored nick
+   change.
+ - /SERVER takes IPv6 addresses in brackets, as in /SERVER [::1] 6667 or
+   /SERVER [::1]:6667.  Connecting to them needs --enable-ipv6.  An
+   address without brackets is refused, because ":" separates host,
+   port and password; the older form ::1,6667 still works.  /SERVER
+   -DELETE takes brackets too.  An empty server name is refused.
+ - Spaces around a [group] name in a server list are dropped.  An empty
+   or unterminated header is skipped, and the group before it stays in
+   effect.
+ - In /EVAL, aliases, hooks and other command lists that are expanded,
+   spaces and tabs after a ";" between commands are skipped: in
+   "cmd1; cmd2", cmd2 runs as a command.  It used to be sent to the
+   channel as text.  A space before the first command still sends the
+   line as text.  "\;" does not separate commands.  With INPUT_ALIASES
+   off, a line you type is not split at ";".
+ - Arguments after an empty quoted word ("") are no longer dropped in
+   /FE, $shift(), $sort(), $uniq() and other users of new_next_arg().
+   $remw() still returns nothing when the word to remove is "".
+ - In a structure list, as in $CHANNEL(#x)->BANS->mask, the key runs to
+   the next space and can contain ">" and "->".  A "->" continues a
+   lookup, and a value in brackets is written, only directly after the
+   field.
+ - break and continue work in /REPEAT.  In a /REPEAT count or the first
+   part of a /FOR they apply to the loop around it.  /REPEAT refuses a
+   count with an unmatched "(".
+ - When /SET TRANSLATION refuses a name or cannot load a table,
+   $TRANSLATION keeps the name of the table in use, and /SAVEIRC saves
+   that name.  With no table in use the setting is cleared.  LATIN_1 is
+   still the default at startup.
+ - When the primary server answers 463 (host not permitted), BitchX goes
+   on to the next server that qualifies, if there is no primary left and
+   no connection open or pending.  TLS, SERVER_GROUPS (when the server
+   is in a group) and a required SASL login limit the choice; an account
+   with -STAY does not count as a required login.  Servers that answered
+   463 are skipped until you connect to them yourself or they let you
+   register.
+ - /ORIGNICK polls every ORIGNICK_TIME seconds after a rejection (0
+   turns polling off).  It still looks up the owner of the nick at once.
+   Starting an attempt needs a connection.
  - Nicks that no IRC server allows (containing a space, ',', ';' or '$',
    or starting with your command character) are not offered by nick
    completion, ^R or ^].
@@ -181,7 +239,8 @@ are listed below. TLS is in tls.txt.
    /TLOCK; type /TLO.
  - A bare /server name or /window server name reuses the first saved
    match, including its port and TLS requirement. With multiple entries
-   for one host, their order matters. Prefix matching is unchanged.
+   for one host, their order matters. The start of a host name still
+   matches; a saved IPv6 address must be given in full.
    Leaving out -SSL no longer clears TLS on a saved entry; delete that
    entry with /server -delete (adding another server first if it is the
    only entry) and re-add it without -SSL to change its transport.
@@ -355,10 +414,16 @@ simply refuse them.  INPUT_ALIASES is off by default; leave it off.
    Auto-rename tries at most 1,000 prefixes (000. through 999.); if all
    are occupied, choose a destination manually. Resume waits for ACCEPT
    with the requested port and offset and checks the local length before
-   connecting and appending. For known-size offers, GET reports early EOF as
+   connecting and appending. The local file must be shorter than the
+   offered size. REGET needs an offset that fits in 32 bits and is not
+   beyond the offered size, if known.
+   For known-size offers, GET reports early EOF as
    incomplete. Short or interrupted local writes are retried before a block
    is counted and acknowledged; a write error aborts the transfer. A zero or
    missing offer size remains unknown-length and finishes at EOF.
+ - DCC sizes are 32-bit.  Files larger than 4294967295 bytes are not
+   offered, and CDCC leaves them out of packs.  /DCC FTP is not limited
+   by this: it reads a download to its end.
 
 
 ─── Native detach removed in FJUTJUR-2.0.0 ────────────────── ── ─ ─

@@ -9,6 +9,180 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.6.0 (2026-12-28) ────────────────────────────── ── ─ ─
+ Security
+
+ - A status format that ends inside a % sequence was read past its end,
+   also by $statsparse().  A %<width> of more than 2048 digits and dots
+   was written past its buffer; at most 2045 are used now.  In a part
+   such as STATUS_NICK, a conversion that does not fit whole is left
+   out with the text after it.
+ - The delayed user-list and shit-list checks after a join shared one
+   string.  When two checks were scheduled it was freed twice.
+   /ADDIDLE freed the channel name its timer still used.  Each timer
+   now has its own copy.
+ - /ADDIDLE crashed the client for a channel you have not joined.  It
+   now reports the setting just made.
+ - /TIMER -UPDATE kept a pointer into the command line as the new
+   command and freed it later.  It now keeps a copy.  Internal timers
+   can no longer be updated.
+ - The arrays behind variables, aliases and notify lists could shrink
+   until the next entry was written outside them.  They now keep at
+   least six slots.
+ - /USERLIST and /SAVE read past the user-list hash tables when a user
+   was in the last bucket.  /USERLIST could also list some users twice
+   and leave others out.
+ - A DNS lookup for an empty host read the byte before the name.  With
+   AUTO_NSLOOKUP on (it is off by default) a WHO reply could start one.
+   A repeated query with a long name could write one byte past its
+   buffer.
+ - An unmatched "{" in /EVAL, or a syntax error in /SWITCH, left the
+   local variable stack out of step.  The client then used memory
+   outside the stack or already freed.
+ - Backspace and Delete at a prompt that hides a password could show one
+   of its characters at the right edge of the screen.
+ - Long values in commands, line wrapping, file name completion,
+   /DCC SEND, $cparse() and several string functions are copied to the
+   heap.  On the stack, a few megabytes could crash the client.  A long
+   line that is expanded twice, as by /EVAL EVAL, still can.
+ - /LOAD of a compressed file checks that the file and its decompressor
+   exist before it starts one.  The decompressor keeps standard input
+   and writes to a pipe.  Descriptors from 2 up are closed, with
+   close_range or up to the open-file limit; it used to stop at 255.
+ - Before the welcome reply (001), commands such as /WHOIS and /UMODE
+   and the lines on DCC bot links use your nickname.  They used to send
+   the text "<Nickname not registered yet>".
+
+ Added
+
+ - In a UTF-8 locale the input line is edited by character.  Cursor
+   movement, Backspace, Delete, transpose and overwrite no longer split
+   a character, and the cursor and horizontal scrolling follow its width
+   on the screen.  With a TRANSLATION table loaded, editing stays by
+   byte.  Tested on pseudo-terminals in UTF-8 and C locales.
+ - Incomplete UTF-8 from /XTYPE -L or TYPE_TEXT stays on the input line
+   when a prompt opens or another key function runs.  Script cursor
+   positions still count bytes.
+ - /SERVER takes IPv6 addresses in brackets: /SERVER [::1] 6667 or
+   /SERVER [::1]:6667.  Connecting to them needs a build configured with
+   --enable-ipv6.  An address without brackets is refused, except in the
+   older form with commas, ::1,6667.  /SERVER -DELETE takes brackets
+   too.  Tested on loopback.
+ - Fuzz targets for channel state and masks (channel_sync), output and
+   status formats (status_format), and local files and DNS answers
+   (file_parsers).  See tests/fuzz/README.
+
+ Changed
+
+ - In /EVAL, aliases, hooks and other command lists that are expanded,
+   spaces and tabs after a separating ";" are skipped, so "cmd1; cmd2"
+   runs cmd2.  It used to be sent to the channel as text.  A space
+   before the first command still sends text, and "\;" is a literal ";".
+ - Arguments after an empty quoted word ("") are kept.  /FE, $shift(),
+   $sort(), $uniq() and others used to drop them.
+ - When /SET TRANSLATION refuses a name or cannot load a table,
+   $TRANSLATION and /SAVEIRC keep the name of the table in use.  With no
+   table in use the setting is cleared.  LATIN_1 is still the default at
+   startup.
+ - While you join a channel, BitchX remembers up to 4096 names of at
+   most 30 bytes from the NAMES reply (353) until WHO finishes.  When a
+   nick known only from there changes, and you have a query open with it
+   on that server and no other, CHANNEL_NICK runs.  NICKNAME runs too,
+   unless hooks suppress CHANNEL_NICK for every channel.  Ignored nick
+   changes run neither.  With script/query.bx loaded, the query follows
+   the nick.
+ - A saved IPv6 address must be given in full.  The start of one no
+   longer matches it, as it still does for host names.
+ - /SERVER refuses an empty server name.  Spaces around a [group] name
+   in server lists are dropped.  An empty or unterminated header is
+   skipped, and the group before it stays in effect.
+ - DCC refuses to offer files larger than 4294967295 bytes, the most its
+   32-bit size fields can hold.  CDCC skips such files, and files that
+   would make the size of a pack overflow.
+ - /DCC RESUME needs a local file shorter than the offered size.
+   /DCC REGET needs an offset that fits in 32 bits and is not beyond the
+   offered size, if that is known.
+ - A key in a structure list, such as a ban mask or channel name, runs
+   to the next space and can contain ">" and "->".
+ - /NICK without arguments shows your nickname while not connected.
+ - A NUL from the quote key or /PARSEKEY SELF_INSERT is ignored on the
+   input line.
+
+ Fixed
+
+ - Text after a structure field, as in "$WINDOW()->WINDOW_LEVEL [x]",
+   was stored in the field.  Only a value in brackets directly after the
+   field is written now.
+ - $[N]* in /REPEAT or /SWITCH crashed the client when the command had
+   no arguments.
+ - /PURGE crashed the client when it removed a variable before any
+   variable had been looked up.
+ - $line(N -LEVEL) gave the wrong level name, and crashed the client for
+   a line logged at DEBUG.  A line logged at several levels now gives
+   all their names.  /XECHO -LEVEL DEBUG no longer sets higher level
+   bits on 64-bit systems.
+ - Lookups treat []\ and {}| as the same characters: in nicknames on a
+   channel, and in the user@host and channel names kept for WHOWAS.
+ - break and continue work in /REPEAT.  break, continue and return in a
+   loop condition or a /FOR step no longer affect the next pass or a
+   later loop.  In a /REPEAT count or the first part of a /FOR, break
+   and continue apply to the loop around it.  /REPEAT refuses a count
+   with an unmatched "(".
+ - Changing only the time with /TIMER -UPDATE no longer expands a
+   command that was set without arguments to expand.
+ - $glob() keeps earlier matches when a later pattern is empty or spaces
+   follow the last one.  A failed search frees its partial results.
+ - When the primary server answers with 463 (host not permitted), BitchX
+   goes on to the next server that qualifies, if there is no primary
+   left and no connection open or pending.  A TLS server is replaced
+   only by another TLS server, and with SERVER_GROUPS on a server in a
+   group is replaced only within that group.  A server whose SASL login
+   is required is replaced only by one that also requires it; an account
+   with -STAY is not enough.  Servers that answered 463 are skipped
+   until you connect to them yourself or they let you register.
+ - If a certificate does not match its pin and is also expired or not
+   yet valid, BitchX reports both.
+ - A connection lost during the 004 reply or the USERHOST lookup of
+   /RELM -KBOOT no longer makes BitchX continue on another server.
+ - When the server rejects the nick, /ORIGNICK still looks up its owner
+   at once, and polls every ORIGNICK_TIME seconds after that (0 turns
+   polling off).  Some rejections used to start a loop of NICK commands.
+   Starting an attempt needs a connection.
+ - /BHELP and $help() load large help files faster.  A help file too
+   large to index leaves the previous index in place, as a read error
+   does.  $help() tries again after a load that found no topics.
+ - $cparse() no longer copies a long result again for every 2 KB added.
+ - When /LOAD cannot open a file, only an executable .so file is passed
+   on to the plugin loader.  /BHELP reports a help file that is a
+   socket as a socket, not as a directory.
+ - /WHO no longer leaks memory after a lone "-" or "/", or when -HOST,
+   -SERVER, -NAME, -REALNAME or -NICK has no argument.  Nor does
+   /BANSTAT.
+ - The scroll margins of the input line shrink on narrow screens, and
+   a combining mark is not shown when its base has scrolled off.
+ - $fsize(), $stat() and /READLOG -RESUME no longer cut large file sizes
+   and positions to a long.  $stat() also gives large inode numbers in
+   full.
+ - /DCC FTP reads a download to its end even if the size the server
+   gives is too large for the status display.  It reads the NcFTP
+   bookmarks line by line.
+
+ Build
+
+ - configure enables 64-bit file offsets (AC_SYS_LARGEFILE) where the
+   system needs a setting for them.  configure and include/defs.h.in
+   were made with Autoconf 2.71.  --disable-largefile leaves the check
+   out.  Tested on Linux x86_64; 32-bit targets were not tested.
+ - make install accepts a relative DESTDIR.  installhelp stops when a
+   directory cannot be made or a file cannot be copied.  If bzip2 fails
+   on an installed file, gzip is tried.  Only newly installed scripts
+   and translation tables lose their execute bits.
+ - make install_local in dll/ puts every configured plugin in
+   .BitchX/plugins under local_dir.
+ - Fewer compiler warnings: the recorded baselines went from 1244 to
+   1052 places with GCC 13 and from 2085 to 1905 with Clang 18.
+ - CI also builds and tests with --enable-ipv6 --with-plugins.
+
 ─── FJUTJUR-2.5.0 (2026-12-26) ────────────────────────────── ── ─ ─
  Security
 

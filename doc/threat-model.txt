@@ -1,7 +1,7 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» threat model ─┐
 
-This covers FJUTJUR-2.5.0.
+This covers FJUTJUR-2.6.0.
 Defences are listed where code or tests support them, with file and
 function references.  "Inherited" means upstream code (eaf6456)
 unchanged by the fork.
@@ -81,6 +81,15 @@ Fixed by the fork, with comments at each fix:
  - Buffers too small: mode compression (p_mode()), batched MODE
    and KICK lines (banlist.c), channel keys, format expansion headroom
    (misc.c), and the status bar.
+ - Status formats, which come from you or your scripts: one ending
+   inside a % sequence was read past its end, and a long %<width> was
+   written past its buffer (convert_format(), convert_sub_format() and
+   stat_convert_format() in status.c).
+ - The delayed user-list and shit-list checks after a join freed one
+   string twice when two checks were scheduled (delay_check_auto() in
+   userlist.c).
+ - Before 001, commands and bot-link lines used a display text in place
+   of the nickname.  They now use own_server_nickname().
  - Server times that ctime() or localtime() cannot represent.
  - USERHOST user and host fields entered a stack buffer and ignore
    masks unchecked (userhost_ignore() in misc.c).  Masks are now
@@ -177,8 +186,10 @@ Limits:
    the name entered.  It matters for plaintext.
  - /NSLOOKUP and AUTO_NSLOOKUP (off by default) use a private resolver
    in misc.c to parse UDP DNS answers.  The fork bounded record parsing
-   (ar_procanswer()); the rest is inherited.  It falls back to a
-   compiled-in public resolver address if the system lists none.
+   (ar_procanswer()) and the names it asks for, including an empty
+   one from a WHO reply (do_nslookup(), do_query_name()), and refuses
+   short answers (ar_answer()).  It falls back to a compiled-in public
+   resolver address if the system lists none.
  - The built-in SOCKS4/5 client (network.c, enabled by /SET SOCKS_HOST
    or -S) is inherited.  The fork bounded it: complete reply frames are
    required, the whole exchange has one CONNECT_TIMEOUT deadline, and
@@ -311,7 +322,9 @@ Not defended:
    This is part of the protocol.  The fork bounded descriptors and
    argument handling.  Linked peers are fully trusted, requiring the
    same trust as shell access.
- - /DCC FTP (dcc.c) is an inherited, unreviewed plaintext FTP client.
+ - /DCC FTP (dcc.c) is a plaintext FTP client.  The fork changed its
+   address handling, file writes, size handling and bookmark reader.
+   The client as a whole has not been reviewed.
 
 
 ─── Other local users on a shared host ────────────────────── ── ─ ─
@@ -352,7 +365,10 @@ Not defended:
  - The client answers no ident queries; the system's identd, if any,
    does.  The built-in responder was removed in 2.5.0.
  - /EXEC and compressed-script loading start child processes with your
-   environment.
+   environment.  A decompressor is started only if it and the file
+   exist (uzfopen() in ircaux.c).  It keeps standard input and writes to
+   a pipe.  Descriptors from 2 up are closed, with close_range or up to
+   the current open-file limit (close_compression_fds()).
  - Server passwords remain in memory.  Both write_server_list() and
    save_servers() in server.c write them in clear text (0600).  Neither
    writes SASL accounts.  A SASL password that was typed stays in memory
@@ -443,7 +459,7 @@ fixtures with ASan and UBSan where available.  The client itself needs
 a separate sanitizer build.  See tests/README for skips and reduced
 coverage.  The suite covers
 private and download file checks, display boundaries (strip_ansi, UTF-8
-width), the ident request parser, SASL framing, hostile server lines
+width), SASL framing, hostile server lines
 and private saves (including the message log, /LASTLOG -FILE and the
 URL list), server identity across hooks, nonblocking connects, DCC
 downloads, early EOF and write faults, DCC CHAT and FTP write faults,
@@ -457,18 +473,29 @@ detach removal, TLS pins and policy, TLS connections including
 refusals and pending handshakes, the refusal of /dcc chat -ssl and -e,
 the SOCKS client against fake proxies, local
 address binding, connects to several addresses, DCC offer addresses,
-ban mask checks, XLINK and the userlist password reload.  IPv6 cases
-run only in builds configured with --enable-ipv6.
+ban mask checks, XLINK and the userlist password reload.  Successful
+IPv6 server connections are tested on loopback in --enable-ipv6 builds.
+Address parsing and refusals are also tested without IPv6 support.
 window_helper.py and window_real_screen.py cover /WINDOW CREATE but
 are not run by run.sh.
 
 The tests cover the CTCP password checks for IDENT, INVITE and XLINK.
-They omit other CTCP handlers, flood and user-list actions, CDCC,
-real SOCKS proxies, most Tcl and plugin functions and most of numbers.c.
-Bot link tests focus on argument handling. Resolver tests cover IPv6
-helpers. /DCC FTP tests cover write faults and the control connection.
-Earlier server-line parser fuzzing led to fixes in the tree.
-The fuzzing harness is absent.
+They include some flood and user-list actions and remote CDCC SEND and
+RESUME.  Many CTCP handlers and most CDCC commands remain untested.  The
+suite omits real SOCKS proxies, most Tcl and plugin functions and most
+of numbers.c.
+Bot link tests cover argument handling and routing.  Resolver tests
+cover the IPv6 helpers and the names in repeated queries.  /DCC FTP
+tests cover write faults, a large advertised size and the control
+connection.
+
+tests/fuzz holds libFuzzer targets, built from the client's sources with
+ASan and UBSan: server_line, dcc_offer, text_clean, channel_sync,
+status_format and file_parsers.  Connections, name lookups and queries
+are replaced so that nothing leaves the process, and fork() is an error.
+file_parsers reads TLS pin files.  The targets do not cover TLS
+handshakes or encrypted traffic, DCC transfers, the full-screen display,
+scripts, hooks or plugins.  See tests/fuzz/README.
 
 
 ─── Non-goals and known limitations ───────────────────────── ── ─ ─
@@ -492,6 +519,10 @@ The fuzzing harness is absent.
    while an unban batch is being sent, or a STATUS_UPDATE hook that
    deletes servers.  Several such cases were fixed (server_hook_identity
    tests them); others may remain.
+ - Long script values are copied to the heap in command dispatch, line
+   wrapping, $cparse() and several string functions.  expand_alias()
+   still copies its input to the stack.  A line of several megabytes
+   that is expanded twice, as by /EVAL EVAL, can crash the client.
  - Layout width can be one column off when a TRANSLATION table
    replaces a wide character in a UTF-8 locale.
 

@@ -96,9 +96,10 @@ one.
 
 ─── Running one test ──────────────────────────────────────── ── ─ ─
 
-The shell tests build and run a C fixture and take no arguments, apart
-from dcc_receive_integrity.sh, which runs three Python tests and takes the
-client like they do:
+Most shell tests build and run a C fixture and take no arguments.
+configure_options checks configure, and format_table only compiles.
+dcc_receive_integrity.sh runs three Python tests and takes the client
+like they do:
 
     sh tests/private_file.sh
     sh tests/dcc_receive_integrity.sh source/BitchX
@@ -109,10 +110,12 @@ The Python tests take the client to test:
     python3 tests/test_tls_connections.py source/BitchX
 
 job_runner.py, the test of run_jobs.py, takes no argument.
-nonblocking_runtime.py and test_tls_connections.py need --without-ssl
-after the client path when the client was built that way.  The shell
-tests honour CC, and most of them CFLAGS.  run.sh shows the order and the
-conditions under which each test applies.
+nonblocking_runtime.py, test_tls_connections.py and connect_fallback.py
+need --without-ssl after the client path when the client was built that
+way.  connect_fallback.py needs an --enable-ipv6 build, and --blocking
+if that has no nonblocking connects.  The shell tests honour CC, and
+most of them CFLAGS.  run.sh shows the order and the conditions under
+which each test applies.  archive_version.sh is separate; see the end.
 
 
 ─── Full-screen session check ─────────────────────────────── ── ─ ─
@@ -143,20 +146,28 @@ for layout and colour.  The test does not compare individual colours.
    translation_name checks the refusal through /SET and /LOAD, that
    LATIN_1 and the installed CP437 table are still accepted, that the
    setting reads LATIN_1 (no table) after startup, and that settings
-   files saved with or without it load without an error.
+   files saved with or without it load without an error.  Both check
+   that a failed /SET TRANSLATION leaves the setting on the table in
+   use, or empty when there is none.
    uzfopen_fd opens plain and compressed files the way /LOAD does and
    checks that no descriptor is left open when a directory, an
    executable or a name not found is refused, or when pipe(), fork() or
-   fdopen() fails for the decompressor.
+   fdopen() fails for the decompressor.  It also checks missing
+   decompressors, sockets, failed stat() and dup2() calls, the
+   descriptors a decompressor inherits, and that only an executable .so
+   leaves a name for the plugin loader.
  - Write errors: dcc_receive_integrity.sh runs dcc_receive_integrity.py
    (DCC GET), ftp_get_integrity.py (FTP downloads) and dcc_chat_write.py
    (DCC CHAT lines) with write faults injected; exec_write_hook.py covers
    the write to an /EXEC process.
  - Parsing of hostile input: network_regression (malformed and overlong
-   server lines, ANSI expansion), channel_state_duplicates (a NICK onto
-   a listed nick, a mask repeated in 367 or 348 replies), display-boundaries (screen and UTF-8
-   width code), test_sasl, ban_masks (ban masks
-   made from hostile nicks, users and hosts), botlink_args (bot link
+   server lines, ANSI expansion; also nick changes with an open query
+   while a channel is being joined), channel_state_duplicates (a NICK
+   onto a listed nick, a mask repeated in 367 or 348 replies, and
+   nicknames, channels and userhosts that differ only in []\ and {}|),
+   display-boundaries (screen and UTF-8 width code), test_sasl,
+   ban_masks (ban masks made from hostile nicks, users and hosts, CTCP
+   and join floods, and /BANSTAT), botlink_args (bot link
    handlers), help_pager.py and help_show (/EHELP and show_help()),
    chelp_index (the /BHELP and $help() files with and without topics,
    NUL bytes at the start of and inside lines, CRLF line ends, also
@@ -177,68 +188,106 @@ for layout and colour.  The test does not compare individual colours.
    before the CD player was removed load, the lines after them take
    effect, and /SAVE and /SAVEIRC leave the variable out.
  - Masks and passwords: userhost_ignore (the ignore commands against
-   over-long and unusable USERHOST replies), cluster_masks (cluster()
+   over-long and unusable USERHOST replies; /ORIGNICK retries, with
+   polling off too; disconnects during 004 and /RELM -KBOOT),
+   cluster_masks (cluster()
    and the masks built from it), checkpass and checkpass_ctcp (password
    checks when crypt() fails or a stored field is unusable), pass_change
    (change of a stored password).
+ - who_parse_cleanup: a /WHO refused for a missing option argument sends
+   nothing and frees what it had stored.  It repeats each refused
+   command and limits the growth of the client.
  - alist_resize_bounds: variables and aliases added, replaced and removed
    in many orders are all listed, sorted, and keep their values.
+ - purge_cache: /PURGE before the first variable lookup, and of
+   variables that are in the lookup cache.
  - Terminal output: xterm_title (control bytes in the terminal title),
    status_format_bounds (status formats that end inside a % sequence),
    dumb_output (control characters from the network in -d output),
    dumb_eof (end of input in -d mode) and display_c1 (C1 controls on a
-   full-screen terminal).
+   full-screen terminal; editing the input line by UTF-8 character,
+   its cursor and scrolling, narrow screens, deletes at a prompt that
+   hides a password, a quoted NUL and incomplete characters from
+   scripts).
  - timer_callback_args covers internal timers that own their argument:
    /ADDIDLE on a channel that is joined and on one that is not, and the
    delayed checks of two listed users after a join.
  - load_path checks bare and explicit script names, personal directory
-   precedence and an IRCPATH override.  In Tcl builds it also checks
-   /LOAD, /LOADTCL and /TCL -file with Tcl scripts.
+   precedence and an IRCPATH override.  It loads compressed scripts and
+   checks that missing ones do not read the client's standard input.
+   In Tcl builds it also checks /LOAD, /LOADTCL and /TCL -file with Tcl
+   scripts.
+ - tcl_timer, in Tcl builds: the remaining time, command and reference
+   in a timer listing, with a long duration where Tcl has 64-bit words.
  - userlist_iter_bounds: /USERLIST and /SAVE with entries in the first
    and last bucket of both userlist hash tables.
  - glob_directory checks the built-in glob matcher with both libc and
    alternate directory readers.
  - Script functions: uniq_stack ($uniq() on long word lists),
-   glob_stack ($glob() with many long matches that contain spaces) and
+   glob_stack ($glob() with many long matches that contain spaces, and
+   matches kept after an empty pattern or trailing spaces) and
    script_stack_bounds (commands, line wrapping, file name completion,
-   /DCC SEND and string functions on values larger than the stack), with
+   /DCC SEND and string functions on values larger than the stack, or
+   on repeated copies that together are), with
    the client's stack limited to 8 MiB; numsort_order (the order
    $numsort() sorts by: consistent for every pair and triple of a
    generated set of words, with signs, huge numbers and bytes above
    0x7f; ordinary lists sorted as before).
  - Format strings: format_table (compiler checks through the function
-   table), format_args (/DC and /DIGRAPH), status_width (%<width> in a
+   table), format_args (/DC and /DIGRAPH, and $cparse() with formats and
+   expansions larger than the stack), status_width (%<width> in a
    status format, longer than its buffer, and components such as
    STATUS_NICK that leave no room for a conversion).  xlink_auth (CTCP
    XLINK) and reload_passwords (userlist passwords on /RELOAD) cover
    password handling.  remote_consent covers remote requests that must
    not act for the user: CDCC RESUME, RESEND onto an existing file,
    network text in expanded status bars, claimed server names, names in
-   DCC offers that pose as the sender, and partyline access.  ltoa covers
+   DCC offers that pose as the sender, and partyline access.  It also
+   checks that a remote CDCC SEND still works.  ltoa covers
    number formatting over the whole range of long.
  - Scripting: struct_read (reads of $WINDOW()->FIELD and the other
-   client structures give their value and do not grow the client),
+   client structures give their value and do not grow the client; text
+   after a field is not written to it; list keys that contain ">"),
    window_levels (/WINDOW LEVEL with DEBUG across two windows and the
    level names of $line(N -LEVEL), on a full-screen client on a
-   pseudo-terminal), expando_width (the $[N] width of a variable expansion, also with $^
-   quoting, with widths too large for the stack), expando_quote (what
+   pseudo-terminal), expando_width (the $[N] width of a variable
+   expansion, also with $^ quoting, with widths too large for the
+   stack), expando_quote (what
    $^c quoting gives, with and without a width, on values of several
    MB; every call through the module table uses a table index).
+ - Script parsing: local_stack (local variables and $t of the calling
+   alias after an unmatched "{" and after errors in /SWITCH),
+   semicolon_space (spaces and tabs after ";" in /EVAL, "\;", and a
+   leading space that sends text to the channel) and
+   next_arg_empty_quote (arguments after "" in /FE, $shift(), $sort()
+   and $uniq(), the empty result of $remw() when its first word is "",
+   and lists that end in spaces).
+ - classic_scripts_cp437 loads script/logger.bx and script/query.bx in a
+   full-screen client in the C locale.  It checks the logs, a hidden
+   query that follows a nick change, and CP437 bytes in a channel
+   message on the terminal and in the log.  In Tcl builds it also loads
+   script/bxtcl.tcl through an adapter, because /LOADTCL cannot load
+   that file directly.
  - Server handling: no_server (startup with no server known, in a
-   network namespace of its own; skipped where unshare -rn fails),
+   network namespace of its own; skipped where unshare -rn fails; also
+   [group] headers in server lists),
    server_hook_identity (hooks that delete or replace servers),
-   server_high_fd (sockets above FD_SETSIZE), nonblocking and
+   server_high_fd (sockets above FD_SETSIZE), unregistered_nick (the
+   nickname in IRC commands and on DCC bot links before 001, and in
+   /NICK while not connected), nonblocking and
    nonblocking_runtime (pending connects, timeouts, reconnects),
    first_connect_delay (CONNECT_DELAY holds back reconnects and later
    /SERVER switches, not the first connect; timed by the client's own
    clock).
  - Connects: connect_fallback (a server name with several addresses),
-   bind_address (the configured local address), socks_io and
+   bind_address (the configured local address, empty server names,
+   IPv6 addresses in brackets and in saved server lists), socks_io and
    socks_proxy (the built-in SOCKS client against fake proxies),
    resolver_bounds and proc_net_addresses (IPv6 helpers),
    resolver_resend (the names repeated /NSLOOKUP queries ask for, with
-   an empty host too).  The fallback and the IPv6 cases run only in
-   builds configured with --enable-ipv6.
+   an empty host too).  connect_fallback, proc_net_addresses and
+   successful IPv6 connections need a build with --enable-ipv6.
+   bind_address checks address parsing and failed connects without it.
  - DCC offers: dcc_offer_address (addresses in outgoing and incoming
    offers), dcc_chat (-SSL and -e refused, plain chat, bot link and
    partyline output, an offer whose socket cannot be registered, CHAT,
@@ -250,28 +299,37 @@ for layout and colour.  The test does not compare individual colours.
    client: the password prompt, saved accounts, and the login over TLS
    against loopback peers that accept, refuse, lack or ignore SASL.  No
    password on plaintext, another port or with an accounts file others
-   can read.
+   can read.  It also checks which server is tried after a 463 reply.
  - TLS, in --with-ssl builds: test_tls_pins, test_tls_policy,
    test_tls_connections (verification, pins, saved entries, refusal to
-   send credentials) and test_tls_pending.  A --without-ssl build runs
+   send credentials, an expired certificate that does not match its
+   pin) and test_tls_pending.  A --without-ssl build runs
    the part of test_tls_connections that checks TLS requests are refused.
  - Scripting: script_loops (/WHILE, /UNTIL and /FOR loops of 200,000
    passes with long conditions and an 8 MiB stack; break, continue and
    return in loops, /DO ... WHILE alone, nested in /WHILE, /FOR and /FE
    and in a called alias, and loops after it; /DO without WHILE and
-   malformed /DO; /FOREACH alone and nested with /WHILE and /FOR).
+   malformed /DO; /FOREACH alone and nested with /WHILE and /FOR;
+   /REPEAT; break and continue in conditions, /REPEAT counts and the
+   first part and step of /FOR).
  - timer_update (/TIMER -UPDATE with a new command, with only a new
    time, from another timer, and refused for internal timers).
  - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
  - configure_options runs configure twice on a copy of its files: the
    default and an explicit --mandir, a cached answer about the time
-   headers, and _ALL_SOURCE where the compiler defines _AIX.
+   headers, _ALL_SOURCE where the compiler defines _AIX, and a cached
+   answer that asks for _FILE_OFFSET_BITS=64.  It also looks for
+   --disable-largefile in the help.
  - Installation: install_rules (make install_local installs every
-   configured plugin; installscript, installtranslation and installman
-   fail, and stop, when a file cannot be copied).  It runs make in the
-   build tree with a temporary HOME and local_dir, and stages the copy
-   rules under a temporary DESTDIR with their directory variables set
+   configured plugin; installscript, installtranslation, installhelp
+   and installman fail, and stop, when a file cannot be copied).  It
+   also checks a relative DESTDIR, install_local in dll/, the execute
+   bits of installed and unrelated files, installs with nothing to
+   compress, and gzip after bzip2 fails, which needs gzip.  It runs
+   make in the build tree with a temporary HOME and local_dir, and
+   stages the copy rules under a temporary DESTDIR with their directory
+   variables set
    on the command line.  It refuses to run when the configured
    ~/.BitchX path or a configured name used in an install_local
    destination is not plain, or when make -q finds a generated
@@ -306,12 +364,13 @@ registration, unload and reload.  Neither runs as part of make check.
 
  - Most of BitchX.  The suite follows the fork's patches; the bulk of the
    upstream commands, most of the scripting language, most plugin
-   functions and the bundled scripts have no tests here.  Tcl coverage
-   includes file lookup, timer output and the optional plugin check.
-   The SOCKS tests use fake proxies.
+   functions and most of the bundled scripts have no tests here.  Tcl
+   coverage includes file lookup, timer output, script/bxtcl.tcl and the
+   optional plugin check.  The SOCKS tests use fake proxies.
  - Real IRC servers, real SOCKS proxies and real certificate
-   authorities.  IPv6 is tested only on loopback and only in builds
-   configured with --enable-ipv6.
+   authorities.  Successful IPv6 server connections are tested on
+   loopback in --enable-ipv6 builds.  Address parsing and refusals are
+   also tested without IPv6 support.
  - /WINDOW CREATE and wserv.  window_helper.py and window_real_screen.py
    test them but need a prepared scratch prefix and, for the second, a
    Linux sandbox with GNU screen; run.sh does not run them.  Read their
@@ -319,30 +378,41 @@ registration, unload and reload.  Neither runs as part of make check.
  - regress_remw.irc is an upstream script for the $remw() function, to be
    loaded into a running client; run.sh does not run it.
  - The installed client.  The tests run a binary from a build tree;
-   install_rules checks only where some install targets put files.
+   install_rules checks staged and local install rules and does not run
+   the installed client.
  - Sanitizers on the client.  The C fixtures are sanitizer builds when
    the probes described above succeed; the client under test is whatever
-   you built, normally without sanitizers.
+   you built, normally without sanitizers.  The sanitizers job in CI
+   builds the client itself with ASan and UBSan and runs the suite.
 
 
 ─── Platforms ─────────────────────────────────────────────── ── ─ ─
 
-The suite has run on Linux x86_64 with glibc.  CI builds with GCC and
-Clang, compares warnings with each compiler's baseline and runs make
-check.  Both jobs use --with-ssl and allow skips.  Check the summary
-for missing translation tables and unavailable network namespaces.
-IPv6 and plugin builds are outside this matrix.  CI also runs
-ci/configure_check.sh, which fails when configure or include/defs.h.in
-is not what Autoconf 2.71 makes from configure.in and macros/*.m4.
+The suite has run on Linux x86_64 with glibc.  CI builds --with-ssl
+with GCC and Clang, compares warnings with each compiler's baseline,
+installs the translation tables under a temporary prefix and runs make
+check.  These two jobs also run ci/configure_check.sh, which fails when
+configure or include/defs.h.in is not what Autoconf 2.71 makes from
+configure.in and macros/*.m4.
+
+A separate job builds --with-ssl --enable-ipv6 --with-plugins and runs
+plugin_writes.py and tests/run.sh.  Another builds the whole client with
+ASan and UBSan and runs make check.  In private repositories CI also
+runs the tests/fuzz targets for three minutes.  No job sets
+BX_TEST_STRICT, so skips are allowed.  Check the summary for them, for
+example where network namespaces are unavailable.  No job builds with
+Tcl.
 
 The following checks depend on the platform and installed tools.
 
  - Fixtures that link one client object need the linker's --gc-sections.
    Without it (macOS) chelp_index, display-boundaries, test_sasl,
    checkpass, ltoa, help_show, translation_table, splitw,
-   uzfopen_fd, numsort_order, sort_words, nonblocking and
-   test_tls_policy are skipped.  uzfopen_fd also needs the linker's
-   --wrap option.
+   uzfopen_fd, numsort_order, sort_words, nonblocking,
+   connect_fallback.sh, proc_net_addresses, resolver_bounds,
+   resolver_resend, socks_io and test_tls_policy are skipped.
+   proc_net_addresses and uzfopen_fd also need the linker's --wrap
+   option.
  - Write-fault and TLS-setup-failure injection use LD_PRELOAD.  Where a
    trivial preloaded library has no effect (macOS), dcc_receive_integrity.sh
    (with the FTP and DCC CHAT write tests) and three cases of
