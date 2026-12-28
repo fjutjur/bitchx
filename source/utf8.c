@@ -4,7 +4,7 @@
  * See the COPYRIGHT file.
  *
  * Only well-formed UTF-8 in a UTF-8 LC_CTYPE counts by wcwidth(), in a
- * private locale object; zero-width counts one, so a count errs wide.
+ * private locale object.  Outside the editor zero-width counts one.
  * Stands alone: wcwidth() needs _XOPEN_SOURCE.
  */
 
@@ -39,9 +39,9 @@ static locale_t utf8_ctype(void)
 
 /*
  * A well-formed UTF-8 multibyte character at str: its length (2-4), its
- * width (1 or 2) in *width.  Else 0.  Never reads past a NUL.
+ * width (0, 1 or 2) in *width.  Else 0.  Never reads past a NUL.
  */
-int utf8_char(const char *str, int *width)
+int utf8_input_char(const char *str, int *width)
 {
 #ifdef LC_CTYPE_MASK
 	const unsigned char *p = (const unsigned char *)str;
@@ -75,11 +75,22 @@ int utf8_char(const char *str, int *width)
 	w = wcwidth((wchar_t)cp);
 	uselocale(old);
 
-	*width = (w == 2) ? 2 : 1;
+	*width = w < 0 ? 1 : w;
 	return len;
 #else
 	return 0;
 #endif
+}
+
+/* The line editor needs the actual cursor advance for a combining mark.
+ * Keep the conservative width used for wrapping and formatting elsewhere. */
+int utf8_char(const char *str, int *width)
+{
+	int n = utf8_input_char(str, width);
+
+	if (n && !*width)
+		*width = 1;
+	return n;
 }
 
 /*

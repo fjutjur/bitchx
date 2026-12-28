@@ -259,6 +259,69 @@ def c1_reached(output, utf8):
     return found
 
 
+def check_draft(s):
+    # The prompt takes six cells. ø日śe + combining acute + Z take six more.
+    s.type("/set INPUT_PROMPT draft>")
+    s.sync("draft")
+    # Both accents on the 67th wide character should scroll off with it.
+    scrolled = "日" * 67 + "\u0301\u0308" + "日" * 23 + "z"
+    for line, visible, column in (("ø日śe\u0301Z", "ø日śe\u0301Z", 13),
+                                  (scrolled, "\x1b[40;1H" + "日" * 23 + "z", 48),
+                                  ("a\u009bZ", "a\ufffd[Z", 11)):
+        s.type(line, end=b"")
+        s.settle(0.1)
+        start = len(s.output)
+        s.type(b"\x0c", end=b"")
+        s.settle()
+        out = bytes(s.output[start:])
+        # Decode the interrupted C2 before removing standout around '['.
+        shown = re.sub(r"\x1b\[[0-9;]*m", "", out.decode("utf-8", "replace"))
+        _, text, after = shown.rpartition(visible)
+        moves = re.findall(r"\x1b\[(-?\d+);(-?\d+)H", after)
+        if not text or not moves or tuple(map(int, moves[-1])) != (40, column):
+            failures.append(("draft redraw", visible, column, out[-200:]))
+        if c1_reached(out, True):
+            failures.append(("encoded C1", out[-200:]))
+        s.type(b"\x15", end=b"")
+    s.sync("cleared")
+
+
+def check_hidden_delete(s):
+    s.type("/bind ^F FORWARD_CHARACTER")
+    s.type('/input -noecho "secret>" echo LENGTH-$strlen($*)-END')
+    s.pump(lambda: b"secret>" in s.output)
+    start = len(s.output)
+    # Home, forward twice, delete and backspace. Both refill the right edge.
+    s.type(b"~" * 200 + b"\x01\x06\x06\x04\x08")
+    s.sync("hidden")
+    out = bytes(s.output[start:])
+    assert b"LENGTH-198-END" in out, out[-500:]
+    if b"~" in out:
+        pos = out.index(b"~")
+        failures.append(("hidden delete", out[pos - 40:pos + 100]))
+
+
+def check_narrow(s):
+    s.type("/set INPUT_PROMPT draft>")
+    s.sync("narrow")
+    start = len(s.output)
+    s.type(b"abcdefghijk", end=b"")
+    s.pump(lambda: b"\x1b[40;18H" in s.output[start:])
+    start = len(s.output)
+    fcntl.ioctl(s.master, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 10, 0, 0))
+    # ^L picks up the resize. ^U uses the saved prompt width directly.
+    s.type(b"\x0c\x15abcdefghijk\x0c", end=b"")
+    s.pump(lambda: b"k\x1b[K" in s.output[start:])
+    s.settle()
+    out = bytes(s.output[start:])
+    columns = re.findall(rb"\x1b\[40;(-?\d+)H", out)
+    if b";-" in out or not columns or not all(1 <= int(c) <= 10 for c in columns):
+        failures.append(("narrow cursor", columns, out[-200:]))
+    fcntl.ioctl(s.master, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+    s.type(b"\x0c\x15", end=b"")
+    s.sync("restored")
+
+
 def exercise(session, tag):
     """Network text with C1 controls in every place it is shown."""
     s = session
@@ -318,11 +381,14 @@ for locale in [LOCALES[name] for name in sys.argv[2:] or LOCALES]:
                 check_edits(session)
                 plain = bytes(session.output)
                 if utf8:
+                    check_draft(session)
                     # Whole characters pass, CP437 art is converted.
                     assert UTF8_TEXT in plain, "UTF-8 text was changed"
                     assert "∙φ∙".encode() in plain, "stock prefix changed"
                 else:
                     assert b"\xf9\xed\xf9" in plain, "legacy stock prefix changed"
+                check_hidden_delete(session)
+                check_narrow(session)
         finally:
             session.close()
         assert session.returncode == 0, (locale, name, session.returncode)
