@@ -5256,6 +5256,7 @@ BUILT_IN_COMMAND(xtypecmd)
 			{
 				for (; *args; args++)
 					input_add_character(*args, empty_string);
+				input_flush_pending();
 			}
 			else
 				bitchsay ("Unknown flag -%s to XTYPE", arg);

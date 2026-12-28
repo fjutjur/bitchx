@@ -23,6 +23,7 @@
 	void	change_input_prompt (int);
 	void	BX_cursor_to_input (void);
 	void	edit_char(char);
+	void	input_flush_pending (void);
 
 /* keybinding functions */
 	void 	backward_character 	(char, char *);

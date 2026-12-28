@@ -17,6 +17,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import socket
 import struct
@@ -149,6 +150,99 @@ class Session:
             self.temp.cleanup()
 
 
+def check_edits(s):
+    """Check what Enter sends, independently of terminal echo."""
+    s.type("/bind ^B BACKWARD_CHARACTER")
+    s.type("/bind ^F FORWARD_CHARACTER")
+    s.type("/query lina")
+    s.sync("edits")
+
+    def check(keys, want):
+        s.wire = b""
+        s.type(keys)
+        s.pump(lambda: b"PRIVMSG lina :" in s.wire and s.wire.endswith(b"\n"))
+        assert b"PRIVMSG lina :" + want in s.wire.splitlines(), (keys, s.wire)
+
+    check(b"Ax\x7fZ", b"AZ")
+    check(b"A\xf8\x08Z", b"AZ")
+    if not s.utf8:
+        check(b"A\xc3\xb8\x7fZ", b"A\xc3Z")
+        return
+    for keys, want in (("Aø\x7fZ", "AZ"), ("A日\x08Z", "AZ"), ("A🙂\x7fZ", "AZ"),
+                       ("Ae\u0301\x7fZ", "AeZ"), ("A日Z\x02\x7f", "AZ"),
+                       ("A日Z\x01\x06\x04", "AZ"), ("A日Z\x02\x02ø", "Aø日Z"),
+                       ("A日ø\x14", "Aø日"), ("A日Z\x01\x04", "日Z")):
+        check(keys.encode(), want.encode())
+    # A character may span reads. No cursor escape inside it before Enter.
+    start = len(s.output)
+    s.type(b"A\xe6", end=b"")
+    s.settle(0.1)
+    s.type(b"\x97\xa5", end=b"")
+    s.settle()
+    assert "日".encode() in s.output[start:], s.output[-200:]
+    s.type(b"\x15", end=b"")
+    s.type("/set INSERT_MODE OFF")
+    s.sync("overwrite")
+    for keys, want in (("A日Z\x01\x06ø", "AøZ"), ("AxZ\x01\x06日", "A日Z"),
+                       ("A日Z\x01\x06x", "AxZ")):
+        check(keys.encode(), want.encode())
+    s.type("/set INSERT_MODE ON")
+    check_capacity(s, check)
+    check_script_bytes(s, check)
+
+
+def check_capacity(s, check):
+    """A quoted NUL must not hide the length of the line it is put in."""
+    limit = 492     # INPUT_BUFFER_SIZE
+    s.type("/bind ^G PARSE_COMMAND echo AT=$curpos()=$strlen($L)=")
+    s.sync("capacity")
+    for keys, line, cursor in (
+            (b"\x0e\x00" + "日".encode() * 170, "日" * 164, 492),
+            (b"\x0e\x00ABC\x02\x02" + "ø".encode() * 250,
+             "A" + "ø" * 244 + "BC", 489)):
+        line = line.encode()
+        assert len(line) <= limit
+        start = len(s.output)
+        s.type(keys + b"\x07", end=b"")
+        s.pump(lambda: re.search(rb"AT=\d+=\d+=", s.output[start:]))
+        at = re.search(rb"AT=(\d+)=(\d+)=", s.output[start:]).groups()
+        assert tuple(map(int, at)) == (cursor, len(line)), (keys[:9], at)
+        s.wire = b""
+        s.type(b"")
+        s.pump(lambda: b"PRIVMSG lina :" in s.wire and s.wire.endswith(b"\n"))
+        # The server's limit may cut the end of a message this long.
+        sent = s.wire.split(b"PRIVMSG lina :")[1].split(b"\r\n")[0]
+        assert len(sent) > 400 and line.startswith(sent), (len(sent), sent)
+        s.sync("sent")
+    # The NUL is dropped and what follows it is kept.
+    check(b"A\x0e\x00Z", b"AZ")
+
+
+def check_script_bytes(s, check):
+    """An incomplete character from a script is on the line at once."""
+    for commands, want in (
+            (b"xtype -l caf\xe9;parsekey SEND_LINE", b"caf\xe9"),
+            (b"xtype -l A\xe9;parsekey BACKSPACE;parsekey SEND_LINE", b"A"),
+            (b"xtype -l AB\xe9;parsekey BACKWARD_CHARACTER;xtype -l Z;"
+             b"parsekey SEND_LINE", b"ABZ\xe9"),
+            (b"parsekey TYPE_TEXT caf\xe9;parsekey SEND_LINE", b"caf\xe9")):
+        s.type(b"/bind ^G PARSE_COMMAND " + commands)
+        s.sync("script")
+        check(b"\x07", want)
+    # A prompt that opens in the middle of a character saves the line whole.
+    s.type('/on ^notice "peer *" input "more? " {echo PROMPT-$toupper(done)}')
+    s.sync("prompt")
+    start = len(s.output)
+    s.type(b"caf\xe9", end=b"")
+    s.settle(0.2)
+    s.send(b":peer!u@h NOTICE bxreview :ask\r\n")
+    s.pump(lambda: b"more?" in s.output[start:])
+    s.type("yes")
+    s.pump(lambda: b"PROMPT-DONE" in s.output[start:])
+    check(b"", b"caf\xe9")
+    s.type('/on ^notice -"peer *"')
+
+
 def c1_reached(output, utf8):
     """C1 controls in what the terminal got, as (offset, text) pairs."""
     found = []
@@ -179,7 +273,6 @@ def exercise(session, tag):
            b":peer!u@h NOTICE bxreview :notice" + RAW + ENCODED + b"\r\n")
     s.sync(tag + "-text")
     # Text pasted into the input line, then cleared without running it.
-    # The input line moves the cursor between the bytes of a character.
     s.type(b"pasted" + RAW + ENCODED + UTF8_TEXT, end=b"")
     s.settle()
     s.type(b"\x15", end=b"")
@@ -222,6 +315,7 @@ for locale in [LOCALES[name] for name in sys.argv[2:] or LOCALES]:
             if found:
                 failures.append((locale, name, found[:3]))
             if name == "default":
+                check_edits(session)
                 plain = bytes(session.output)
                 if utf8:
                     # Whole characters pass, CP437 art is converted.

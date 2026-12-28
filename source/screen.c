@@ -1671,6 +1671,7 @@ Screen	* BX_create_new_screen(void)
 	new->old_li = 0;
 	new->old_co = 0;
 	new->buffer_pos = new->buffer_min_pos = 0;
+	new->input_pending_len = 0;
 	new->input_buffer[0] = '\0';
 	new->input_cursor = 0;
 	new->input_visible = 0;

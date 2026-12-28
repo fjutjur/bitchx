@@ -631,7 +631,11 @@ BUILT_IN_COMMAND(parsekeycmd)
 				if (i < 0)
 					last_input_screen->meta_hit = -i;
 				else if (key_names[i].func)
+				{
+					if (key_names[i].func != input_add_character)
+						input_flush_pending();
 					key_names[i].func(0, args);
+				}
 				break;
 			default:
 				say("Ambigious function %s", arg);
