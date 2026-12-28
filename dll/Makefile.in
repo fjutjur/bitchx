@@ -200,22 +200,8 @@ install: all
 		fi; \
 	)
 
-install_local: all
-	$(INSTALL) -d $(local_dir)/.BitchX/plugins
-	@( \
-		makeflags=$$2; \
-		target="$@"; \
-		list="$(PLUGINS)"; \
-		for subdir in $$list; do \
-			(cd $$subdir && $(MAKE) 'PLUGINDIR=$(local_dir)/.BitchX' $$target) \
-			|| case "$$makeflags" in *=*) exit 1;; *k*) ;; *) exit 1;; esac; \
-		done; \
-	)
-	@( \
-		if test x"$(PLUGINS)" != x""; then \
-			echo Your plugins [$(PLUGINS)] are now located in $(PLUGINDIR) ;\
-		fi; \
-	)
+install_local:
+	$(MAKE) 'DESTDIR=' 'PLUGINDIR=$(local_dir)/.BitchX/plugins' install
 
 clean: dummy
 	@( \

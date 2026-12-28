@@ -183,9 +183,13 @@ $(_VERSION_): .config.h
 dll: .config.h
 	@cd dll && $(MAKE) all
 
+# Resolve a relative staging directory before changing directories.
+install_dest = case "$(DESTDIR)" in ""|/*) dest="$(DESTDIR)" ;; \
+	*) dest="$$(pwd)/$(DESTDIR)" ;; esac
+
 installdll: Makefile dll/Makefile installdirs dll
-	cd dll \
-	  && $(MAKE) 'DESTDIR=$(DESTDIR)' install
+	$(install_dest); \
+	cd dll && $(MAKE) "DESTDIR=$$dest" install
 
 # The plugins go to $(DEFAULT_CTOOLZ_DIR)/plugins, the directory
 # local_installdirs creates and the client's default load path names.
@@ -197,23 +201,28 @@ installdll_local: Makefile dll/Makefile dll
 	cd dll \
 	  && $(MAKE) 'DESTDIR=' 'PLUGINDIR=$(DEFAULT_CTOOLZ_DIR)/plugins' install
 
+# Pass only the files just installed, as shell arguments.  Compression
+# is optional.  Retry the same file with gzip if bzip2 fails.
+compress_files = test -z "$$1" || \
+	find "$$@" -type f ! -name '*.bz2' ! -name '*.gz' \
+	-exec sh -c 'for f do bzip2 -9f "$$f" || gzip -9f "$$f" || :; done' sh {} + \
+	2>/dev/null || :
+
 installhelp: installdirs
-	cd $(top_srcdir)/help && \
-		for d in `find . -name .svn -prune -o -type d ! -name . -print`; do \
-			umask 022 && ../macros/mkinstalldirs "$(DESTDIR)$(HELPDIR)/$$d"; \
-			for f in "$$d/"*; do \
-				if test -f "$$f"; then \
-					$(INSTALL_DATA) "$$f" "$(DESTDIR)$(HELPDIR)/$$d"; \
-				fi; \
-			done; \
-		done
-	for f in $(top_srcdir)/help/*; do \
-		if test -f "$$f"; then \
-			$(INSTALL_DATA) "$$f" "$(DESTDIR)$(HELPDIR)"; \
-		fi; \
-	done;
-	-(find "$(DESTDIR)$(HELPDIR)" -type f ! -name '*.bz2' ! -name '*.gz' | \
-		(xargs bzip2 -9f || xargs gzip -9f)) 2>/dev/null
+	@$(install_dest); \
+	cd "$(top_srcdir)/help" || exit 1; \
+	for d in `find . -name .svn -prune -o -type d ! -name . -print` .; do \
+		target="$$dest$(HELPDIR)/$$d"; \
+		umask 022 && ../macros/mkinstalldirs "$$target" || exit 1; \
+		set --; \
+		for f in "$$d/"*; do \
+			if test -f "$$f"; then \
+				$(INSTALL_DATA) "$$f" "$$target" || exit 1; \
+				set -- "$$@" "$$dest$(HELPDIR)/$$f"; \
+			fi; \
+		done; \
+		$(compress_files); \
+	done
 
 installbin: installirc @INSTALL_EXTRAS@
 
@@ -242,49 +251,44 @@ wserv:
 installwserv: installdirs wserv
 	$(INSTALL) source/wserv$(EXEEXT) $(DESTDIR)$(INSTALL_WSERV)
 
-# A failed copy fails installscript, installtranslation and installman.
-# Compressing the copies afterwards stays best-effort: the client and
-# man(1) read the files uncompressed as well.
 installscript: installdirs
-	@( \
-		if test -d $(top_srcdir)/script; then \
-			for i in $(top_srcdir)/script/*; do \
-				$(INSTALL_DATA) "$$i" $(DESTDIR)$(INSTALL_SCRIPT) || exit 1; \
-			done; \
-			chmod -x $(DESTDIR)$(INSTALL_SCRIPT)/*; \
-		fi; \
-	)
+	@target="$(DESTDIR)$(INSTALL_SCRIPT)"; \
+	if test -d "$(top_srcdir)/script"; then \
+		for i in "$(top_srcdir)/script/"*; do \
+			test -f "$$i" || continue; \
+			$(INSTALL_DATA) "$$i" "$$target" || exit 1; \
+			chmod a-x "$$target/$${i##*/}" || exit 1; \
+		done; \
+	fi
 
 installtranslation: installdirs
-	@( \
-		if test -d $(top_srcdir)/data/translation; then \
-			for i in $(top_srcdir)/data/translation/*; do \
-				$(INSTALL_DATA) "$$i" $(DESTDIR)$(TRANSLATION_PATH) || exit 1; \
-			done; \
-			chmod -x $(DESTDIR)$(TRANSLATION_PATH)/*; \
-		fi; \
-	)
-	(find $(DESTDIR)$(TRANSLATION_PATH) -type f ! -name '*.bz2' ! -name '*.gz' | \
-		(xargs bzip2 -9f || xargs gzip -9f) || :) 2>/dev/null
+	@target="$(DESTDIR)$(TRANSLATION_PATH)"; \
+	if test -d "$(top_srcdir)/data/translation"; then \
+		set --; \
+		for i in "$(top_srcdir)/data/translation/"*; do \
+			test -f "$$i" || continue; \
+			$(INSTALL_DATA) "$$i" "$$target" || exit 1; \
+			file="$$target/$${i##*/}"; \
+			chmod a-x "$$file" || exit 1; \
+			set -- "$$@" "$$file"; \
+		done; \
+		$(compress_files); \
+	fi
 
 installman: installdirs
-	@( \
-		if test -d $(top_srcdir)/doc; then \
-			cd $(top_srcdir)/doc; \
-			for i in BitchX.1; do \
-			if test -f $$i; then \
-				$(INSTALL_DATA) $$i $(DESTDIR)$(mandir)/man1 || exit 1; \
-			fi; \
-			done; \
-		fi; \
-	)
-	(find $(DESTDIR)$(mandir)/man1/BitchX.1 -type f ! -name '*.bz2' ! -name '*.gz' | \
-		(xargs bzip2 -9f || xargs gzip -9f) || :) 2>/dev/null
+	@$(install_dest); \
+	if test -f "$(top_srcdir)/doc/BitchX.1"; then \
+		target="$$dest$(mandir)/man1"; \
+		$(INSTALL_DATA) "$(top_srcdir)/doc/BitchX.1" "$$target" || exit 1; \
+		set -- "$$target/BitchX.1"; \
+		$(compress_files); \
+	fi
 
 installdirs:
-	umask 022 && $(top_srcdir)/macros/mkinstalldirs $(DESTDIR)$(bindir) $(DESTDIR)$(IRCLIB) \
-		$(DESTDIR)$(mandir)/man1 $(DESTDIR)$(TRANSLATION_PATH) $(DESTDIR)$(INSTALL_SCRIPT) \
-		$(DESTDIR)$(HELPDIR)
+	@$(install_dest); \
+	umask 022 && "$(top_srcdir)/macros/mkinstalldirs" "$$dest$(bindir)" "$$dest$(IRCLIB)" \
+		"$$dest$(mandir)/man1" "$$dest$(TRANSLATION_PATH)" "$$dest$(INSTALL_SCRIPT)" \
+		"$$dest$(HELPDIR)"
 
 local_installdirs:
 	umask 022; $(top_srcdir)/macros/mkinstalldirs $(local_dir)/bin $(DEFAULT_CTOOLZ_DIR) $(DEFAULT_CTOOLZ_DIR)/plugins $(DEFAULT_CTOOLZ_DIR)/logs
