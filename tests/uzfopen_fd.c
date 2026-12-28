@@ -5,13 +5,13 @@
  * refused before any decompressor is started; and a compressed file,
  * named with or without its suffix, whose decompressor cannot be started
  * because pipe(), fork() or fdopen() fails.  None of these may leave a
- * descriptor open.  Not checked: fopen() failing on a plain file, and an
- * explicitly suffixed compressed name that does not exist.
+ * descriptor open or a failed filename available to the module loader.
+ * Also check missing compressed names, sockets and child descriptor setup.
  *
  * Links the production ircaux.o.  pipe(), fork() and fdopen() are reached
  * through the linker's --wrap so that failures can be injected, and every
  * injected failure is counted to show that the path was taken.  The
- * decompressor is a script in the data directory that copies the file, so
+ * decompressor is this fixture invoked via a symlink in the data directory, so
  * no real gunzip is run.  The data directory is given by the caller and
  * nothing is written before the fixture has changed into it.
  */
@@ -20,6 +20,7 @@
 #include <dirent.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 
 FILE *BX_uzfopen(char **, char *, int);
@@ -43,13 +44,23 @@ void term_reset(void) { abort(); }
 	fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #x); \
 	exit(1); } } while (0)
 
-enum { WORKS, FAIL_PIPE, FAIL_FORK, FAIL_FDOPEN };
+enum { WORKS, FAIL_PIPE, FAIL_FORK, FAIL_FDOPEN, FAIL_DUP };
 static int mode;
 static pid_t child;
+static char diagnostic[512];
 /* The ends of the last pipe made, and how often each wrapper ran. */
 static int ends[2] = { -1, -1 };
 static int pipes_made, pipes_failed, forks_made, forks_failed;
 static int fdopens_made, fdopens_failed;
+
+static void capture(const char *format, ...)
+{
+	va_list ap;
+
+	va_start(ap, format);
+	vsnprintf(diagnostic, sizeof diagnostic, format, ap);
+	va_end(ap);
+}
 
 /* --wrap applies to this file too; it calls none of these itself. */
 int __real_pipe(int *);
@@ -84,7 +95,10 @@ pid_t __wrap_fork(void)
 		return -1;
 	}
 	forks_made++;
-	return child = __real_fork();
+	child = __real_fork();
+	if (!child && mode == FAIL_DUP)
+		close(ends[1]);
+	return child;
 }
 
 FILE *__wrap_fdopen(int fd, const char *how)
@@ -142,15 +156,21 @@ static void reap(void)
 	{
 		got = waitpid(child, &status, 0);
 		check(got == child);
+		if (mode == FAIL_DUP)
+			check(WIFEXITED(status) && WEXITSTATUS(status) == 127);
 	}
 	child = 0;
 }
 
-static FILE *try_open(const char *name)
+static FILE *try_open(const char *name, int hook)
 {
 	char *filename = n_m_strdup(name, "test", __FILE__, __LINE__);
-	FILE *fp = BX_uzfopen(&filename, ".", 0);
+	FILE *fp;
 
+	diagnostic[0] = 0;
+	fp = BX_uzfopen(&filename, ".", hook);
+	/* Only a shared library may return NULL with a filename. */
+	check(fp || !filename);
 	n_free(filename, "test", __FILE__, __LINE__);
 	return fp;
 }
@@ -173,7 +193,7 @@ static void refused(const char *name, int how)
 	{
 		ends[0] = ends[1] = -1;
 		mode = how;
-		fp = try_open(name);
+		fp = try_open(name, 0);
 		mode = WORKS;
 		check(fp == NULL);
 		reap();
@@ -220,10 +240,14 @@ static void readable(const char *name, const char *want, int compressed)
 
 	for (i = 0; i < 20; i++)
 	{
-		fp = try_open(name);
+		fp = try_open(name, 0);
 		check(fp != NULL);
 		got = fgets(buf, sizeof buf, fp);
-		check(got != NULL && !strcmp(buf, want));
+		if (!got || strcmp(buf, want))
+		{
+			fprintf(stderr, "%s: unexpected output: %s\n", name, got ? got : "EOF");
+			exit(1);
+		}
 		closed = fclose(fp);
 		check(closed == 0);
 		reap();
@@ -250,9 +274,111 @@ static void make(const char *name, const char *text, mode_t perm)
 	check(ok);
 }
 
+static void rejected(const char *name, const char *reason)
+{
+	int before = pipes_made;
+	FILE *fp = try_open(name, 1);
+
+	check(fp == NULL);
+	check(pipes_made == before);
+	if (!strstr(diagnostic, reason))
+	{
+		fprintf(stderr, "%s: expected '%s', got '%s'\n", name, reason, diagnostic);
+		exit(1);
+	}
+}
+
+/* Simulate a file disappearing between path_search() and stat(). */
+static char *vanished(char *name, char *path)
+{
+	return name;
+}
+
+static void check_socket(void)
+{
+	struct sockaddr_un addr = { 0 };
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	check(fd != -1);
+	addr.sun_family = AF_UNIX;
+	strcpy(addr.sun_path, "socket");
+	check(bind(fd, (struct sockaddr *)&addr, sizeof addr) == 0);
+	rejected("socket", "socket file");
+	check(close(fd) == 0);
+}
+
+static void check_module(void)
+{
+	char *name = n_m_strdup("module.so", "test", __FILE__, __LINE__);
+	FILE *fp;
+
+	make("module.so", "", 0755);
+	fp = BX_uzfopen(&name, ".", 0);
+	check(!fp && name && !strcmp(name, "./module.so"));
+	n_free(name, "test", __FILE__, __LINE__);
+}
+
+static void check_child_fds(void)
+{
+	int saved = dup(STDOUT_FILENO);
+	FILE *fp;
+
+	check(saved >= 0);
+	if (dup2(saved, 300) != -1)
+	{
+		readable("packed.gz", "packed text\n", 1);
+		check(close(300) == 0);
+	}
+	else
+		check(errno == EBADF); /* soft limit below 301 */
+
+	check(close(STDOUT_FILENO) == 0);
+	readable("packed.gz", "packed text\n", 1);
+	check(ends[0] == STDOUT_FILENO);
+	check(dup2(saved, STDOUT_FILENO) == STDOUT_FILENO);
+	check(close(saved) == 0);
+
+	mode = FAIL_DUP;
+	fp = try_open("packed.gz", 0);
+	check(fp != NULL);
+	check(fclose(fp) == 0);
+	reap();
+	mode = WORKS;
+}
+
+/* Tool paths are cached on the first call. Probe an empty PATH directory
+ * in a separate process before setting up the fake gunzip. */
+static void check_missing_tools(void)
+{
+	int status;
+	pid_t pid = __real_fork();
+
+	check(pid >= 0);
+	if (!pid)
+	{
+		rejected("packed.gz", "gunzip was not found");
+		rejected("packed.Z", "uncompress was not found");
+		_exit(0);
+	}
+	check(waitpid(pid, &status, 0) == pid);
+	check(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 int main(int argc, char **argv)
 {
 	int ok;
+
+	if (argc >= 2 && !strcmp(argv[1], "-c"))
+	{
+		if (is_open(300))
+		{
+			puts("inherited fd 300");
+			return 1;
+		}
+		if (argc >= 3)
+			execl("/bin/cat", "cat", argv[argc - 1], (char *)NULL);
+		return 1;
+	}
 
 	if (argc != 2 || argv[1][0] != '/')
 	{
@@ -269,22 +395,37 @@ int main(int argc, char **argv)
 	global[PATH_SEARCH] = (Function_ptr)BX_path_search;
 	global[EXPAND_TWIDDLE] = (Function_ptr)BX_expand_twiddle;
 	global[END_STRCMP] = (Function_ptr)BX_end_strcmp;
+	global[YELL] = (Function_ptr)capture;
 
-	/* The decompressor gets "-c" and the file name; it copies the file. */
-	make("gunzip", "#!/bin/sh\nfor f; do :; done\nexec /bin/cat \"$f\"\n", 0755);
 	ok = setenv("PATH", argv[1], 1) == 0;
 	check(ok);
 	signal(SIGPIPE, SIG_IGN);
 
 	make("plain", "plain text\n", 0644);
 	make("packed.gz", "packed text\n", 0644);
+	make("packed.Z", "explicit Z\n", 0755);
+	make("other.bz2", "no bunzip2\n", 0644);
 	make("prog", "#!/bin/sh\n", 0755);
 	ok = mkdir("subdir", 0755) == 0;
 	check(ok);
 
+	check_missing_tools();
+	check(symlink(argv[0], "gunzip") == 0);
 	readable("plain", "plain text\n", 0);
 	readable("packed.gz", "packed text\n", 1);
+	readable("packed.Z", "explicit Z\n", 1);
 	readable("packed", "packed text\n", 1);
+	check_child_fds();
+	check_socket();
+	check_module();
+	rejected("absent.gz", "File not found");
+	rejected("absent.z", "File not found");
+	rejected("absent.Z", "File not found");
+	rejected("absent.bz2", "File not found");
+	rejected("other.bz2", "bunzip2 was not found");
+	global[PATH_SEARCH] = (Function_ptr)vanished;
+	rejected("vanished", "Cannot stat");
+	global[PATH_SEARCH] = (Function_ptr)BX_path_search;
 
 	refused("subdir", WORKS);
 	refused("prog", WORKS);
@@ -296,6 +437,6 @@ int main(int argc, char **argv)
 	refused("packed.gz", FAIL_FDOPEN);
 	refused("packed", FAIL_FDOPEN);
 
-	puts("uzfopen descriptors: PASS (plain and compressed reads; directory, executable, not found; pipe, fork and fdopen failure)");
+	puts("uzfopen descriptors: PASS (reads, child descriptors, rejected paths and startup failures)");
 	return 0;
 }
