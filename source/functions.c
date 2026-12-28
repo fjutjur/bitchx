@@ -1383,8 +1383,7 @@ BUILT_IN_FUNCTION(function_tdiff, input)
 	char	*tstr, *tmp;
 	char	*after = NULL;
 
-	tmp = alloca(strlen(input) + 180);
-	*tmp = 0;
+	tmp = new_malloc(strlen(input) + 180);
 
 	ltime = strtol(input, &after, 10);
 	tstr = tmp;
@@ -1441,7 +1440,7 @@ BUILT_IN_FUNCTION(function_tdiff, input)
 	else
 		*--tstr = 0;
 
-	RETURN_STR(tmp);
+	return tmp;
 }
 
 /*
@@ -2456,15 +2455,17 @@ BUILT_IN_FUNCTION(function_beforew, word)
 	char	*lame = NULL;
 	char	*placeholder;
 
-	lame = LOCAL_COPY(word);
+	lame = m_strdup(word);
 	where = my_atol((placeholder = function_rmatch(NULL, word)));
 	new_free(&placeholder);
 
 	if (where < 1)
 	{
+		new_free(&lame);
 		RETURN_EMPTY;
 	}
 	placeholder = extract(lame, 1, where - 1);
+	new_free(&lame);
 	return placeholder;
 }
 		
@@ -2475,13 +2476,17 @@ BUILT_IN_FUNCTION(function_tow, word)
 	char	*lame = NULL;
 	char	*placeholder;
 
-	lame = LOCAL_COPY(word);
+	lame = m_strdup(word);
 	where = my_atol((placeholder = function_rmatch(NULL, word)));
 	new_free(&placeholder);
 
 	if (where < 1)
+	{
+		new_free(&lame);
 		RETURN_EMPTY;
+	}
 	placeholder = extract(lame, 1, where);
+	new_free(&lame);
 	return placeholder;
 }
 
@@ -2492,13 +2497,17 @@ BUILT_IN_FUNCTION(function_afterw, word)
 	char	*lame = NULL;
 	char	*placeholder;
 
-	lame = LOCAL_COPY(word);
+	lame = m_strdup(word);
 	where = my_atol((placeholder = function_rmatch(NULL, word)));
 	new_free(&placeholder);
 
 	if (where < 1)
+	{
+		new_free(&lame);
 		RETURN_EMPTY;
+	}
 	placeholder = extract(lame, where + 1, EOS);
+	new_free(&lame);
 	return placeholder;
 }
 
@@ -2509,14 +2518,17 @@ BUILT_IN_FUNCTION(function_fromw, word)
 	char 	*lame = NULL;
 	char	*placeholder;
 
-	lame = LOCAL_COPY(word);
+	lame = m_strdup(word);
 	where = my_atol((placeholder = function_rmatch(NULL, word)));
 	new_free(&placeholder);
 
 	if (where < 1)
+	{
+		new_free(&lame);
 		RETURN_EMPTY;
-
+	}
 	placeholder = extract(lame, where, EOS);
+	new_free(&lame);
 	return placeholder;
 }
 
@@ -2828,7 +2840,7 @@ BUILT_IN_FUNCTION(function_nohighlight, input)
 {
 	char *outbuf, *ptr;
 
-	ptr = outbuf = alloca(strlen(input) * 3 + 1);
+	ptr = outbuf = new_malloc(strlen(input) * 3 + 1);
 	while (*input)
 	{
 		switch (*input)
@@ -2855,7 +2867,7 @@ BUILT_IN_FUNCTION(function_nohighlight, input)
 	}
 
 	*ptr = 0;
-	RETURN_STR(outbuf);
+	return outbuf;
 }
 
 
@@ -3836,9 +3848,9 @@ BUILT_IN_FUNCTION(function_stripansi, input)
 BUILT_IN_FUNCTION(function_stripc, input)
 {
 	char	*retval;
-	retval = LOCAL_COPY(input);
+	retval = m_strdup(input);
 	strcpy_nocolorcodes(retval, input);
-	RETURN_STR(retval);
+	return retval;
 }
 
 BUILT_IN_FUNCTION(function_servername, input)
@@ -5820,21 +5832,17 @@ BUILT_IN_FUNCTION(function_uhc, input)
  */
 BUILT_IN_FUNCTION(function_deuhc, input)
 {
-	char	*buf;
- 
- 	buf = LOCAL_COPY(input);
- 
-	if (!strchr(buf, '!') || !strchr(buf, '@'))
+	if (!strchr(input, '!') || !strchr(input, '@'))
 		RETURN_EMPTY;
 
-	if (strbegins(buf, "*!"))
+	if (strbegins(input, "*!"))
 	{
-		buf += 2;
-		if (strbegins(buf, "*@"))
-			buf += 2;
+		input += 2;
+		if (strbegins(input, "*@"))
+			input += 2;
 	}
 
-	RETURN_STR(buf);
+	RETURN_STR(input);
 }
 
 
@@ -6283,9 +6291,10 @@ BUILT_IN_FUNCTION(function_numlines, input)
 	{
 		int cols = window_columns(current_window);
 
-		s = LOCAL_COPY(input);
+		s = m_strdup(input);
 		for (split_lines = split_up_line(s, cols + 1); *split_lines; split_lines++)
 			count++;
+		new_free(&s);
 	}
 	RETURN_INT(count);
 }

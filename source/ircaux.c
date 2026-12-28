@@ -427,7 +427,7 @@ char	*BX_rstristr (char *source, char *search)
  */
 int     BX_word_count (char *str)
 {
-        int cocs = 0;
+        size_t cocs = 0;
         int isv = 1;
 register char *foo = str;
 
@@ -450,7 +450,8 @@ register char *foo = str;
                 }
                 foo++;
         }
-        return (cocs + 1) / 2;
+        cocs = (cocs + 1) / 2;
+        return cocs > INT_MAX ? INT_MAX : (int)cocs;
 }
 
 char *BX_next_arg(char *str, char **new_ptr)
@@ -831,9 +832,9 @@ char *	BX_strmcat(char *dest, const char *src, int maxlen)
  */
 char *	n_m_strcat_ues(char **dest, char *src, int unescape, const char *module, const char *file, const int line)
 {
-	int total_length;
+	size_t total_length;
 	char *ptr, *ptr2;
-	int z;
+	size_t z;
 
 	if (!unescape)
 	{
@@ -1120,8 +1121,7 @@ char	*BX_path_search (char *name, char *path)
 	if (!path)
 		return NULL;
 
-	/* This is cheating. >;-) */
-	free_path = LOCAL_COPY(path);
+	free_path = m_strdup(path);
 	path = free_path;
 
 	while (path)
@@ -1143,7 +1143,9 @@ char	*BX_path_search (char *name, char *path)
 		path = ptr;
 	}
 
-	return (path != NULL) ? buffer : NULL;
+	ptr = path ? buffer : NULL;
+	new_free(&free_path);
+	return ptr;
 }
 
 /*
@@ -1761,14 +1763,15 @@ extern	int	BX_parse_number(char **str)
  * and reads quotes its own way, so it can count more words than there
  * are, or fewer.
  * Trailing spaces are not a word, as in empty(), so a string that
- * empty() accepts always gives at least one.
+ * empty() accepts always gives at least one.  Words past INT_MAX are
+ * left out, as the count is an int.
  */
 extern int BX_splitw (char *str, char ***to)
 {
-	int numwords = 0, room = word_count(str);
+	size_t numwords = 0, room = word_count(str);
 
 	*to = NULL;
-	while (str && *(str += strspn(str, " ")))
+	while (numwords < INT_MAX && str && *(str += strspn(str, " ")))
 	{
 		if (numwords >= room)
 			room = room * 2 + 1;
@@ -2231,16 +2234,14 @@ char 	*BX_strnrchr(char *start, char which, int howmany)
 
 /*
  * This replaces some number of numbers (1 or more) with a single asterisk.
- * We know that the final strcpy() is safe, since we never make a string that
- * is longer than the source string, always less than or equal in size.
+ * Done in place, since we never make a string that is longer than the source
+ * string, always less than or equal in size.
  */
 void	BX_mask_digits (char **hostname)
 {
-	char	*src_ptr;
-	char 	*retval, *retval_ptr;
+	char	*src_ptr, *retval_ptr;
 
-	retval = retval_ptr = alloca(strlen(*hostname) + 1);
-	src_ptr = *hostname;
+	src_ptr = retval_ptr = *hostname;
 
 	while (*src_ptr)
 	{
@@ -2256,8 +2257,6 @@ void	BX_mask_digits (char **hostname)
 	}
 
 	*retval_ptr = 0;
-	strcpy(*hostname, retval);
-	return;
 }
 
 /*
@@ -2443,11 +2442,11 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 	size_t required = 0;
 	int	stuff;
 	char	*buffer;
-	int	i;
+	size_t	i;
 	char	*s;
 
 	stuff = how;
-	buffer = alloca(how_much + 1);	/* Absurdly large */
+	buffer = new_malloc(how_much + 1);	/* Absurdly large */
 
 	if (stuff & MANGLE_ESCAPES)
 	{
@@ -2550,6 +2549,7 @@ size_t	BX_mangle_line	(char *incoming, int how, size_t how_much)
 	buffer[i] = 0;
 	{
 		size_t result = strlcpy(incoming, buffer, how_much);
+		new_free(&buffer);
 		return required >= how_much ? required : result;
 	}
 }

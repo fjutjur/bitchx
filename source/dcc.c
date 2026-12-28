@@ -1844,10 +1844,9 @@ void dcc_chat(char *command, char *args)
 			new->blocksize = dcc_clamp_blocksize(blocksize);
 			if (!bot)
 			{
-				equal_user = alloca(strlen(nick)+4);
-				strcpy(equal_user, "="); 
-				strcat(equal_user, nick);
+				equal_user = m_2dup("=", nick);
 				addtabkey(equal_user, "msg", 0);
+				new_free(&equal_user);
 			}
 			userhostbase(nick, add_userhost_to_chat, 1, NULL);
 		}
@@ -2364,16 +2363,17 @@ void BX_dcc_filesend(char *command, char *args)
 		tdcc = DCC_TDCC;
 	while ((nick = next_in_comma_list(user, &user)))
 	{
-		char *new_args;
+		char *new_args, *free_args;
 		if (!nick || !*nick)
 			break;
-		new_args = LOCAL_COPY(args);
+		new_args = free_args = m_strdup(args);
 		while ((filename = new_next_arg(new_args, &new_args)))
 		{
 			if (!filename || !*filename)
 				break;
 			real_file_send(nick, filename, port, tdcc, DCC_FILEOFFER, blocksize);
 		}
+		new_free(&free_args);
 		doing_multi++;
 	}
 	doing_multi = 0;
@@ -2402,16 +2402,17 @@ void BX_dcc_resend(char *command, char *args)
 		tdcc = DCC_TDCC;
 	while ((nick = next_in_comma_list(user, &user)))
 	{
-		char *new_args;
+		char *new_args, *free_args;
 		if (!nick || !*nick)
 			break;
-		new_args = LOCAL_COPY(args);
+		new_args = free_args = m_strdup(args);
 		while ((filename = new_next_arg(new_args, &new_args)))
 		{
 			if (!filename || !*filename)
 				break;
 			real_file_send(nick, filename, port, tdcc, DCC_REFILEOFFER, blocksize);
 		}
+		new_free(&free_args);
 		doing_multi++;
 	}
 	doing_multi = 0;

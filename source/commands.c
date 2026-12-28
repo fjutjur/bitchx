@@ -4226,9 +4226,10 @@ static int oper_issued = 0;
  *  for removing {} blocks?  Why can't this parser cope with and {}s
  *  that come up?
  */
-void BX_parse_line (const char *name, char *org_line, const char *args, int hist_flag, int append_flag, int handle_local)
+static void parse_line_copy (const char *name, char *org_line, char *copy, const char *args, int hist_flag, int append_flag, int handle_local)
 {
-	char	*line = NULL,
+	size_t	len = strlen(copy);
+	char	*line = copy,
 			*stuff,
 			*s;
 	int	args_flag = 0,
@@ -4236,8 +4237,6 @@ void BX_parse_line (const char *name, char *org_line, const char *args, int hist
 
 	if (handle_local)
 		make_local_stack((char *)name);
-
-	line = LOCAL_COPY(org_line);
 
 	if (!*org_line)
 		do_send_text(NULL, empty_string, empty_string, NULL);
@@ -4312,11 +4311,24 @@ void BX_parse_line (const char *name, char *org_line, const char *args, int hist
 	if (oper_issued)
 	{
 		memset(org_line, 0, strlen(org_line));
+		memset(copy, 0, len);
 		oper_issued = 0;
 	}
 	if (handle_local)
 		destroy_local_stack();
 	return;
+}
+
+/*
+ * The copy that is taken apart is on the heap: a line can be longer than
+ * the stack, and every nested alias holds one.
+ */
+void BX_parse_line (const char *name, char *org_line, const char *args, int hist_flag, int append_flag, int handle_local)
+{
+	char	*copy = m_strdup(org_line);
+
+	parse_line_copy(name, org_line, copy, args, hist_flag, append_flag, handle_local);
+	new_free(&copy);
 }
 
 
@@ -4356,7 +4368,7 @@ int BX_parse_command(char *line, int hist_flag, char *sub_args)
 		debugyell("Executing [%d] %s", level, line);
 	level++;
 
-	this_cmd = LOCAL_COPY(line);
+	this_cmd = m_strdup(line);
 	set_current_command(this_cmd);
 	add_to_hist = 1;
 	display = window_display;
@@ -4404,7 +4416,7 @@ int BX_parse_command(char *line, int hist_flag, char *sub_args)
 	{
 		/* This kludge fixes a memory leak */
 		char	*tmp;
-		char	*my_line = LOCAL_COPY(line); 
+		char	*my_line = m_strdup(line);
 		char	*l_ptr;
 		/*
 		 * This new "feature" masks a weakness in the underlying
@@ -4423,6 +4435,7 @@ int BX_parse_command(char *line, int hist_flag, char *sub_args)
 
 		if ((tmp = parse_inline(my_line + 1, sub_args, &args_flag)))
 			new_free(&tmp);
+		new_free(&my_line);
 
 		if (hist_flag && add_to_hist)
 			add_to_history(this_cmd);
@@ -4432,7 +4445,8 @@ int BX_parse_command(char *line, int hist_flag, char *sub_args)
 		char		*rest,
 				*alias = NULL,
 				*alias_name = NULL,
-				*cline = NULL;
+				*cline = NULL,
+				*cmd_name;	/* cline can change, this is freed */
 		const IrcCommand *command = NULL;
 		void		*arglist = NULL; 
 		int		cmd_cnt,
@@ -4444,16 +4458,17 @@ int BX_parse_command(char *line, int hist_flag, char *sub_args)
 		
 		if ((rest = strchr(line, ' ')))
 		{
-			cline = alloca((rest - line) + 1);
-			memcpy(cline, line, rest - line);
-			cline[rest - line] = 0;
+			cmd_name = new_malloc((rest - line) + 1);
+			memcpy(cmd_name, line, rest - line);
+			cmd_name[rest - line] = 0;
 			rest++;
 		}
 		else
 		{
-			cline = LOCAL_COPY(line);
+			cmd_name = m_strdup(line);
 			rest = empty_string;
 		}
+		cline = cmd_name;
 
 		upper(cline);
 		if (cline && !strcmp(cline, "OPER"))
@@ -4580,6 +4595,7 @@ int BX_parse_command(char *line, int hist_flag, char *sub_args)
 			if (alias)
 				new_free(&alias_name);
 		}
+		new_free(&cmd_name);
 	}
 
 	if (oper_issued)
@@ -4591,6 +4607,7 @@ int BX_parse_command(char *line, int hist_flag, char *sub_args)
 		window_display = display;
 	level--;
 	unset_current_command();
+	new_free(&this_cmd);
 	alias_debug = old_alias_debug;
 	return 0;
 }
@@ -5281,9 +5298,9 @@ BUILT_IN_COMMAND(e_debug)
 
 	if (args && *args)
 	{
-		char *s, *copy;
+		char *s, *copy, *free_copy;
 
-		copy = LOCAL_COPY(args);
+		copy = free_copy = m_strdup(args);
 		upper(copy);
 		while ((s = next_arg(copy, &copy)))
 		{
@@ -5307,6 +5324,7 @@ BUILT_IN_COMMAND(e_debug)
 					debug_hook(t, x);
 			}
 		}
+		new_free(&free_copy);
 		return;
 	}
 	*buffer = 0;

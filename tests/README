@@ -190,8 +190,10 @@ for layout and colour.  The test does not compare individual colours.
    /LOAD, /LOADTCL and /TCL -file with Tcl scripts.
  - glob_directory checks the built-in glob matcher with both libc and
    alternate directory readers.
- - Script functions: uniq_stack ($uniq() on long word lists) and
-   glob_stack ($glob() with many long matches that contain spaces), with
+ - Script functions: uniq_stack ($uniq() on long word lists),
+   glob_stack ($glob() with many long matches that contain spaces) and
+   script_stack_bounds (commands, line wrapping, file name completion,
+   /DCC SEND and string functions on values larger than the stack), with
    the client's stack limited to 8 MiB; numsort_order (the order
    $numsort() sorts by: consistent for every pair and triple of a
    generated set of words, with signs, huge numbers and bytes above

@@ -191,6 +191,7 @@ run python3 tests/unregistered_nick.py "$client"
 run python3 tests/first_connect_delay.py "$client"
 run python3 tests/uniq_stack.py "$client"
 run python3 tests/glob_stack.py "$client"
+run python3 tests/script_stack_bounds.py "$client"
 # The configure result is a conditional macro in defs.h, so ask the C
 # preprocessor whether this build actually enables the path. SOCKS builds
 # deliberately skip these nonblocking fixtures.
