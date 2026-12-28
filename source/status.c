@@ -279,12 +279,14 @@ void *default_status_output_function = make_status;
  * for that sub-portion.  convert_sub_format looks for occurrences of %c
  * (where c is passed to the function); when found, it is replaced by %s
  * for use in an sprintf.  Only the first 'args' instances are replaced.
- * All other occurrences of % are replaced by %%.  The string returned by 
- * this function must be freed.
+ * All other occurrences of % are replaced by %%.  What does not fit is
+ * left out from the first character or conversion that does not fit whole:
+ * the result is used as a format and must not end inside a conversion.
+ * The string returned by this function must be freed.
  */
 static char *convert_sub_format(const char *format, int args, char c, const char *padded)
 {
-	size_t i = 0;
+	size_t i = 0, start = 0;
 	char buffer[BIG_BUFFER_SIZE];
 	
 	if (!format)
@@ -292,6 +294,7 @@ static char *convert_sub_format(const char *format, int args, char c, const char
 
 	while (*format && i < sizeof buffer)
 	{
+		start = i;
 		buffer[i++] = *format;
 
 		if (*format == '%')
@@ -350,8 +353,9 @@ static char *convert_sub_format(const char *format, int args, char c, const char
 		format++;
 	}	
 
+	/* No room for the NUL: the last piece is cut short, or just too long */
 	if (i > sizeof buffer - 1)
-		i = sizeof buffer - 1;
+		i = start;
 	buffer[i] = 0;
 
 	return m_strdup(buffer);
@@ -396,12 +400,16 @@ static	char	*convert_format(Window *win, char *format, int k)
 		}
 		else if (*format == '<')
 		{
-			size_t pad_len;
+			size_t pad_len, copy_len;
 	
 			format++;
 			pad_len = strspn(format, "0123456789.");
-			memcpy(padded, format, pad_len);
-			padded[pad_len] = 0;
+			/* convert_sub_format() has to fit it between % and s */
+			copy_len = pad_len;
+			if (copy_len > BIG_BUFFER_SIZE - 3)
+				copy_len = BIG_BUFFER_SIZE - 3;
+			memcpy(padded, format, copy_len);
+			padded[copy_len] = 0;
 
 			format += pad_len;
 			while(*format && *format != '>') 
