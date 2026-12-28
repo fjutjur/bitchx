@@ -1336,10 +1336,28 @@ static	void p_ping(char *from, char **ArgList)
 	send_to_server("PONG %s", ArgList[0]);
 }
 
+/* Only extend the pre-WHO hook to an open query on this connection.
+ * A script using $querywin() could otherwise follow a different server. */
+static int joining_query(char *nick)
+{
+	Window *win = NULL;
+	int found = 0;
+
+	while (traverse_all_windows(&win))
+		if (win->query_nick && !my_stricmp(win->query_nick, nick))
+		{
+			if (win->server != from_server)
+				return 0;
+			found = 1;
+		}
+	return found;
+}
+
 static	void p_nick(char *from, char **ArgList)
 {
 	int	one_prints = 0,
-		its_me = 0;
+		its_me = 0,
+		follow_provisional;
 	ChannelList	*chan;
 	char	*line;
 	
@@ -1355,9 +1373,12 @@ static	void p_nick(char *from, char **ArgList)
 	}
 	if (check_ignore(from, FromUserHost, NULL, IGNORE_NICKS, NULL) == IGNORED)
 		goto do_nick_rename;
+	/* A CHANNEL_NICK hook can change the query on the first channel. */
+	follow_provisional = !its_me && joining_query(from);
 	for (chan = get_server_channels(from_server); chan; chan = chan->next)
 	{
-		if (find_nicklist_in_channellist(from, chan, 0)) {
+		if (find_nicklist_in_channellist(from, chan, 0) ||
+		    (follow_provisional && join_has_nick(chan->channel, from_server, from))) {
 #ifdef WANT_TCL
 			if (!its_me)
 				check_tcl_nick(from, FromUserHost, from, chan->channel, line);
@@ -1736,6 +1757,7 @@ static	void p_kick(char *from, char **ArgList)
 			if (do_hook(KICK_LIST, "%s %s %s %s", target, from, channel, comment?comment:empty_string))
 				put_it("%s",convert_output_format(fget_string_var(FORMAT_KICK_USER_FSET),"%s %s %s %s %s",update_clock(GET_TIME),from, channel, target, comment));
 			remove_channel(channel);
+			remove_from_join_list(channel, from_server);
 			update_all_status(window ? window : current_window, NULL, 0);
 			update_input(UPDATE_ALL);
 			logmsg(LOG_KICK_USER, from, 0, "%s %s %s %s", FromUserHost, target, channel, comment);

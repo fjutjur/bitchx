@@ -312,6 +312,7 @@ int user_count = 0;
 
 	if (in_join_list(channel, from_server))
 	{
+		join_names(channel, from_server, line);
 		set_display_target(channel, LOG_CRAP);
 		if (do_hook(current_numeric, "%s %s %s %s", from, type, channel,line) 
 			&& do_hook(NAMES_LIST, "%s %s", channel, line)

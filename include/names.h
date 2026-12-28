@@ -48,6 +48,8 @@ char		*get_chan_from_join_list (int);
 int		get_win_from_join_list (char *, int);
 int		in_join_list (char *, int);
 int		got_info (char *, int, int);
+void		join_names (char *, int, char *);
+int		join_has_nick (char *, int, char *);
 	
 int		is_channel_mode (char *, int, int);
 int		BX_is_chanop (char *, char *);

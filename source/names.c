@@ -73,8 +73,132 @@ static struct  joinlist
 	gotinfo,
 	winref;
 	struct  timeval tv;
+	Array	names;
 	struct  joinlist        *next;
 }	*join_list = NULL;
+
+/* NAMES precedes the WHO rows during a join.  Keep the names separate
+ * from NickList: they establish neither a userhost nor privileges. */
+static int join_matches(struct joinlist *j, char *channel, int server)
+{
+	return j->server == server && !my_stricmp(j->chan, channel);
+}
+
+static struct joinlist *joining(char *channel, int server)
+{
+	struct joinlist *j;
+
+	for (j = join_list; j; j = j->next)
+		if (join_matches(j, channel, server))
+			return j;
+	return NULL;
+}
+
+static void free_join_names(struct joinlist *j)
+{
+	Array_item *item;
+
+	while (j->names.max)
+	{
+		item = j->names.list[--j->names.max];
+		new_free(&item->name);
+		new_free((char **)&item);
+	}
+	new_free((char **)&j->names.list);
+	j->names.total_max = 0;
+}
+
+static void unlink_join(struct joinlist **link)
+{
+	struct joinlist *j = *link;
+
+	*link = j->next;
+	free_join_names(j);
+	new_free(&j->chan);
+	new_free((char **)&j);
+}
+
+/* A window routes the JOIN, but only the channel and server identify
+ * the sync. Keep at most one entry even if the window has changed. */
+static struct joinlist *reset_join(char *channel, int server)
+{
+	struct joinlist *j, *found = NULL, **link = &join_list;
+
+	while ((j = *link))
+	{
+		if (join_matches(j, channel, server))
+		{
+			if (found)
+			{
+				unlink_join(link);
+				continue;
+			}
+			found = j;
+			j->gotinfo = 0;
+			free_join_names(j);
+		}
+		link = &j->next;
+	}
+	return found;
+}
+
+static void remember_name(struct joinlist *j, char *nick)
+{
+	Array_item *item, *old;
+
+	/* Bound the extra storage even if WHO never finishes. */
+	if (!*nick || strlen(nick) > NICKNAME_LEN || j->names.max >= 4096)
+		return;
+	item = new_malloc(sizeof(*item));
+	item->name = m_strdup(nick);
+	if ((old = add_to_array(&j->names, item)))
+	{
+		new_free(&old->name);
+		new_free((char **)&old);
+	}
+}
+
+void join_names(char *channel, int server, char *line)
+{
+	struct joinlist *j = joining(channel, server);
+	char *copy, *nick;
+
+	if (!j || (j->gotinfo & GOTWHO) || !lookup_channel(channel, server, CHAN_NOUNLINK))
+		return;
+	copy = LOCAL_COPY(line);
+	while ((nick = next_arg(copy, &copy)))
+	{
+		nick += strspn(nick, "~&@%+");
+		remember_name(j, nick);
+	}
+}
+
+int join_has_nick(char *channel, int server, char *nick)
+{
+	struct joinlist *j = joining(channel, server);
+	int count, loc;
+
+	return j && j->names.max &&
+		find_array_item(&j->names, nick, &count, &loc) && count < 0;
+}
+
+static void change_join_name(char *channel, int server, char *nick, char *next)
+{
+	struct joinlist *j;
+	Array_item *item;
+
+	for (j = join_list; j; j = j->next)
+	{
+		if (!join_matches(j, channel, server) || !(item = remove_from_array(&j->names, nick)))
+			continue;
+		new_free(&item->name);
+		new_free((char **)&item);
+		if (!j->names.max)
+			free_join_names(j);
+		if (next)
+			remember_name(j, next);
+	}
+}
 
 /*
  * check_channel_type: checks if the given channel is a normal #channel
@@ -95,6 +219,7 @@ char *	check_channel_type (char *channel)
 static	void clear_channel(ChannelList *chan)
 {
 NickList *Nick, *n;
+	reset_join(chan->channel, chan->server);
 	while((Nick = next_nicklist(chan, NULL)))
 	{
 		n = find_nicklist_in_channellist(Nick->nick, chan, REMOVE_FROM_LIST);
@@ -220,15 +345,15 @@ ChannelList * BX_add_channel(char *channel, int server, int refnum)
 			new->mode = 0;
 			new_free(&new->s_mode);
 			new->limit = new->i_mode = 0;
-			clear_channel(new);
-			clear_bans(new);
 		}
+		new->server = server;
+		clear_channel(new);
+		clear_bans(new);
 		if ((!new->window  || !(tmp = get_window_by_refnum(new->window->refnum))) && current_window)
 		{
 			new->window = tmp ? tmp : current_window; 
 			new->refnum = new->window->refnum;
 		}
-		new->server = server;
 		new->flags.got_modes = new->flags.got_who = new->flags.got_bans = 1;
 		get_time(&new->join_time);
 		add_server_channels(server, new);
@@ -1277,6 +1402,7 @@ void BX_remove_from_channel(char *channel, char *nick, int server, int netsplit,
 	{
 		if ((chan = lookup_channel(channel, server, CHAN_NOUNLINK)))
 		{
+			change_join_name(chan->channel, server, nick, NULL);
 			if ((tmp = find_nicklist_in_channellist(nick, chan, REMOVE_FROM_LIST)))
 			{
 				do_hook(NETSPLIT_LIST, "%d", netsplit);
@@ -1294,6 +1420,7 @@ void BX_remove_from_channel(char *channel, char *nick, int server, int netsplit,
 	{
 		for (chan = get_server_channels(server); chan; chan = chan->next)
 		{
+			change_join_name(chan->channel, server, nick, NULL);
 			if ((tmp = find_nicklist_in_channellist(nick, chan, REMOVE_FROM_LIST)))
 			{
 				add_to_whowas_buffer(tmp, chan->channel, server1, server2);
@@ -1335,6 +1462,7 @@ void BX_rename_nick(char *old_nick, char *new_nick, int server)
 	{
 		if ((chan->server == server))
 		{
+			change_join_name(chan->channel, server, old_nick, new_nick);
 			if ((tmp = find_nicklist_in_channellist(old_nick, chan, REMOVE_FROM_LIST)))
 			{
 				tmp->stat_nicks++;
@@ -1572,17 +1700,34 @@ void switch_channels(char key, char *ptr)
 	}
 }
 
+/* A NULL channel discards all pending joins on this connection. */
+static void discard_joins(int server, char *channel)
+{
+	struct joinlist *j, **link = &join_list;
+
+	while ((j = *link))
+	{
+		if (j->server == server && (!channel || !my_stricmp(j->chan, channel)))
+			unlink_join(link);
+		else
+			link = &j->next;
+	}
+}
+
 void change_server_channels(int old, int new)
 {
 	ChannelList *tmp;
 
-	
 	if (new == old)
 		return;
+	/* Only the channels move. The new connection will request fresh lists. */
+	if (old > -1)
+		discard_joins(old, NULL);
 	if (new > -1 && (tmp = get_server_channels(new)))
 		tmp->server = new;
 	if (new > -1 && old > -1)
 	{
+		discard_joins(new, NULL);
 		tmp = get_server_channels(old);
 		set_server_channels(new, tmp);
 		for (; tmp; tmp = tmp->next)
@@ -1624,8 +1769,10 @@ void reconnect_all_channels(int server)
 	char	*channel = NULL;
 	char	*keys	= NULL;
 
+	discard_joins(server, NULL);
 	for (tmp = get_server_channels(server); tmp; tmp = tmp->next)
 	{
+		tmp->server = server;
 		if ((mode = recreate_mode(tmp)))
 			add_to_mode_list(tmp->channel, server, mode);
 		add_to_join_list(tmp->channel, server, tmp->refnum);
@@ -1633,11 +1780,10 @@ void reconnect_all_channels(int server)
 		m_s3cat(&keys, ",", tmp->key? tmp->key:"-");
 		clear_channel(tmp);
 		clear_bans(tmp);
-		tmp->server = server;
 	}
 	if (channel)
 		my_send_to_server(server, "JOIN %s %s", channel, keys ? keys : empty_string);
-	clear_channel_list(from_server);
+	clear_channel_list(server);
 	new_free(&channel);
 	new_free(&keys);
 	reset_display_target();
@@ -1754,12 +1900,18 @@ extern	char	* BX_create_channel_list(Window *window)
 extern void channel_server_delete(int server)
 {
 	ChannelList     *tmp;
+	struct joinlist *j;
 	int	i;
-	
-	for (i = server + 1; i < server_list_size(); i++)
+
+	discard_joins(server, NULL);
+	for (j = join_list; j; j = j->next)
+		if (j->server > server)
+			j->server--;
+
+	/* remove_from_server_list has already shifted the server array. */
+	for (i = server; i < server_list_size(); i++)
 		for (tmp = get_server_channels(i); tmp; tmp = tmp->next)
-			if (tmp->server >= server)
-				tmp->server--;
+			tmp->server = i;
 }
 
 
@@ -1767,41 +1919,18 @@ extern void channel_server_delete(int server)
    when access has been denied */
 void remove_from_join_list(char *chan, int server)
 {
-	struct	joinlist	*tmp,
-				*next,
-				*prev = NULL;
-
-	for (tmp = join_list; tmp; tmp = tmp->next)
-	{
-		next = tmp->next;
-		if (!my_stricmp(chan, tmp->chan) && tmp->server == server)
-		{
-			if (tmp == join_list)
-				join_list = next;
-			else
-				prev->next = next;
-			new_free(&tmp->chan);
-			new_free((char **)&tmp);
-			return;
-		}
-		else
-			prev = tmp;
-	}
+	/* chan may be borrowed from get_chan_from_join_list(). */
+	if (chan)
+		discard_joins(server, LOCAL_COPY(chan));
 }
 
 /* get_win_from_join_list: returns the window refnum associated to the channel
    we're trying to join */
 int get_win_from_join_list(char *chan, int server)
 {
-	struct	joinlist	*tmp;
-	int			found = 0;
+	struct joinlist *j = joining(chan, server);
 
-	for (tmp = join_list; tmp; tmp = tmp->next)
-	{
-		if (!my_stricmp(tmp->chan, chan) && tmp->server == server)
-			found = tmp->winref;
-	}
-	return found;
+	return j ? j->winref : 0;
 }
 
 /* get_chan_from_join_list: returns a pointer on the name of the first channel
@@ -1822,15 +1951,7 @@ char	*get_chan_from_join_list(int server)
 /* in_join_list: returns 1 if we're attempting to join the channel */
 int in_join_list(char *chan, int server)
 {
-	struct	joinlist	*tmp;
-
-	for (tmp = join_list; tmp; tmp = tmp->next)
-	{
-		if (!tmp->chan) continue;
-		if (!my_stricmp(tmp->chan, chan) && tmp->server == server)
-			return 1;
-	}
-	return 0;
+	return joining(chan, server) != NULL;
 }
 
 void channel_sync(struct joinlist *tmp, char *channel)
@@ -1859,14 +1980,14 @@ void channel_sync(struct joinlist *tmp, char *channel)
 	xterm_settitle();
 }
 
-/* got_info: increments the gotinfo field when receiving names and mode
-   and removes the channel if both have been received */
+/* Record each reply and finish the join once all required lists arrive. */
 int got_info(char *chan, int server, int type)
 {
 	struct	joinlist	*tmp;
+	int	result = -1;
 
 	for (tmp = join_list; tmp; tmp = tmp->next)
-		if (!my_stricmp(tmp->chan, chan) && tmp->server == server)
+		if (join_matches(tmp, chan, server))
 		{
 			int required = (GOTNAMES | GOTMODE | GOTBANS | GOTWHO);
 			int ver = get_server_version(server);
@@ -1875,39 +1996,39 @@ int got_info(char *chan, int server, int type)
 				required |= GOTEXEMPT;
 
 			tmp->gotinfo |= type;
+			if (type & GOTWHO)
+				free_join_names(tmp);
 
 			if ((tmp->gotinfo & required) == required)
 			{
 				channel_sync(tmp, chan);
-				remove_from_join_list(chan, tmp->server);
+				remove_from_join_list(chan, server);
 				return 1;
 			}
-			return 0;
+			result = 0;
 		}
-	return -1;
+	return result;
 }
 
 /* add_to_join_list: registers a channel we're trying to join */
 void add_to_join_list(char *chan, int server, int winref)
 {
-	struct	joinlist	*tmp;
+	struct joinlist *tmp = reset_join(chan, server);
 
-	for (tmp = join_list; tmp; tmp = tmp->next)
+	if (!tmp)
 	{
-		if (!my_stricmp(chan, tmp->chan) && (tmp->server == server) && (tmp->winref == winref))
-		{
-			tmp->winref = winref;
-			return;
-		}
+		tmp = (struct joinlist *) new_malloc(sizeof(struct joinlist));
+		tmp->chan = m_strdup(chan);
+		tmp->server = server;
+		tmp->gotinfo = 0;
+		memset(&tmp->names, 0, sizeof(tmp->names));
+		tmp->names.func = BX_my_strnicmp;
+		tmp->names.hash = HASH_INSENSITIVE;
+		tmp->next = join_list;
+		join_list = tmp;
 	}
-	tmp = (struct joinlist *) new_malloc(sizeof(struct joinlist));
-	tmp->chan = m_strdup(chan);
-	tmp->server = server;
-	tmp->gotinfo = 0;
 	tmp->winref = winref;
-	tmp->next = join_list;
 	get_time(&tmp->tv);
-	join_list = tmp;
 }
 
 static	void add_to_mode_list(char *channel, int server, char *mode)
