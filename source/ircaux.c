@@ -1674,10 +1674,13 @@ char *BX_my_ltoa (long foo)
 char *BX_strformat (char *dest, const char *src, int length, char padc)
 {
 	char *ptr1 = dest, 
-	     *ptr2 = (char *)src;
+	     *ptr2;
 	int tmplen = length;
 	int abslen;
-		
+
+	if (!src)
+		src = empty_string;
+	ptr2 = (char *)src;
 	abslen = (length >= 0 ? length : -length);
 	if (!padc)
 		padc = ' ';
