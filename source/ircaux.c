@@ -552,8 +552,8 @@ char *BX_last_arg (char **src)
 #define risspace(c) (c == ' ')
 char	*BX_new_next_arg (char *str, char **new_ptr)
 {
-	char	*ptr,
-		*start;
+	char	*ptr;
+	int	quoted;
 
 	if (!str || !*str)
 		return NULL;
@@ -562,10 +562,10 @@ char	*BX_new_next_arg (char *str, char **new_ptr)
 	while (*ptr && risspace(*ptr))
 		ptr++;
 
-	if (*ptr == '"')
+	quoted = (*ptr == '"');
+	if (quoted)
 	{
-		start = ++ptr;
-		for (str = start; *str; str++)
+		for (str = ++ptr; *str; str++)
 		{
 			if (*str == '\\' && str[1])
 				str++;
@@ -587,7 +587,8 @@ char	*BX_new_next_arg (char *str, char **new_ptr)
 			*str++ = 0;
 	}
 
-	if (!*str || !*ptr)
+	/* An empty quoted word can still have arguments after it. */
+	if (!*str || (!quoted && !*ptr))
 		str = empty_string;
 
 	if (new_ptr)
