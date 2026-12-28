@@ -255,6 +255,8 @@ for layout and colour.  The test does not compare individual colours.
    return in loops, /DO ... WHILE alone, nested in /WHILE, /FOR and /FE
    and in a called alias, and loops after it; /DO without WHILE and
    malformed /DO; /FOREACH alone and nested with /WHILE and /FOR).
+ - timer_update (/TIMER -UPDATE with a new command, with only a new
+   time, from another timer, and refused for internal timers).
  - native_display (CP437 art and UTF-8 terminal output) and
    detach_removed (the 2.0.0 removal of native detach).
  - configure_options runs configure twice on a copy of its files: the
