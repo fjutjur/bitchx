@@ -249,6 +249,7 @@ run python3 tests/ftp_control_family.py "$client"
 run python3 tests/native_display.py "$client"
 run python3 tests/dumb_output.py "$client"
 run python3 tests/xterm_title.py "$client"
+run python3 tests/status_format_bounds.py "$client"
 run python3 tests/display_c1.py "$client" utf-8
 run python3 tests/display_c1.py "$client" c
 run python3 tests/detach_removed.py "$client"

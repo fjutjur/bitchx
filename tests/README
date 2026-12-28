@@ -182,6 +182,7 @@ for layout and colour.  The test does not compare individual colours.
    checks when crypt() fails or a stored field is unusable), pass_change
    (change of a stored password).
  - Terminal output: xterm_title (control bytes in the terminal title),
+   status_format_bounds (status formats that end inside a % sequence),
    dumb_output (control characters from the network in -d output),
    dumb_eof (end of input in -d mode) and display_c1 (C1 controls on a
    full-screen terminal).

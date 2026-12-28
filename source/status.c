@@ -314,7 +314,8 @@ static char *convert_sub_format(const char *format, int args, char c, const char
 				size_t saved_i = i;
 				format++;
 
-				while (strchr("0123456789.", *format) && i < sizeof buffer)
+				/* strchr() also finds the terminating NUL */
+				while (*format && strchr("0123456789.", *format) && i < sizeof buffer)
 					buffer[i++] = *format++;
 		
 				while (*format != '>' && *format)
@@ -408,6 +409,9 @@ static	char	*convert_format(Window *win, char *format, int k)
 			if (*format)
 				format++;
 		}
+		/* A trailing % has no key: do not step over the end */
+		if (!*format)
+			break;
 		key = *format++;
 
 		/* Choke once we get to the maximum number of expandos */
@@ -868,6 +872,9 @@ char *stat_convert_format(Window *win, char *form)
 			ptr = endptr + 1;
 		}
 
+		/* A trailing % has no key: do not step over the end */
+		if (!*ptr)
+			break;
 		key = *ptr++;
 
 		/* Choke once we get to the maximum number of expandos */
