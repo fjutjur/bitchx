@@ -493,7 +493,7 @@ functions.o: functions.c ../include/irc.h ../include/defs.h \
  ../include/irc_std.h ../include/debug.h ../include/newio.h \
  ../include/ssl.h ../include/struct.h ../include/irc.h ../include/hash.h \
  ../include/alias.h ../include/alist.h ../include/ircaux.h \
- ../include/array.h ../include/dcc.h ../include/struct.h \
+ ../include/array.h ../include/chelp.h ../include/dcc.h ../include/struct.h \
  ../include/commands.h ../include/files.h ../include/history.h \
  ../include/hook.h ../include/ignore.h ../include/input.h \
  ../include/ircaux.h ../include/names.h ../include/window.h \

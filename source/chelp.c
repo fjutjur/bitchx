@@ -10,6 +10,7 @@
  */
  
 #include "irc.h"
+#include <limits.h>
 static char cvsrevision[] = "$Id$";
 CVS_REVISION(chelp_c)
 #include "struct.h"
@@ -92,6 +93,27 @@ void get_help_topic(const char *args, int helpfunc)
 	new_free(&others);
 }
 
+#ifndef PUBLIC_ACCESS
+void get_script_help(const char *subject)
+{
+	if (!script_help.size)
+	{
+		FILE *help_file;
+		char *path = NULL;
+
+		malloc_strcpy(&path, get_string_var(SCRIPT_HELP_VAR));
+		help_file = uzfopen(&path, get_string_var(LOAD_PATH_VAR), 0);
+		new_free(&path);
+		if (!help_file)
+			return;
+
+		read_file(help_file, 1);
+		fclose(help_file);
+	}
+	get_help_topic(subject, 1);
+}
+#endif
+
 BUILT_IN_COMMAND(chelp)
 {
 	int reload = 0;
@@ -150,13 +172,21 @@ static int compare_chelp(const void *va, const void *vb)
     return my_stricmp(a->title, b->title);
 }
 
+/* Both the int count and the byte size passed to RESIZE must fit. */
+static int next_capacity(int capacity, size_t width)
+{
+	if (capacity > INT_MAX / 2 || (size_t)capacity > (size_t)-1 / width / 2)
+		return 0;
+	return capacity ? capacity * 2 : 16;
+}
+
 int read_file(FILE *help_file, int helpfunc)
 {
 	char line[BIG_BUFFER_SIZE + 1];
-	int item_number = 0;
-	int topic = -1;
+	int topic_capacity = 0, line_capacity = 0, lines = 0;
+	struct chelp_entry *topic = NULL;
 	struct chelp_index *current = helpfunc ? &script_help : &bitchx_help;
-	struct chelp_index loaded = { 0, NULL }, *index = &loaded;
+	struct chelp_index loaded = { 0, NULL };
 
 	for (;;)
 	{
@@ -190,61 +220,64 @@ int read_file(FILE *help_file, int helpfunc)
 		if (!*line || *line == '#')
 			continue;
 
-		if (*line != ' ') /* we got a topic copy to topic */
+		if (*line == ' ')
 		{
-			/*
-			 * All eight characters of -RELATED must match, so that
-			 * the text after them is within the line.  A second
-			 * -RELATED for the same topic replaces the first.
-			 */
-			if (!my_strnicmp(line, "-RELATED", 8))
+			if (!topic)
+				continue;
+			if (lines == line_capacity - 1)
 			{
-				if (topic > -1)
-				{
-					malloc_strcpy(&index->entries[topic].relates, line + 8);
-				}
+				line_capacity = next_capacity(line_capacity, sizeof(char *));
+				if (!line_capacity)
+					goto failed;
+				RESIZE(topic->contents, char *, line_capacity);
 			}
-			else
-			{	
-				topic++;
-				item_number = 0;
-				RESIZE(index->entries, index->entries[0], topic + 1);
-
-				index->entries[topic].title = m_strdup(line);
-				index->entries[topic].contents = new_malloc(sizeof(char *));
-				index->entries[topic].contents[0] = NULL;
-				index->entries[topic].relates = NULL;
-			}
+			topic->contents[lines++] = m_strdup(line);
+			topic->contents[lines] = NULL;
+			continue;
 		}
-		else if (topic > -1)
-		{ /* we found the subject material */
-			item_number++;
-			RESIZE(index->entries[topic].contents, char *, item_number + 1);
 
-			index->entries[topic].contents[item_number-1] = m_strdup(line);
-			index->entries[topic].contents[item_number] = NULL;
+		/*
+		 * All eight characters of -RELATED must match, so that
+		 * the text after them is within the line.  A second
+		 * -RELATED for the same topic replaces the first.
+		 */
+		if (!my_strnicmp(line, "-RELATED", 8))
+		{
+			if (topic)
+				malloc_strcpy(&topic->relates, line + 8);
+			continue;
 		}
+
+		if (loaded.size == topic_capacity)
+		{
+			topic_capacity = next_capacity(topic_capacity, sizeof *topic);
+			if (!topic_capacity)
+				goto failed;
+			RESIZE(loaded.entries, *topic, topic_capacity);
+		}
+		topic = &loaded.entries[loaded.size++];
+		topic->title = m_strdup(line);
+		topic->relates = NULL;
+		lines = 0;
+		line_capacity = 2; /* One line and the terminating NULL. */
+		topic->contents = new_malloc(line_capacity * sizeof(char *));
+		topic->contents[0] = NULL;
 	}
 
-	index->size = topic + 1;
-
-	/*
-	 * A read error ends the loop like the end of the file.  The partial
-	 * index is dropped and the one from the last complete read kept.
-	 */
 	if (ferror(help_file))
-	{
-		free_index(index);
-		return -1;
-	}
-	free_index(current);
-	*current = loaded;
-	index = current;
+		goto failed;
 
 	/* No topic gives no array, and qsort() must not be passed NULL. */
-	if (index->size)
-		qsort(index->entries, index->size, sizeof index->entries[0], compare_chelp);
+	if (loaded.size)
+		qsort(loaded.entries, loaded.size, sizeof *loaded.entries, compare_chelp);
 
+	free_index(current);
+	*current = loaded;
 	return 0;
+
+failed:
+	/* Keep the last complete index on a read error or capacity overflow. */
+	free_index(&loaded);
+	return -1;
 }
 #endif

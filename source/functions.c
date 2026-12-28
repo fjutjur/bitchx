@@ -15,6 +15,7 @@ CVS_REVISION(functions_c)
 #include "alias.h"
 #include "alist.h"
 #include "array.h"
+#include "chelp.h"
 #include "dcc.h"
 #include "commands.h"
 #include "files.h"
@@ -4734,32 +4735,10 @@ BUILT_IN_FUNCTION(function_umask, words)
 BUILT_IN_FUNCTION(function_help, words)
 {
 #if defined(WANT_CHELP) && !defined(PUBLIC_ACCESS)
-	extern void get_help_topic(const char *, int);
-	extern int read_file(FILE *, int);
-
-	static int first_time = 1;
 	char *subject;
 
 	GET_STR_ARG(subject, words);
-
-	if (first_time)
-	{
-		FILE *help_file;
-		char *new_file = NULL;
-
-		malloc_strcpy(&new_file, get_string_var(SCRIPT_HELP_VAR));
-		help_file = uzfopen(&new_file, get_string_var(LOAD_PATH_VAR), 0);
-		new_free(&new_file);
-
-		if (!help_file)
-			RETURN_EMPTY;
-
-		first_time = 0;
-		read_file(help_file, 1);
-		fclose(help_file);
-	}
-
-	get_help_topic(subject, 1);
+	get_script_help(subject);
 #endif
 	RETURN_EMPTY;
 }
