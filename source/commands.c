@@ -4284,6 +4284,10 @@ static void parse_line_copy (const char *name, char *org_line, char *copy, const
 		    (will_catch_return_exceptions && return_exception) ||
 		    (will_catch_continue_exceptions && continue_exception))
 			break;
+
+		/* A leading space on the first statement sends text. */
+		if (line)
+			line += strspn(line, " \t");
 	} while (line && *line);
 	else
 	{
