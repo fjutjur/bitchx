@@ -196,8 +196,10 @@ static	void	help_prompt (char *name, char *line)
 		{
 			char	tmp[BIG_BUFFER_SIZE + 1];
 
-			snprintf(tmp, sizeof tmp, "%s%sHelp? ", help_topic_list,
-				*help_topic_list ? space : empty_string);
+			strlcpy(tmp, help_topic_list, sizeof tmp);
+			if (*help_topic_list)
+				strlcat(tmp, space, sizeof tmp);
+			strlcat(tmp, "Help? ", sizeof tmp);
 			if (!dumb_mode)
 				add_wait_prompt(tmp, help_me, help_topic_list,
 					WAIT_PROMPT_LINE, 1);
@@ -337,6 +339,7 @@ static	void	help_me (char *topics, char *args)
 		i,
 		cols;
 	struct	stat	stat_buf;
+	int	path_len;
 	char	path[BIG_BUFFER_SIZE+1];
 	int	help_paused_first_call = 0;
 	char *	help_paused_path = (char *) 0;
@@ -348,7 +351,8 @@ static	void	help_me (char *topics, char *args)
 
 	ptr = get_string_var(HELP_PATH_VAR);
 	if (strlen(topics) >= sizeof help_topic_list ||
-	    snprintf(path, sizeof path, "%s/%s", ptr, topics) >= sizeof path)
+	    (path_len = snprintf(path, sizeof path, "%s/%s", ptr, topics)) < 0 ||
+	    (size_t)path_len >= sizeof path)
 	{
 		help_put_it(no_help, "*** Help path is too long");
 		set_help_screen((Screen *) 0);
@@ -558,7 +562,8 @@ switch (entries)
 	}
 	case 1:
 	{
-		if (snprintf(tmp, sizeof tmp, "%s/%s", path, g.gl_pathv[0]) >= sizeof tmp ||
+		path_len = snprintf(tmp, sizeof tmp, "%s/%s", path, g.gl_pathv[0]);
+		if (path_len < 0 || (size_t)path_len >= sizeof tmp ||
 		    stat(tmp, &stat_buf) != 0)
 		{
 			help_put_it(no_help, "*** Help path is too long or unavailable");
@@ -636,7 +641,7 @@ switch (entries)
 			 * 'entry_size' is the column width.  We also have
 			 * do adjust for compression extension.
 			 */
-			else if (entry_size > strlen(g.gl_pathv[i]))
+			else if ((size_t)entry_size > strlen(g.gl_pathv[i]))
 			{
 				int space_left = BIG_BUFFER_SIZE - strlen(buffer);
 				int pad = entry_size - strlen(g.gl_pathv[i]);

@@ -71,21 +71,21 @@ int serv_action = 0;
 int in_chelp = 0;
 #endif
 
-LastMsg last_msg[MAX_LAST_MSG+1] = { { NULL } };
-LastMsg last_dcc[MAX_LAST_MSG+1] = { { NULL } };
-LastMsg last_notice[MAX_LAST_MSG+1] = { { NULL } };
-LastMsg last_servermsg[MAX_LAST_MSG+1] = { { NULL } };
-LastMsg last_sent_msg[MAX_LAST_MSG+1] = {{ NULL }};
-LastMsg last_sent_notice[MAX_LAST_MSG+1] = {{ NULL }};
-LastMsg last_sent_topic[2] = {{ NULL }};
-LastMsg last_sent_wall[2] = {{ NULL }};
-LastMsg last_topic[2] =  {{ NULL }};
-LastMsg last_wall[MAX_LAST_MSG+1] =  {{ NULL }};
-LastMsg last_invite_channel[2] = {{ NULL }};
-LastMsg last_ctcp[2] = {{ NULL }};
-LastMsg last_ctcp_reply[2] = {{ NULL }};
-LastMsg last_sent_ctcp[2] = {{ NULL }};
-LastMsg last_sent_dcc[MAX_LAST_MSG+1] = {{ NULL }};
+LastMsg last_msg[MAX_LAST_MSG+1] = { 0 };
+LastMsg last_dcc[MAX_LAST_MSG+1] = { 0 };
+LastMsg last_notice[MAX_LAST_MSG+1] = { 0 };
+LastMsg last_servermsg[MAX_LAST_MSG+1] = { 0 };
+LastMsg last_sent_msg[MAX_LAST_MSG+1] = { 0 };
+LastMsg last_sent_notice[MAX_LAST_MSG+1] = { 0 };
+LastMsg last_sent_topic[2] = { 0 };
+LastMsg last_sent_wall[2] = { 0 };
+LastMsg last_topic[2] = { 0 };
+LastMsg last_wall[MAX_LAST_MSG+1] = { 0 };
+LastMsg last_invite_channel[2] = { 0 };
+LastMsg last_ctcp[2] = { 0 };
+LastMsg last_ctcp_reply[2] = { 0 };
+LastMsg last_sent_ctcp[2] = { 0 };
+LastMsg last_sent_dcc[MAX_LAST_MSG+1] = { 0 };
 
 extern int in_cparse;
 
@@ -1904,8 +1904,8 @@ int	ar_init(int op)
 	if (op & ARES_CALLINIT && !(_res.options & RES_INIT))
 	{
 		ret = res_init();
-		(void)strcpy(ar_domainname, ar_dot);
-		(void)strncat(ar_domainname, _res.defdname, HOSTLEN-2);
+		snprintf(ar_domainname, sizeof ar_domainname, "%s%.*s",
+			ar_dot, HOSTLEN - 2, _res.defdname);
 #ifdef HAVE_LIBIPHLPAPI
 		/* The Cygwin resolver library doesn't fill out _res.nsaddr_list
 		 * and sets _res.nscount to -1 if there's no /etc/resolv.conf file,
@@ -2140,12 +2140,12 @@ void ar_rename_nick(char *old_nick, char *new_nick, int server)
 long	ar_timeout(time_t now, char *info, int size, ResolveCallback func )
 {
 	register struct	reslist	*rptr, *r2ptr;
-	register long	next = 0;
+	register u_long	next = 0;
 
 	for (rptr = ar_first, r2ptr = NULL; rptr; rptr = r2ptr)
 	{
 		r2ptr = rptr->re_next;
-		if (now >= rptr->re_timeout)
+		if ((u_long)now >= rptr->re_timeout)
 		{
 			/*
 			 * If the timeout for the query has been exceeded,
@@ -2927,7 +2927,7 @@ BUILT_IN_COMMAND(nslookup)
 
 char *rights(char *string, int num)
 {
-	if (strlen(string) < num)
+	if (num < 0 || strlen(string) < (size_t)num)
 		return string;
 	return (string + strlen(string) - num);
 }
@@ -3074,7 +3074,7 @@ struct _sock_manager
 	int count;
 	int max_fd;
 	SocketList sockets[FD_SETSIZE];
-} sock_manager =  {0, 0, -1, {{ 0, 0, 0, NULL, 0, 0, NULL, NULL, NULL }}};
+} sock_manager = { 0, 0, -1, {{ 0 }} };
 
 #define SOCKET_TIMEOUT 120
 
@@ -3946,7 +3946,8 @@ int	count = 0,
 						put_it("%s", convert_output_format(fget_string_var(FORMAT_USERS_HEADER_FSET), "%s", chan->channel));
 				
 					if ((hook = do_hook(USERS_LIST, "%lu %s %s %s %d %c",
-						nicks->userlist ? nicks->userlist->flags:nicks->shitlist?nicks->shitlist->level:0, 
+						nicks->userlist ? nicks->userlist->flags :
+						nicks->shitlist ? (unsigned long)nicks->shitlist->level : 0UL,
 						chan->channel, nicks->nick, 
 						nicks->host, nicks->serverhops,
 						nick_isop(nicks) ? '@' : nick_isvoice(nicks) ? 'v' :' ')))
@@ -4251,7 +4252,7 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 			else if (*tmpc == 'U')
 				this_color = UNDERLINE_COLOR;
 			else if (*tmpc == 'A')
-				this_color = (int) (((float)UNDERLINE_COLOR * rand())/RAND_MAX);
+				this_color = (int) (((float)UNDERLINE_COLOR * rand()) / (float)RAND_MAX);
 			else if (*tmpc == 'P')
 				this_color = MAGENTAB;
 			else if (*tmpc == 'p')
@@ -4326,7 +4327,7 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 #endif
                 /* Ensure sufficient buffer space */
                 /* keep the headroom; convert_output_format() appends a colour reset */
-                if (COF_BUFFER_FREE(s) < strlen(subformat) + COF_BUFFER_HEADROOM)
+                if ((size_t)COF_BUFFER_FREE(s) < strlen(subformat) + COF_BUFFER_HEADROOM)
                 {
                     size_t s_pos = s - cof_buffer[cparse_recurse];
 

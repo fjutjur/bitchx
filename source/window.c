@@ -1144,7 +1144,7 @@ char *BX_get_status_by_refnum(unsigned refnum, unsigned line)
 
 	if ((the_window = get_window_by_refnum(refnum)))
 	{
-		if (line > the_window->double_status)
+		if (line > (unsigned)the_window->double_status)
 			return empty_string;
 
 		return the_window->wset->status_line[line];
@@ -2034,7 +2034,7 @@ void 	BX_set_display_target (const char *who, unsigned long level)
 						continue;
 					if (tmp->server != from_server)
 						continue;
-					if ((chan->refnum == tmp->refnum) && (tmp->server == chan->server))
+					if (((unsigned)chan->refnum == tmp->refnum) && (tmp->server == chan->server))
 					{
 						target_window = tmp;
 						return;
@@ -2129,7 +2129,7 @@ void	set_display_target_by_winref (unsigned int refnum)
 {
 	Window *w;
 
-	if (refnum == -1)
+	if (refnum == (unsigned)-1)
 		return;
 	if (!(w = get_window_by_refnum(refnum)))
 		say("Window [%d] does not exist", refnum);
@@ -3234,7 +3234,7 @@ Window *window_list (Window *window, char **args, char *usage)
 
 	while ((traverse_all_windows(&tmp)))
 	{
-		if (tmp->name && (strlen(tmp->name) > len))
+		if (tmp->name && (strlen(tmp->name) > (size_t)len))
 			len = strlen(tmp->name);
 	}
 
@@ -3857,7 +3857,7 @@ static Window *window_stack (Window *window, char **args, char *usage)
 
 	while ((traverse_all_windows(&win)))
 	{
-		if (win->name && (strlen(win->name) > len))
+		if (win->name && (strlen(win->name) > (size_t)len))
 			len = strlen(win->name);
 	}
 

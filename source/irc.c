@@ -451,9 +451,7 @@ static SIGNAL_HANDLER(nothing)
                            
 SIGNAL_HANDLER(sigpipe)
 {
-static int sigpipe_hit = 0;
-	sigpipe_hit++;
-	
+	/* Ignore broken pipes. */
 }
           
 /* irc_exit: cleans up and leaves */
@@ -950,6 +948,7 @@ static	char	*parse_args (char *argv[], int argc, char **envp)
 
 			default:
 				fprintf(stderr, "Unknown flag: %s\n",argv[ac]);
+			/* fall through */
 			case 'h':
 				fputs(switch_help, stderr);
 				exit(1);

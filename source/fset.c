@@ -366,7 +366,8 @@ void BX_fset_string_var(enum FSET_TYPES var, char *value)
 static int find_fset_variable(IrcVariable *array, char *org_name, int *cnt)
 {
 	IrcVariable *v, *first;
-	int     len, var_index;
+	size_t  len;
+	int     var_index;
 	char    *name = NULL;
 
 	name = LOCAL_COPY(org_name);

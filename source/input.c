@@ -626,7 +626,7 @@ int	pos;
 	{
 		term_delete(1);
 		pos = INPUT_ONSCREEN + last_input_screen->co - 1;
-		if (pos < strlen(INPUT_BUFFER))
+		if (pos >= 0 && (size_t)pos < strlen(INPUT_BUFFER))
 		{
 			term_move_cursor(last_input_screen->co - 1, INPUT_LINE);
 			term_putchar(INPUT_BUFFER[pos]);
@@ -1038,7 +1038,7 @@ BUILT_IN_KEYBINDING(input_transpose_characters)
 
 		if (THIS_CHAR)
 			pos = THIS_POS;
-		else if (strlen(get_input()) > MIN_POS + 2)
+		else if (strlen(get_input()) > (size_t)(MIN_POS + 2))
 		{
 			pos = THIS_POS - 1;
 			end_of_line = 1;
@@ -1334,7 +1334,7 @@ BUILT_IN_KEYBINDING(send_line)
 				NickList *nick;
 				char *channel;				
 				*p++ = 0;
-				if (*tmp && *p && (strlen(tmp) >= get_int_var(NICK_COMPLETION_LEN_VAR) && (channel = get_current_channel_by_refnum(0))))
+				if (*tmp && *p && (strlen(tmp) >= (size_t)get_int_var(NICK_COMPLETION_LEN_VAR) && (channel = get_current_channel_by_refnum(0))))
 				{
 					chan = lookup_channel(channel, from_server, 0);
 					nick = lookup_nickcompletion(chan, tmp);
@@ -2123,7 +2123,7 @@ NickTab *BX_getnextnick(int which, char *input_nick, char *oldnick, char *nick)
 	NickList *cnick = NULL;
 	NickTab *tmp = (which == 1) ? autoreply_array : tabkey_array;
 	int server = from_server;
-	static NickTab sucks = { NULL };
+	static NickTab sucks = { 0 };
 
 	if (tmp && (in_completion == STATE_NORMAL || in_completion == STATE_TABKEY))
 	{
@@ -2656,6 +2656,7 @@ BUILT_IN_KEYBINDING(tab_completion)
 				break;
 			}
 		}
+		/* fall through */
 		default:
 		{
 			char *p, *old_p;
@@ -2664,7 +2665,7 @@ BUILT_IN_KEYBINDING(tab_completion)
 			old_p = p = extract(inp, 0, 0);
 			if (wcount > 1)
 				old_pos = possible = extract(inp, wcount-1, EOS);
-			if ((*p == *cmdchar))
+			if (*p == *cmdchar)
 				p++;
 			if (possible && (*possible == '"'))
 			{
@@ -2784,7 +2785,7 @@ do_more_tab:
 				if (!got_space)
 				{
 					old = last_arg(&inp);
-					if ((*old == '"'))
+					if (*old == '"')
 					{
 						old++;
 						chop(old, 1);
