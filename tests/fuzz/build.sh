@@ -3,6 +3,9 @@
 # its libFuzzer runtime and GNU objcopy.  See tests/fuzz/README.
 #
 #   sh tests/fuzz/build.sh [DIR]
+#
+# FUZZ_BUILD_JOBS sets the number of compilers run at once.  Otherwise it is
+# what MAKEFLAGS says, or one for each CPU.
 set -eu
 src=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 dir=${1:-$src/fuzz-build}
@@ -29,8 +32,12 @@ if [ ! -f include/defs.h ]; then
         exit 1
     }
 fi
-jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-make -j"$jobs" BitchX >build.log 2>&1 || {
+case ${FUZZ_BUILD_JOBS:-}/${MAKEFLAGS:-} in
+/*-j*|/*--jobs*) jobs= ;;
+*) jobs=-j${FUZZ_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)} ;;
+esac
+# file_parsers writes translation tables in its temporary HOME.
+make $jobs TRANSLATION_PATH='~/.BitchX' BitchX >build.log 2>&1 || {
     tail -n 40 build.log >&2
     exit 1
 }
@@ -52,14 +59,15 @@ libs=$(sed -n 's/^LIBS = //p' source/Makefile)
 # reason: a libFuzzer thread waits with it, and in the client only /SLEEP
 # and the end of /EXEC processes use it, which no input reaches.
 wrap=
-for name in connect getpeername sendto gethostbyname gethostbyaddr \
-    getaddrinfo getnameinfo fork alarm time BX_set_input_prompt; do
+for name in connect getpeername sendto recv fsync gethostbyname gethostbyaddr \
+    getaddrinfo getnameinfo fork alarm time BX_set_input_prompt BX_add_timer; do
     wrap="$wrap -Wl,--wrap=$name"
 done
-for target in server_line text_clean dcc_offer; do
+targets='server_line text_clean dcc_offer channel_sync status_format file_parsers'
+for target in $targets; do
     $CC $flags -fsanitize=fuzzer -Wall -fno-strict-aliasing -DHAVE_CONFIG_H -D_GNU_SOURCE \
         -I"$dir/include" -I"$src/include" \
         "$src/tests/fuzz/$target.c" "$src/tests/fuzz/client.c" objects/*.o \
         $wrap $libs -o "$target"
 done
-echo "Built server_line, text_clean and dcc_offer in $dir."
+echo "Built $targets in $dir."

@@ -1,0 +1,15 @@
+@
+S1CHANTYPES=#& PREFIX=(ohv)@%+ MODES=4 CHANMODES=beI,k,l,imnpst
+N1@fuzz +peer %half other
+n1End of NAMES
+N2@fuzz peer
+n2End
+M1+ntk key
+C11700000000
+W1user host.test irc.test peer H@ :0 Real Name
+W1~id 10.1.2.3 irc.test other G+ :2 Other
+w1End
+B1*!*@bad.test peer 1700000000
+b1End
+E1*!*@good.test peer 1700000000
+e1End

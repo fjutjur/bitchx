@@ -1,7 +1,10 @@
 #!/bin/sh
 # Run the targets built by build.sh, all at the same time.
 #
-#   sh tests/fuzz/run.sh [DIR [SECONDS]]
+#   sh tests/fuzz/run.sh [DIR [SECONDS [TARGETS]]]
+#
+# TARGETS is a list in one argument, such as "server_line text_clean"; it
+# can also be set as FUZZ_TARGETS.  All of them run by default.
 #
 # New inputs that reach new code are kept in DIR/corpus.  An input that
 # crashes or hangs a target is left in DIR/crashes, and the run fails.
@@ -10,10 +13,17 @@ set -eu
 src=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 dir=${1:-$src/fuzz-build}
 seconds=${2:-60}
+targets=${3:-${FUZZ_TARGETS:-server_line text_clean dcc_offer channel_sync status_format file_parsers}}
 case $seconds in
 ''|*[!0-9]*) echo 'SECONDS must be a number.' >&2; exit 2 ;;
 esac
 dir=$(CDPATH= cd -- "$dir" && pwd)
+for target in $targets; do
+    if [ ! -d "$src/tests/fuzz/corpus/$target" ] || [ ! -x "$dir/$target" ]; then
+        echo "There is no target $target in $dir." >&2
+        exit 2
+    fi
+done
 mkdir -p "$dir/crashes"
 
 # -max_total_time=0 would mean no limit.
@@ -27,7 +37,7 @@ export UBSAN_OPTIONS=print_stacktrace=1
 
 pids=
 trap 'kill $pids 2>/dev/null || :' HUP INT TERM
-for target in server_line text_clean dcc_offer; do
+for target in $targets; do
     mkdir -p "$dir/corpus/$target"
     "$dir/$target" "$limit" -timeout=20 -rss_limit_mb=2048 -max_len=4096 -len_control=20 \
         -print_final_stats=1 -dict="$src/tests/fuzz/irc.dict" \
@@ -38,7 +48,7 @@ for target in server_line text_clean dcc_offer; do
 done
 
 failed=0
-for target in server_line text_clean dcc_offer; do
+for target in $targets; do
     set -- $pids
     pid=$1
     shift

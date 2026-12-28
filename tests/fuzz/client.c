@@ -16,9 +16,13 @@
 #include "dcc.h"
 #include "flood.h"
 #include "ircaux.h"
+#include "misc.h"
+#include "names.h"
 #include "output.h"
 #include "parse.h"
+#include "timer.h"
 #include "vars.h"
+#include "whowas.h"
 #include "window.h"
 #include "screen.h"
 #include "client.h"
@@ -44,8 +48,11 @@ extern int parsing_server_index;
 extern time_t now;
 extern int run_level;
 void remove_from_server_list(int);
+char **pmatch_cmd_alias(char *, int *);
+char **pmatch_assign_alias(char *, int *);
 
 static char home[] = "/tmp/bitchx-fuzz-XXXXXX";
+static char directory[sizeof home + 8];
 static char downloads[sizeof home + 8];
 static pid_t owner;
 static jmp_buf started;
@@ -88,11 +95,45 @@ int __wrap_getpeername(int fd, struct sockaddr *addr, socklen_t *len)
 	return 0;
 }
 
-/* The client's own resolver: the query seems sent and is never answered. */
+/* The client's own resolver: the query seems sent, and is answered only by
+ * fuzz_dns_answer(). */
+static uint8_t query_id[2];
+static const uint8_t *answer;
+static size_t answer_length;
+
 ssize_t __wrap_sendto(int fd, const void *data, size_t length, int flags,
 	const struct sockaddr *addr, socklen_t len)
 {
+	if (length >= sizeof query_id)
+		memcpy(query_id, data, sizeof query_id);
 	return length;
+}
+
+void fuzz_dns_answer(const uint8_t *packet, size_t length)
+{
+	answer = packet;
+	answer_length = length;
+}
+
+ssize_t __real_recv(int, void *, size_t, int);
+ssize_t __wrap_recv(int fd, void *buffer, size_t size, int flags)
+{
+	size_t length = answer_length < size ? answer_length : size;
+
+	if (!answer)
+		return __real_recv(fd, buffer, size, flags);
+	/* Nothing of the last input's packet stays behind this one. */
+	memset(buffer, 0, size);
+	memcpy(buffer, answer, length);
+	memcpy(buffer, query_id, length < sizeof query_id ? length : sizeof query_id);
+	answer = NULL;
+	return length;
+}
+
+/* The files here need not outlive the process, and a real one is slow. */
+int __wrap_fsync(int fd)
+{
+	return 0;
 }
 
 struct hostent *__wrap_gethostbyname(const char *name)
@@ -149,6 +190,45 @@ void __wrap_BX_set_input_prompt(Window *win, char *prompt, int unused)
 		longjmp(started, 1);
 }
 
+/* A timer does not own the argument of its callback: the callback frees it.
+ * No timer goes off here, so the arguments are kept for forget_timers(). */
+static char **timer_args;
+static size_t timer_count, timer_room;
+
+char *__real_BX_add_timer(int, char *, double, long, int (*)(void *, char *),
+	char *, char *, int, char *);
+char *__wrap_BX_add_timer(int update, char *refnum, double when, long events,
+	int (*callback)(void *, char *), char *what, char *subargs, int winref,
+	char *whom)
+{
+	char *ref = __real_BX_add_timer(update, refnum, when, events, callback,
+		what, subargs, winref, whom);
+
+	if (ref && callback && what)
+	{
+		if (timer_count == timer_room)
+		{
+			timer_room = timer_room ? 2 * timer_room : 64;
+			timer_args = realloc(timer_args, timer_room * sizeof *timer_args);
+			if (!timer_args)
+				fuzz_fail("out of memory");
+		}
+		timer_args[timer_count++] = what;
+	}
+	return ref;
+}
+
+static void forget_timers(void)
+{
+	size_t i;
+
+	BX_delete_all_timers();
+	/* new_free() uses its argument twice. */
+	for (i = 0; i < timer_count; i++)
+		new_free(&timer_args[i]);
+	timer_count = 0;
+}
+
 /* ---- start-up ---- */
 
 static int remove_entry(const char *path, const struct stat *st, int type, struct FTW *ftw)
@@ -167,6 +247,11 @@ static void remove_home(void)
 		nftw(home, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
+const char *fuzz_directory(void)
+{
+	return directory;
+}
+
 void fuzz_command(const char *command)
 {
 	char *copy = strdup(command);
@@ -181,7 +266,6 @@ void fuzz_start_client(void)
 	static char *argv[] = { "BitchX", "-d", "-N", "-A", "-q", "-b", "-n", "fuzz", NULL };
 	static const int signals[] = { SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGALRM,
 		SIGUSR1, SIGCHLD, SIGPIPE };
-	char path[sizeof home + 16];
 	const int show = getenv("FUZZ_SHOW") != NULL;
 	int quiet, idle[2];
 	size_t i;
@@ -190,8 +274,8 @@ void fuzz_start_client(void)
 	if (!mkdtemp(home))
 		fuzz_fail("no temporary directory");
 	atexit(remove_home);
-	snprintf(path, sizeof path, "%s/.BitchX", home);
-	mkdir(path, 0700);
+	snprintf(directory, sizeof directory, "%s/.BitchX", home);
+	mkdir(directory, 0700);
 	snprintf(downloads, sizeof downloads, "%s/dl", home);
 	mkdir(downloads, 0700);
 
@@ -298,10 +382,49 @@ void fuzz_server_line(const char *line, size_t length)
 	dcc_reap();
 }
 
+/* Closing a connection leaves all of this behind.  It would pile up, and an
+ * input could fail only because of the ones before it. */
+static void forget_connections(int servers)
+{
+	time_t when = fuzz_clock;
+	char *channel;
+	int i;
+
+	forget_timers();
+	for (i = -1; i < servers; i++)
+		while ((channel = get_chan_from_join_list(i)))
+			remove_from_join_list(channel, i);
+	/* Channels and users that left, in netsplits too. */
+	clear_whowas();
+	/* DNS queries run out of retries.  Their channels are gone, so the
+	 * callbacks find nothing to do. */
+	while ((when = ar_timeout(when, NULL, 0, NULL)))
+		;
+}
+
+/* The client starts without any, and only a script or the user makes them. */
+void fuzz_check_aliases(void)
+{
+	static char all[] = "*";
+	int aliases, variables;
+
+	/* No list is returned when there are none, so nothing to free. */
+	pmatch_cmd_alias(all, &aliases);
+	pmatch_assign_alias(all, &variables);
+	if (aliases || variables)
+		fuzz_fail("the input made an alias or a variable");
+}
+
 void fuzz_disconnect(void)
 {
+	const int servers = BX_server_list_size();
+	int i;
+
 	close_all_dcc();
 	dcc_reap();
+	/* BX_close_server() frees the other lists of servers, but not this. */
+	for (i = 0; i < servers; i++)
+		clear_link(&server(i)->split_link);
 	while (BX_server_list_size() > 1)
 	{
 		BX_close_server(1, empty_string);
@@ -309,7 +432,9 @@ void fuzz_disconnect(void)
 	}
 	primary_server = from_server = -1;
 	current_window->server = -1;
+	forget_connections(servers);
 	clean_flood_list();
 	/* The next input must not find this one's files. */
 	nftw(downloads, remove_download, 16, FTW_DEPTH | FTW_PHYS);
+	fuzz_check_aliases();
 }
