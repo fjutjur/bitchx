@@ -823,6 +823,7 @@ parse.o: parse.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/keys.h ../include/hash2.h ../include/whowas.h \
  ../include/cset.h ../include/module.h \
  ../include/tcl_bx.h ../include/modval.h ../include/module.h
+private_file.o: private_file.c ../include/defs.h ../include/private_file.h
 queue.o: queue.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \
@@ -1004,7 +1005,7 @@ userlist.o: userlist.c ../include/irc.h ../include/defs.h \
  ../include/misc.h ../include/userlist.h ../include/parse.h \
  ../include/hash2.h ../include/whowas.h ../include/cset.h \
  ../include/modval.h ../include/module.h
-utf8.o: utf8.c ../include/utf8.h
+utf8.o: utf8.c ../include/defs.h ../include/utf8.h
 vars.o: vars.c ../include/irc.h ../include/defs.h ../include/config.h \
  ../include/../.config.h ../include/bsdglob.h ../include/irc_std.h \
  ../include/debug.h ../include/newio.h ../include/ssl.h \

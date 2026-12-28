@@ -4033,7 +4033,6 @@ BUILT_IN_FUNCTION(function_fsize, words)
         char	FileBuf[BIG_BUFFER_SIZE];
 	char	*filename, *fullname;
         struct  stat    stat_buf;
-	off_t	filesize = 0;
 
 	filename = new_next_arg(words, &words);
 	*FileBuf = 0;
@@ -4059,10 +4058,7 @@ BUILT_IN_FUNCTION(function_fsize, words)
 		}
 
 		if ((stat(FileBuf, &stat_buf)) != -1)
-		{
-			filesize = stat_buf.st_size;
-			RETURN_INT(filesize);
-		}
+			return m_sprintf("%lld", (long long)stat_buf.st_size);
 	}
 	RETURN_INT(-1);
 #endif
@@ -7019,17 +7015,17 @@ BUILT_IN_FUNCTION(function_stat, input)
 		RETURN_EMPTY;
 
 	snprintf(retval, sizeof retval,
-		"%d %d %o %d %d %d %d %lu %lu %lu %ld %ld %ld",
+		"%d %llu %o %d %d %d %d %lld %lu %llu %ld %ld %ld",
 		(int)	sb.st_dev,		/* device number */
-		(int)	sb.st_ino,		/* Inode number */
+		(unsigned long long)sb.st_ino,	/* Inode number */
 		(int)	sb.st_mode,		/* Permissions */
 		(int)	sb.st_nlink,		/* Hard links */
 		(int)	sb.st_uid,		/* Owner UID */
 		(int)	sb.st_gid,		/* Owner GID */
 		(int)	sb.st_rdev,		/* Device type */
-		(u_long)sb.st_size,		/* Size of file */
+		(long long)sb.st_size,		/* Size of file */
 		(u_long)sb.st_blksize,		/* Size of each block */
-		(u_long)sb.st_blocks,		/* Blocks used in file */
+		(unsigned long long)sb.st_blocks, /* Blocks used in file */
 		(long)	sb.st_atime,		/* Last-access time */
 		(long)	sb.st_mtime,		/* Last-modified time */
 		(long)	sb.st_ctime		/* Last-change time */

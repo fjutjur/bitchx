@@ -566,12 +566,7 @@ void add_userhost_to_chat(UserhostItem *stuff, char *nick, char *args)
 
 static void refileread_send_start(int s, DCC_int *n)
 {
-struct stat buf;
-	lseek(n->file, 0, SEEK_END);
-	/* get the size of our file to be resumed */
-	fstat(n->file, &buf);
 	n->transfer_orders.packet_id = DCC_PACKETID;
-	n->transfer_orders.byteoffset = buf.st_size;
 	n->transfer_orders.byteorder = byte_order_test();
 	put_it("%s", convert_output_format("$G %RDCC %YTelling uplink we want to start at%n: $0", "%s", ulongcomma(n->transfer_orders.byteoffset)));
 	send(s, (const char *)&n->transfer_orders, sizeof(struct transfer_struct), 0);
@@ -607,6 +602,26 @@ DCC_List		*new_i;
 		s = &new_i->sock;
 		new = (DCC_int *)s->info;
 
+		/* Check the full file position before storing the REGET wire offset. */
+		if (type == DCC_REFILEREAD)
+		{
+			off_t offset = lseek(new->file, 0, SEEK_END);
+
+			if (offset < 0 || (unsigned long long)offset > MAX_DCC_FILE_SIZE ||
+			    (new->filesize && offset > new->filesize))
+			{
+				close(new->file);
+				new->file = -1;
+				dcc_count--;
+				dcc_park(new, new_i);
+				put_it("%s", convert_output_format("$G %RDCC%n Invalid REGET offset for $0", "%s", filename));
+				from_server = ofs;
+				reset_display_target();
+				return NULL;
+			}
+			new->transfer_orders.byteoffset = (u_32int_t)offset;
+		}
+
 		if ((new_s = connect_by_number(inet_ntoa(new->remote), &new->remport, SERVICE_CLIENT, PROTOCOL_TCP, 0)) < 0
 		   )
 		{
@@ -640,7 +655,7 @@ DCC_List		*new_i;
 				int blah;
 				
 				if (type == DCC_FILEOFFER)
-					blah = do_hook(DCC_CONNECT_LIST,"%s %s %s %d %ld %s",
+					blah = do_hook(DCC_CONNECT_LIST,"%s %s %s %d %lu %s",
 						nick, dcc_types[type]->name, 
 						inet_ntoa(remaddr.sin_addr),
 						ntohs(remaddr.sin_port),(unsigned long)new->filesize, new->filename);
@@ -1229,7 +1244,7 @@ static int parse_offer_params(const struct dcc_offer *offer,
 {
 	/* strtoul() takes "-1" */
 	if (!dcc_is_number(offer->address, 0xffffffffUL) || !dcc_is_number(offer->port, 65535) ||
-	    (offer->size && *offer->size && !dcc_is_number(offer->size, 0xffffffffUL)))
+	    (offer->size && *offer->size && !dcc_is_number(offer->size, MAX_DCC_FILE_SIZE)))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n Handshake ignored because it is malformed", NULL, NULL));
 		return 0;
@@ -1541,7 +1556,7 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 			}
 #ifdef MIRC_BROKEN_DCC_RESUME
 			else if (S_ISREG(resume_sb.st_mode) && resume_sb.st_uid == getuid() &&
-			 resume_sb.st_nlink == 1 && resume_sb.st_size < n->filesize &&
+			 resume_sb.st_nlink == 1 && resume_sb.st_size >= 0 && resume_sb.st_size < n->filesize &&
 			 get_int_var(DCC_AUTORESUME_VAR))
 			{
 				put_it("%s", convert_output_format("$G %RDCC%n Warning: File $0 exists: trying to autoresume", "%s", fullname));
@@ -1570,11 +1585,11 @@ static void dcc_send_offer(const struct dcc_offer *offer, int server)
 
 	if (autoresume)
 	{
-		n->transfer_orders.byteoffset = resume_sb.st_size;
+		n->transfer_orders.byteoffset = (u_32int_t)resume_sb.st_size;
 		n->bytes_read = 0L;
 		new_d->sock.flags |= DCC_RESUME_REQ;
-		send_ctcp(CTCP_PRIVMSG, offer->nick, CTCP_DCC, "RESUME %s %d %ld", 
-			n->filename, n->remport, resume_sb.st_size);
+		send_ctcp(CTCP_PRIVMSG, offer->nick, CTCP_DCC, "RESUME %s %d %lld",
+			n->filename, n->remport, (long long)resume_sb.st_size);
 	}
 	if (autoget && !autoresume && fullname)
 	{
@@ -2203,7 +2218,7 @@ void start_dcc_send(int s)
 	errno = 0;
 	type_name = dcc_type_name(type, tdcc);
 	/* a DCC_CONNECT hook can close this DCC, which frees n */
-	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d %ld %s", nick, type_name,
+	show = do_hook(DCC_CONNECT_LIST, "%s %s %s %d %lu %s", nick, type_name,
 		inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port), (unsigned long)n->filesize, n->filename) && !dcc_quiet;
 	if (get_socketinfo(new_s) != n)
 	{
@@ -2212,10 +2227,15 @@ void start_dcc_send(int s)
 		return;
 	}
 	if (show)
+	{
+		char offset[32];
+
+		snprintf(offset, sizeof offset, "%lu", (unsigned long)n->transfer_orders.byteoffset);
 		put_it("%s", convert_output_format(fget_string_var(FORMAT_DCC_CONNECT_FSET),
-			"%s %s %s %s %s %d %d", update_clock(GET_TIME),
+			"%s %s %s %s %s %d %s", update_clock(GET_TIME),
 			type_name, nick, n->userhost?n->userhost:"u@h",
-			inet_ntoa(remaddr.sin_addr),ntohs(remaddr.sin_port),n->transfer_orders.byteoffset ));
+			inet_ntoa(remaddr.sin_addr), ntohs(remaddr.sin_port), offset));
+	}
 	/* a WINDOW hook on that line can close it too */
 	if (get_socketinfo(new_s) != n)
 	{
@@ -2282,8 +2302,8 @@ void real_file_send(char *nick, char *filename, char *port, int tdcc, unsigned l
 			if (!wild_match(c, dir->d_name))
 				continue;
 			malloc_sprintf(&filebuf, "%s/%s", path, dir->d_name);
-			stat(filebuf, &st);
-			if (S_ISDIR(st.st_mode))
+			if (stat(filebuf, &st) < 0 || S_ISDIR(st.st_mode) ||
+			    (unsigned long long)st.st_size > MAX_DCC_FILE_SIZE)
 			{
 				new_free(&filebuf);
 				continue;
@@ -2318,12 +2338,16 @@ void real_file_send(char *nick, char *filename, char *port, int tdcc, unsigned l
 		}
 		return;
 	}
-	if (access(FileBuf, R_OK))
+	if (access(FileBuf, R_OK) || stat(FileBuf, &st) < 0)
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n No such file $0 exists", "%s", FileBuf));
 		return;
 	}
-	stat(FileBuf, &st);
+	if ((unsigned long long)st.st_size > MAX_DCC_FILE_SIZE)
+	{
+		put_it("%s", convert_output_format("$G %RDCC%n File $0 is too large for DCC", "%s", FileBuf));
+		return;
+	}
 	if (S_ISDIR(st.st_mode))
 	{
 		put_it("%s", convert_output_format("$G %RDCC%n $0 is a directory", "%s", FileBuf));
@@ -3793,7 +3817,13 @@ void dcc_getfile_resume_start(char *nick, char *description, char *port, char *o
 	}
 	n->file = fd;
 	if (dcc_create(nick, description, NULL, 0, n->remport, DCC_FILEREAD, DCC_TWOCLIENTS|DCC_OFFER, start_dcc_get))
-		put_it("%s", convert_output_format("$G %RDCC%n RESUME of $0 at $1", "%s %l", n->filename, sb.st_size));
+	{
+		char position[32];
+
+		/* convert_output_format's %l goes through signed long. */
+		snprintf(position, sizeof position, "%lld", (long long)sb.st_size);
+		put_it("%s", convert_output_format("$G %RDCC%n RESUME of $0 at $1", "%s %s", n->filename, position));
+	}
 done:
 	new_free(&fullname);
 	new_free(&tmp);
@@ -3871,16 +3901,23 @@ int		blocksize = 0;
 			continue;
 		}
 
+		if (sb.st_size < 0 || sb.st_size >= n->filesize)
+		{
+			put_it("%s", convert_output_format("$G %RDCC%n Invalid RESUME offset for $0", "%s", fullname));
+			continue;
+		}
+
 		n->bytes_sent = 0L;
 		n->blocksize = dcc_clamp_blocksize(blocksize);
-		n->transfer_orders.byteoffset = sb.st_size;
+		n->transfer_orders.byteoffset = (u_32int_t)sb.st_size;
 
 		s->flags |= DCC_RESUME_REQ;
 
 		old_dp = doing_privmsg;	old_dn = doing_notice; old_dc = in_ctcp_flag;
 		/* Just in case we have to fool the protocol enforcement. */
 		doing_privmsg = doing_notice = in_ctcp_flag = 0;
-		send_ctcp(CTCP_PRIVMSG, nick, CTCP_DCC, "RESUME %s %d %ld", n->filename, n->remport, sb.st_size);
+		send_ctcp(CTCP_PRIVMSG, nick, CTCP_DCC, "RESUME %s %d %lld",
+			n->filename, n->remport, (long long)sb.st_size);
 		doing_privmsg = old_dp; doing_notice = old_dn; in_ctcp_flag = old_dc;
 
 	}
@@ -4164,7 +4201,7 @@ socklen_t len = sizeof(struct sockaddr_in);
 char tmp[BIG_BUFFER_SIZE+1];
 int data = -1, s1 = -1;
 char *p, *bufptr;
-off_t filesize = 0;
+unsigned long filesize = 0;
 char *filename = NULL;
 
 	if ((data = open_listen_port(s->is_read)) == -1)
@@ -4189,7 +4226,11 @@ char *filename = NULL;
 			if (p)
 			{
 				p++;
-				filesize = my_atol(p);
+				errno = 0;
+				filesize = strtoul(p, NULL, 10);
+				/* FTP reads to EOF even if the size won't fit in the status field. */
+				if (errno == ERANGE || filesize > MAX_DCC_FILE_SIZE)
+					filesize = 0;
 			}
 			break;
 		}
@@ -4347,41 +4388,48 @@ char *dir = NULL, *p;
 char *read_ncftp_config(char **hostname)
 {
 char *tmp, *file = NULL;
-char *buffer;
+char *buffer = NULL;
+size_t capacity = 0;
 char *dir = NULL;
-struct stat sb;
 FILE *f;
 	tmp = m_sprintf("~/.ncftp/bookmarks");
 	file = expand_twiddle(tmp);
-	if ((stat(file, &sb) != -1) && (f = fopen(file, "r")))
+	if (file && (f = fopen(file, "r")))
 	{
-		char *hst = NULL;
-		buffer = alloca(sb.st_size+1);
-		freadln(f, buffer, sb.st_size + 1);
-		while(!feof(f))
+		int header = 1;
+		ssize_t len;
+
+		/* Read one bookmark at a time, independent of the file size. */
+		while ((len = getline(&buffer, &capacity, f)) >= 0)
 		{
-			if ((freadln(f, buffer, sb.st_size + 1)))
+			char *hst = NULL;
+
+			while (len && (buffer[len - 1] == '\r' || buffer[len - 1] == '\n'))
+				buffer[--len] = 0;
+			if (*buffer == '#' || !*buffer)
+				continue;
+			if (header)
 			{
-				if (*buffer == '#')
-					continue;
-				dir = parse_ncftp(buffer, &hst);
-				if (hst)
-				{ 
-					if (!my_stricmp(hst, *hostname))
-						break;
-					else if (!my_stricmp(*hostname, buffer))
-					{
-						malloc_strcpy(hostname, hst);
-						break;
-					}
-				}
-				dir = NULL;
+				header = 0;
+				continue;
 			}
-		}		
+			dir = parse_ncftp(buffer, &hst);
+			if (hst && !my_stricmp(hst, *hostname))
+				break;
+			if (hst && !my_stricmp(*hostname, buffer))
+			{
+				malloc_strcpy(hostname, hst);
+				break;
+			}
+			dir = NULL;
+		}
 		fclose(f);
 	}
+	if (dir)
+		dir = m_strdup(dir);
+	free(buffer);
 	new_free(&tmp); new_free(&file);
-	return dir ? m_strdup(dir) : NULL;
+	return dir;
 }
 
 void dcc_ftpopen(char *command, char *args)

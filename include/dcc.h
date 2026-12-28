@@ -70,6 +70,8 @@ extern DCC_dllcommands *dcc_dllcommands;
 					 * as well as identify the resend
 					 * packet 
 					 */
+/* DCC_int.filesize and transfer_struct.byteoffset are 32-bit fields. */
+#define MAX_DCC_FILE_SIZE 0xffffffffUL
 #define MAX_DCC_BLOCK_SIZE 16384	/* 
 					 * this is really arbritrary value.
 					 * we can actually make this a lot

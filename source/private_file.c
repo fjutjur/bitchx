@@ -1,4 +1,5 @@
 /* Private settings, logs and DCC destinations. See COPYRIGHT. */
+#include "defs.h"
 #include <stdio.h>
 #include <errno.h>
 #include <fcntl.h>

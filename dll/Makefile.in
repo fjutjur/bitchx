@@ -170,7 +170,7 @@ Makefile: $(srcdir)/Makefile.in
 
 dummy:
 
-private_file.o: $(top_srcdir)/source/private_file.c $(top_srcdir)/include/private_file.h
+private_file.o: $(top_srcdir)/source/private_file.c $(topdir)/include/defs.h $(top_srcdir)/include/private_file.h
 	@case " $(PLUGINS) " in \
 	  *" abot "*|*" acro "*|*" fserv "*) \
 		$(CC) $(CPPFLAGS) $(SHLIB_CFLAGS) $(CFLAGS) -c $(top_srcdir)/source/private_file.c ;; \

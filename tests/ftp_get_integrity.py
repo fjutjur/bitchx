@@ -22,9 +22,10 @@ def wait_output(c, needle, timeout=8):
 class FtpServer(threading.Thread):
     """Just enough of an FTP server for one login and one RETR."""
 
-    def __init__(self, payload):
+    def __init__(self, payload, advertised_size=None):
         super().__init__(daemon=True)
         self.payload = payload
+        self.advertised_size = len(payload) if advertised_size is None else advertised_size
         self.listener = socket.socket()
         self.listener.bind(('127.0.0.1', 0))
         self.listener.listen(1)
@@ -68,7 +69,7 @@ class FtpServer(threading.Thread):
                 data = socket.create_connection(data_address, timeout=8)
                 name = line.split()[1]
                 control.sendall(b'150 Opening BINARY mode data connection for '
-                                + name + b' (%d bytes).\r\n' % len(self.payload))
+                                + name + b' (%d bytes).\r\n' % self.advertised_size)
                 data.sendall(self.payload)
                 data.shutdown(socket.SHUT_WR)
                 # The client closes the data connection when it is done
@@ -81,14 +82,14 @@ class FtpServer(threading.Thread):
                 return
 
 
-def check(name, fault=None):
+def check(name, fault=None, advertised_size=None):
     if fault:
         os.environ['BX_TEST_WRITE_FAULT'] = fault
         os.environ['LD_PRELOAD'] = os.environ['BX_TEST_PRELOAD']
     else:
         os.environ.pop('BX_TEST_WRITE_FAULT', None)
         os.environ.pop('LD_PRELOAD', None)
-    server = FtpServer(b'abc')
+    server = FtpServer(b'abc', advertised_size)
     server.start()
     c = Client()
     try:
@@ -183,6 +184,8 @@ def check_hook_reuse():
 
 
 check('ftp-normal.bin')
+# A size too large for the status display must still allow retrieval to EOF.
+check('ftp-large.bin', advertised_size=1 << 32)
 check('ftp-short.bin', fault='short')
 check('ftp-eintr.bin', fault='eintr')
 check('ftp-zero.bin', fault='zero')
