@@ -133,6 +133,7 @@ void add_last_type(LastMsg *array, int size, const char *from, const char *uh, c
 	BanList		*ban_is_on_channel(register char *, register ChannelList *);
 	BanList		*eban_is_on_channel(register char *, register ChannelList *);
 	void		check_orig_nick(char *);
+	void		schedule_orig_nick_retry(void);
 
 struct reslist;
 typedef void (*ResolveCallback)(struct reslist *);

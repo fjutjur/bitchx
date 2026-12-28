@@ -1169,7 +1169,17 @@ char *new_str;
 			send_to_server("KILL %s :%s", to, new_str);
 			break;
 		case KBOOT:
+		{
+			unsigned long stamp = server_connection_stamp(from_server);
+
+			if (!is_server_connected(from_server))
+				break;
 			userhostbase(to, userhost_ban, 1, "%s", get_current_channel_by_refnum(0));
+			/* A hook may have deleted the server. Never kick on the primary instead. */
+			if (!return_to_server(stamp))
+				break;
+		}
+		/* fall through */
 		case KICK:
 			send_to_server("KICK %s %s :%s", get_current_channel_by_refnum(0), to, new_str);
 			break;

@@ -1177,6 +1177,14 @@ char *curnick = get_server_nickname(server);
 	return 1;
 }
 
+void schedule_orig_nick_retry(void)
+{
+	int interval = get_int_var(ORIGNICK_TIME_VAR);
+
+	if (interval > 0 && get_server_orignick(from_server) && !timer_callback_exists(delay_gain_nick))
+		add_timer(0, empty_string, interval * 1000.0, 1, delay_gain_nick, NULL, NULL, -1, "orignick");
+}
+
 static void gain_nick (UserhostItem *stuff, char *nick, char *args)
 {
 int gotit = 0;
@@ -1188,8 +1196,8 @@ int old_serv = from_server;
 	old_serv = server;
 	if (stuff && stuff->nick && (!strcmp(stuff->user, "<UNKNOWN>") || !strcmp(stuff->host, "<UNKNOWN>")))
 		gotit = change_orig_nick(from_server);
-	if (!gotit && get_int_var(ORIGNICK_TIME_VAR) > 0 && !timer_callback_exists(delay_gain_nick))
-		add_timer(0, empty_string, get_int_var(ORIGNICK_TIME_VAR) * 1000, 1, delay_gain_nick, NULL, NULL, -1, "orignick");
+	if (!gotit)
+		schedule_orig_nick_retry();
 	from_server = old_serv;
 }
 
@@ -1243,9 +1251,20 @@ char *org_nick = get_server_orignick(from_server);
 			bitchsay("Already attempting that nick %s", nick);
 		else if ((nick = check_nickname(nick)))
 		{
+			unsigned long stamp = server_connection_stamp(from_server);
+
+			if (!stamp || !is_server_connected(from_server))
+			{
+				bitchsay("You are not connected to a server.");
+				return;
+			}
 			set_server_orignick(from_server, nick);
-			userhostbase(get_server_orignick(from_server), gain_nick, 1, "%d", from_server);
-			bitchsay("Trying to regain nick [%s] every %d seconds", get_server_orignick(from_server), get_int_var(ORIGNICK_TIME_VAR));
+			userhostbase(nick, gain_nick, 1, "%d", from_server);
+			if (!return_to_server(stamp))
+				return;
+			org_nick = get_server_orignick(from_server);
+			if (org_nick && !my_stricmp(nick, org_nick) && get_int_var(ORIGNICK_TIME_VAR) > 0)
+				bitchsay("Trying to regain nick [%s] every %d seconds", org_nick, get_int_var(ORIGNICK_TIME_VAR));
 		}
 		else
 			bitchsay("Nickname was bad.");
