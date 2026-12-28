@@ -1029,8 +1029,8 @@ static	void p_channel(char *from, char **ArgList)
 		}
 		else
 		{
-
-			if (current_window->refnum != (refnum = get_win_from_join_list(channel, from_server)))
+			refnum = get_win_from_join_list(channel, from_server);
+			if ((int)current_window->refnum != refnum)
 			{
 				switched = 1;
 				make_window_current(get_window_by_refnum(refnum));
@@ -1745,6 +1745,7 @@ static	void p_kick(char *from, char **ArgList)
 					break;
 				case 4:
 					do_newuser(NULL, random_str(2,9), NULL);
+					/* FALLTHROUGH */
 				case 5:
 				default:
 						send_to_server("NICK %s", random_str(3,9));
@@ -1950,7 +1951,7 @@ void parse_server(char *orig_line)
 		*comm;
 	int	numeric;
 	char	*line = NULL;
-	int	len = 0;
+	size_t	len = 0;
 	char	**ArgList;
 	char	copy[BIG_BUFFER_SIZE+1];
 	char	*TrueArgs[MAXPARA + 1] = {NULL};

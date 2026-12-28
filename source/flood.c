@@ -322,7 +322,7 @@ int BX_check_flooding(char *nick, enum flood_type type, char *line, char *channe
 	if (!flood_count || !flood_rate)
 		return 1;
 	tmp->cnt++;
-	if (tmp->cnt > flood_count)
+	if (flood_count > 0 && tmp->cnt > (unsigned long)flood_count)
 	{
 		int ret;
 		double diff = time_since(&tmp->start);
@@ -423,6 +423,7 @@ int BX_flood_prot(char *nick, char *userhost, enum flood_type flood_type, int ig
 		case CTCP_FLOOD:
 		case CTCP_ACTION_FLOOD:
 			check_ctcp_ban_flood(channel, nick);
+			/* FALLTHROUGH */
 		default:
 			if (get_int_var(FLOOD_KICK_VAR) && kick_on_flood && channel)
 			{

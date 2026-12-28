@@ -1440,6 +1440,7 @@ int	flag;
 					add_mode(channel, "o", 0, nick, NULL, get_int_var(NUM_OPMODES_VAR));
 				ThisNick->sent_deop++;
 				ThisNick->sent_deop_time = now;
+				/* FALLTHROUGH */
 			case 2:
 				if (flag != 1)
 					bitchsay("NetHack detected on %s by %s!%s", channel->channel, nick, ThisNick->host); 

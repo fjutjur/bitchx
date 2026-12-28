@@ -352,6 +352,7 @@ int BX_dgets (char *str, int des, int buffer, int buffersize, void *ssl_fd)
 						break;
 					}
 				}
+					/* FALLTHROUGH */
 				case 1:
 				{
 					errno = ECONNABORTED;

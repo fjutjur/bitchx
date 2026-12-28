@@ -1551,7 +1551,7 @@ extern	void	send_ctcp (int type, char *to, int datatag, char *format, ...)
 	if ((len = IRCD_BUFFER_SIZE - (12 + strlen(to))) < 0)
 		return;
 
-	if (len < strlen(ctcp_cmd[datatag].name) + 3)
+	if ((size_t)len < strlen(ctcp_cmd[datatag].name) + 3)
 		return;
 	
 	putbuf2 = alloca(len);

@@ -234,7 +234,11 @@ void	BX_close_server (int cs_index, char *message)
 			}
 			else
 #endif
-				write(server_list[cs_index].write, buffer, strlen(buffer));
+			{
+				/* QUIT is best effort. Close even after a short or failed write. */
+				ssize_t written = write(server_list[cs_index].write, buffer, strlen(buffer));
+				(void)written;
+			}
 		}
 	}
 #ifdef HAVE_LIBSSL
@@ -3717,6 +3721,7 @@ void BX_fudge_nickname(int servnum)
 {
 	char l_nickname[NICKNAME_LEN];
 	Server *s;
+	int nicklen;
 
 	/* use the server we were given; p_kill() set from_server to -1 */
 	if (servnum < 0 || servnum >= number_of_servers)
@@ -3753,9 +3758,9 @@ void BX_fudge_nickname(int servnum)
 	else
 		strlcpy(l_nickname, nickname, NICKNAME_LEN);
 
-
-	if (s->fudge_factor < strlen(l_nickname))
-		s->fudge_factor = strlen(l_nickname);
+	nicklen = strlen(l_nickname);
+	if (s->fudge_factor < nicklen)
+		s->fudge_factor = nicklen;
 	else
 	{
 		s->fudge_factor++;
@@ -3772,7 +3777,7 @@ void BX_fudge_nickname(int servnum)
 	 * Process of fudging a nickname:
 	 * If the nickname length is less then 9, add an underscore.
 	 */
-	if (strlen(l_nickname) < 9)
+	if (nicklen < 9)
 		strlcat(l_nickname, "_", NICKNAME_LEN);
 
 	/* 

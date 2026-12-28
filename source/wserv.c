@@ -131,9 +131,10 @@ static int write_all(int fd, const char *buf, int len)
 
 static void sigint_handler(int value)
 {
-	/* send a ^C */
+	/* Send ^C once. Do not retry from the signal handler. */
 	static const char ctrl_c = 3;
-	write(sock, &ctrl_c, 1);
+	ssize_t written = write(sock, &ctrl_c, 1);
+	(void)written;
 }
 
 static void my_exit(int value)
