@@ -289,7 +289,9 @@ UserList *user = NULL;
 			}
 		}
 	}		
-	if (tmp && tmp->max_idle && tmp->check_idle)
+	/* A send hook may have run /ADDIDLE while this timer was off the list. */
+	if (tmp && tmp->max_idle && tmp->check_idle &&
+	    !channel_timer_exists(timer_idlekick, from_server, channel))
 		add_timer(0, empty_string, get_int_var(IDLE_CHECK_VAR) * 1000, 1, timer_idlekick, channel, NULL, current_window->refnum, "idle-kick");
 	else
 		new_free(&channel);
@@ -340,7 +342,8 @@ BUILT_IN_COMMAND(addidle)
 				tmp->max_idle = new->max_idle;
 				tmp->check_idle = new->check_idle;
 				/* the timer owns its argument; timer_idlekick() frees it */
-				add_timer(0, empty_string, get_int_var(IDLE_CHECK_VAR) * 1000, 1, timer_idlekick, m_strdup(channel), NULL, current_window->refnum, "idle-check");
+				if (!channel_timer_exists(timer_idlekick, from_server, channel))
+					add_timer(0, empty_string, get_int_var(IDLE_CHECK_VAR) * 1000, 1, timer_idlekick, m_strdup(channel), NULL, current_window->refnum, "idle-check");
 			}
 		}
 		new_free(&channel);

@@ -17,5 +17,6 @@ void TimerTimeout(struct timeval *wake_time);
 char		*tcl_add_timer (TimerList **, long, char *, unsigned long);
 int 		tcl_remove_timer (TimerList **, unsigned long);
 int		timer_callback_exists(void *);
+int		channel_timer_exists(int (*)(void *, char *), int, const char *);
 
 #endif /* TIMER_H_ */
