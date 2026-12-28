@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Window levels across two windows, on a full-screen client.
+"""Window levels and the levels of lastlog lines, on a full-screen client.
 
 Usage: python3 tests/window_levels.py /absolute/path/to/BitchX
 Disconnected (-N) and on a pseudo-terminal: a dumb client has only one
@@ -11,6 +11,12 @@ the other windows of the server.  Without them, levels that a script
 wrote with bits 32 and up of their own are kept where they were cleared,
 and a window keeping DEBUG loses it whole.  Each case gives the result
 before the change in its comment.
+
+$line(N -LEVEL) used the level bits of a line as an index into the table
+of level names.  It gave the wrong name for the first levels, read past
+the table for the others and crashed on DEBUG.  /XECHO -LEVEL DEBUG also
+set bits 32 to 63 of the message level, so a window logging only such
+bits took the line.
 """
 import os
 from pathlib import Path
@@ -28,6 +34,8 @@ import unittest
 from compat import long_bits, report
 
 BINARY = str(Path(sys.argv.pop(1)).resolve())
+WIDE = long_bits(BINARY) > 32
+wide_only = unittest.skipUnless(WIDE, "long is 32 bits")
 
 
 class WindowLevels(unittest.TestCase):
@@ -81,6 +89,7 @@ class WindowLevels(unittest.TestCase):
             self.assertNotIn(b"ERROR: AddressSanitizer", output)
             return results
 
+    @wide_only
     def test_debug_to_other_window(self):
         # Window 2 holds 4294967296; window 1 is given DEBUG.  Window 2
         # was cleared to 0 (NONE); it now keeps its bit 32, which has no
@@ -95,6 +104,7 @@ class WindowLevels(unittest.TestCase):
         self.assertEqual(got, {"SET": "4294967296", "W1": "2147483648",
                                "W2": "4294967296", "N2": "<>"})
 
+    @wide_only
     def test_add_debug_to_wide_level(self):
         # +DEBUG on a window holding 4294967296 set every bit from 31 up
         # (18446744071562067968); it now adds bit 31 alone.
@@ -105,6 +115,7 @@ class WindowLevels(unittest.TestCase):
             "@write($fd N1 <$winlevel(1)>)"])
         self.assertEqual(got, {"SET": "4294967296", "W1": "6442450944", "N1": "<DEBUG>"})
 
+    @wide_only
     def test_other_window_takes_debug(self):
         # Window 1 has DEBUG; 2147483648 (DEBUG) is written to window 2 and
         # MSGS added there.  Window 1 lost bit 31 but kept bits 32 to 63
@@ -121,11 +132,48 @@ class WindowLevels(unittest.TestCase):
         self.assertEqual(got, {"SET": "2147483648", "W1": "0", "N1": "<NONE>",
                                "W2": "2147483652", "N2": "<MSGS DEBUG>"})
 
+    def check_line_levels(self, *levels):
+        """Log a line at each level; $line() must name that level."""
+        # ALL leaves DEBUG out.
+        lines = ["window lastlog_level all,debug"]
+        for number, level in enumerate(levels):
+            lines += [f"xecho -level {level} text{number}",
+                      f"@write($fd L{number} <$line(1 -LEVEL)>)"]
+        self.assertEqual(self.run_script(lines),
+                         {f"L{number}": f"<text{number} {level.replace(',', ' ')}>"
+                          for number, level in enumerate(levels)})
+
+    def test_line_level_low(self):
+        # Gave PUBLIC, MSGS and WALLS, and for the two together NOTES.
+        self.check_line_levels("CRAP", "PUBLIC", "MSGS", "PUBLIC,MSGS")
+
+    def test_line_level_wallops(self):
+        # Index 32, the first past the table.
+        self.check_line_levels("WALLOPS")
+
+    def test_line_level_snotes(self):
+        # Index 256.
+        self.check_line_levels("SNOTES")
+
+    def test_line_level_debug(self):
+        # Index -2147483648: the client crashed.
+        self.check_line_levels("DEBUG")
+
+    @wide_only
+    def test_debug_not_logged_by_wide_level(self):
+        # The window logs bit 32 only.  It took the DEBUG line.
+        got = self.run_script([
+            "window lastlog_level all,debug",
+            "xecho -level debug before",
+            "@write($fd SET $WINDOW()->LASTLOG_LEVEL[4294967296])",
+            "xecho -level debug after",
+            "@write($fd LINE <$line(1)>)"])
+        self.assertEqual(got, {"SET": "4294967296", "LINE": "<before>"})
+
 
 if __name__ == "__main__":
     # Where long is 32 bits a level has no bits 32 and up.  Say so where
     # run.sh counts it, or a strict run would pass without these cases.
-    if long_bits(BINARY) == 32:
-        report("SKIP", "3 cases: long is 32 bits, a level has no bits 32 and up")
-        sys.exit(77)
+    if not WIDE:
+        report("SKIP", "4 cases: long is 32 bits, a level has no bits 32 and up")
     unittest.main(verbosity=2)

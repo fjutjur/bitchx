@@ -4054,7 +4054,7 @@ char *convert_output_format_raw(const char *format, const char *str, va_list arg
 	char *copy = NULL;
 	char *tmpc = NULL;
 	const char *p;
-	int old_who_level = who_level;
+	unsigned long old_who_level = who_level;
 	int bold = 0;
 	int arg_flags;
 	int do_timestamp = get_int_var(TIMESTAMP_VAR);

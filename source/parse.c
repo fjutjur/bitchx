@@ -436,7 +436,7 @@ static	void p_wallops(char *from, char **ArgList)
 	if (from_server || check_flooding(from, WALLOP_FLOOD,line, NULL))
 	{
 		/* The old server check, don't use the whois stuff for servers */
-		int	level;
+		unsigned long	level;
 		switch (check_ignore(from, FromUserHost, NULL, IGNORE_WALLOPS, NULL))
 		{
 		case (IGNORED):
@@ -464,7 +464,7 @@ static	void p_wallops(char *from, char **ArgList)
 
 static void p_privmsg(char *from, char **Args)
 {
-	int level;
+	unsigned long level;
 	int list_type;
 	int flood_type;
 	int log_type;
