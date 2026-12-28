@@ -28,11 +28,9 @@ def prepare(home):
     for name in ("logger.bx", "query.bx", "bxtcl.tcl"):
         (home / name).write_bytes((scripts / name).read_bytes())
 
-    # logger.bx initializes logprivate but the MSG hook tests logmessages.
     (home / "smoke.bx").write_text("""set AUTO_RECONNECT OFF
 load logger.bx
 logconf a yes
-logconf c yes
 load query.bx
 window new
 query Lina
@@ -114,6 +112,16 @@ def exercise(master, listener, output):
                      b":Lina!u@h JOIN :#classic\r\n"
                      b":Lina!u@h PRIVMSG #classic :public " + art + b"\r\n"
                      b":Lina!u@h PRIVMSG bxreview :private note\r\n"
+                     b"PING :default\r\n")
+        wait_line(b"PONG default")
+        os.write(master, b"/logconf c no\n/quote PING :disabled\n")
+        wait_line(b"PING :disabled")
+        peer.sendall(b":Lina!u@h PRIVMSG bxreview :skip this\r\n"
+                     b"PING :skipped\r\n")
+        wait_line(b"PONG skipped")
+        os.write(master, b"/logconf c yes\n/quote PING :enabled\n")
+        wait_line(b"PING :enabled")
+        peer.sendall(b":Lina!u@h PRIVMSG bxreview :log again\r\n"
                      b":Lina!u@h NICK :Liv\r\n"
                      b"PING :processed\r\n")
         wait_line(b"PONG processed")
@@ -170,9 +178,12 @@ with tempfile.TemporaryDirectory(prefix="bx-classic-") as tmp, socket.socket() a
         if marker not in plain:
             raise AssertionError(("missing PTY output", marker, plain[-1500:]))
     logs = home / ".BitchX/logs"
-    for name, message in (("#classic.log", b"public " + art), ("lina.log", b"private note")):
-        data = (logs / name).read_bytes()
-        if b"<Lina> " + message + b"\n" not in data:
-            raise AssertionError((name, data))
+    public = (logs / "#classic.log").read_bytes()
+    if b"<Lina> public " + art + b"\n" not in public:
+        raise AssertionError(("#classic.log", public))
+    private = (logs / "lina.log").read_bytes()
+    if (b"<Lina> private note\n" not in private or b"skip this" in private
+            or b"<Lina> log again\n" not in private):
+        raise AssertionError(("lina.log", private))
 
 print("PASS logger.bx, query.bx, CP437" + (", bxtcl.tcl" if tcl else " (without Tcl)"))

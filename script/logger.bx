@@ -16,7 +16,7 @@ if (fexist($log.config.file) == -1) {
    xecho -b Config file, $log.config.file, not found... Using default values.  Type /logconf to configure!
    @ logdir = [~/.BitchX/logs];@ logdate = [%m-%d-%y/%H:%M];@ logdir.channels = [$logdir/channels]
    @ logdir.messages = [$logdir/messages];@ logdir.notices = [$logdir/notices];@ logdir.ctcp = [$logdir/ctcp]
-   @ logdir.dcc = [$logdir/dcc];@ logpublic = 1;@ logprivate = 1;@ lognotices = 1;@ logdccs = 1;@ logctcps = 1
+   @ logdir.dcc = [$logdir/dcc];@ logpublic = 1;@ logmessages = 1;@ lognotices = 1;@ logdccs = 1;@ logctcps = 1
    }{load $log.config.file}
 
 alias _logger {
