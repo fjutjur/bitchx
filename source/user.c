@@ -474,7 +474,15 @@ unsigned long hvalue = -1;
 			{
 				/* end of current list */
 				*location = &UserListByChannel_Table[0];
+				hvalue = 0;
 				*size = USERCHAN_HASHSIZE;
+			}
+			else if (*size == USERCHAN_HASHSIZE && hvalue >= USERCHAN_HASHSIZE)
+			{
+				/* that was the last bucket of the last table */
+				*location = NULL;
+				*size = -1;
+				return user_list;
 			}
 			while (((UserList *)((HashEntry *)*location)[hvalue].list) == NULL)
 			{
