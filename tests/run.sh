@@ -217,6 +217,7 @@ if printf '%s\n' "$macros" | grep -q '^#define NON_BLOCKING_CONNECTS'; then
         run_cases run nonblocking_runtime.py --without-ssl
     fi
 fi
+run python3 tests/classic_scripts_cp437.py "$client"
 # Only IPv6 builds resolve a server name to more than one address.
 if printf '%s\n' "$macros" | grep -q '^#define IPV6'; then
     run_alone sh tests/connect_fallback.sh
