@@ -212,6 +212,9 @@ for layout and colour.  The test does not compare individual colours.
  - timer_callback_args covers internal timers that own their argument:
    /ADDIDLE on a channel that is joined and on one that is not, and the
    delayed checks of two listed users after a join.
+ - exec_args: /EXEC -DIRECT and -START pass on every argument, with counts
+   around the sizes at which the argument array grows.  A write past the
+   array shows only in an AddressSanitizer build.
  - load_path checks bare and explicit script names, personal directory
    precedence and an IRCPATH override.  It loads compressed scripts and
    checks that missing ones do not read the client's standard input.

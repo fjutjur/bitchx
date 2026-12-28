@@ -168,6 +168,7 @@ if grep -q '^#define IPV6 1' "$defs"; then
     run sh tests/proc_net_addresses.sh
 fi
 run python3 tests/exec_write_hook.py "$client"
+run python3 tests/exec_args.py "$client"
 run python3 tests/botlink_args.py "$client"
 run sh tests/format_table.sh
 run python3 tests/format_args.py "$client"
