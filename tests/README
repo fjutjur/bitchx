@@ -197,6 +197,9 @@ for layout and colour.  The test does not compare individual colours.
  - who_parse_cleanup: a /WHO refused for a missing option argument sends
    nothing and frees what it had stored.  It repeats each refused
    command and limits the growth of the client.
+ - cset_teardown: /DUMP CSETS frees the CHANNEL_LOG_LEVEL of the channel
+   settings it drops, the default as well as one set by /CSET, and brings
+   the default back.  It limits the growth of the client in the same way.
  - alist_resize_bounds: variables and aliases added, replaced and removed
    in many orders are all listed, sorted, and keep their values.
  - purge_cache: /PURGE before the first variable lookup, and of

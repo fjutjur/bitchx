@@ -585,6 +585,7 @@ void remove_csets_for_channel(CSetList *tmp)
 	new_free(&tmp->channel);
 	new_free(&tmp->channel_log_file);
 	new_free(&tmp->chanmode);
+	new_free(&tmp->log_level);
 	new_free(&tmp);
 }
 
