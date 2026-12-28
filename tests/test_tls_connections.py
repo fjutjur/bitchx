@@ -540,7 +540,8 @@ commonName=supplied
         expired_pem = expired_pem[expired_pem.index("-----BEGIN CERTIFICATE-----"):]
         expired_fp = hashlib.sha256(ssl.PEM_cert_to_DER_cert(expired_pem)).hexdigest()
         shown_fp = ":".join(expired_fp[i:i + 2] for i in range(0, 64, 2)).upper()
-        for trust, reason in ((cert, b": certificate has expired"), (None, b" (also expired)")):
+        expiry_cases = ((cert, b": certificate has expired"), (None, b" (also expired)"))
+        for trust, reason in expiry_cases:
             p = Peer(expired_ctx)
             port = p.port
             c = Client(home, cert=trust)
@@ -570,6 +571,22 @@ commonName=supplied
             p.close()
             pins.unlink()
         print("PASS expired certificates cannot use first-use acceptance; their refusal names /TLS PIN, which connects")
+
+        # A different saved pin must not hide the expired certificate's dates.
+        for trust, reason in expiry_cases:
+            p = Peer(expired_ctx)
+            pins.write_text(f"127.0.0.1 {p.port} {fingerprint}\n")
+            c = Client(home, cert=trust)
+            c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
+            c.wait(f"TLS: refusing 127.0.0.1:{p.port}: the certificate does not match the pinned fingerprint".encode())
+            c.stop()
+            p.close()
+            assert not p.data, p.data
+            refusal = bytes(c.output)
+            assert reason in refusal, refusal
+            assert b"/TLS ACCEPT" not in refusal, refusal
+            pins.unlink()
+        print("PASS pin mismatch also reports expiry without offering /TLS ACCEPT")
 
         # Two pending requests for the same host must not select each other.
         # Keep fingerprint PIN coverage too; it shares the editor with ACCEPT.

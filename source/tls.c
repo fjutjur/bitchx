@@ -1221,6 +1221,8 @@ int tls_verify_peer(SSL *ssl, const char *host, int port)
 		case -1:
 			say("TLS: refusing %s:%d: the certificate does not match the pinned fingerprint in %s", host, port, path);
 			say("TLS: fingerprint %s", fps);
+			if (dated)
+				say("TLS: certificate verification: %s%s", X509_verify_cert_error_string(vr), also);
 			say("TLS: the server may have changed its certificate, or someone may be intercepting the connection");
 			say("TLS: check the new fingerprint with a source you trust before you change the pin:");
 			say("TLS: /TLS PIN %s <fingerprint> adds it, /TLS UNPIN %s <old fingerprint> removes the old one", hp, hp);
