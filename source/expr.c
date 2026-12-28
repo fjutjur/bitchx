@@ -1380,9 +1380,10 @@ char	*BX_expand_alias	(const char *string, const char *args, int *args_flag, cha
 }
 
 
-extern char *call_structure_internal(char *, const char *, char *, char *);
+extern char *after_structure_selector(char *, char *);
+extern char *call_structure_internal(char *, char *, char *, char *);
 
-char *call_structure(char *name, const char *args, int *args_flag, char *rest, char *rest1)
+char *call_structure(char *name, const char *args, int *args_flag, char *member, char *next)
 {
 	char *ret = NULL, *tmp = NULL;
 	char	*lparen, *rparen;
@@ -1402,8 +1403,8 @@ char *call_structure(char *name, const char *args, int *args_flag, char *rest, c
 	tmp = expand_alias(lparen, args, args_flag, NULL);
 
 	if ((internal_debug & DEBUG_STRUCTURES) && !in_debug_yell)	
-		debugyell("%s->%s %d", name, rest, *args_flag);
-	ret = call_structure_internal(name, tmp ? tmp : "0", rest, rest1);
+		debugyell("%s->%s %d", name, member, *args_flag);
+	ret = call_structure_internal(name, tmp ? tmp : "0", member, next);
 	new_free(&tmp);
 	/* The lookup's result is malloced or NULL: hand it on, not a copy. */
 	return ret ? ret : m_strdup(empty_string);
@@ -1714,43 +1715,34 @@ register unsigned char	c;
 			 */
 			else
 			{
-			    char  *rest, d = 0;
-			    char  *rest1 = NULL;
-			    int	  function_call = 0;
-			    int   struct_call = 0;
-			    
+			    char  *rest, d;
+			    int   function_call = 0;
+
 			    rest = after_expando(ptr, 0, &function_call);
-			    if (*rest)
-			    {
-				d = *rest;
+			    d = *rest;
+			    if (d)
 				*rest = 0;
-			    }
-			    if ((d == '-') && *(rest + 1) == '>')
+			    if (d == '-' && rest[1] == '>')
 			    {
-				struct_call = 1;
-				rest = rest + 2;
-				function_call = 0;
-				d = 0;
-			    }
-			    
-			    if (function_call)
-				tmp = call_function(ptr, args, args_flag);
-			    else if (struct_call)
-			    {
-				rest1 = after_expando(rest, 0, &function_call);
-				if (*rest1)
+				char *member = rest + 2;
+				char *next = NULL;
+
+				/* Only an adjacent -> continues the lookup.  Leave
+				 * rest on the delimiter for expand_alias to resume. */
+				rest = after_expando(member, 0, &function_call);
+				if (*rest == '-' && rest[1] == '>')
 				{
-				    d = *rest1;
-				    if  (*rest1)
-				    {
-				    	*rest1 = 0;
-				     	rest1++;
-				    }
+				    *rest = 0;
+				    next = rest + 2;
+				    rest = after_structure_selector(member, next);
 				}
-			        tmp = call_structure(ptr, args, args_flag, rest, rest1);
-				if ((d == '-') && (*rest1 == '>'))
-					rest1 = strchr(rest1, ' '), d =  0;
+				d = *rest;
+				if (d)
+				    *rest = 0;
+				tmp = call_structure(ptr, args, args_flag, member, next);
 			    }
+			    else if (function_call)
+				tmp = call_function(ptr, args, args_flag);
 			    else
 				tmp = get_variable_with_args(ptr, args, args_flag);
 
@@ -1759,13 +1751,6 @@ register unsigned char	c;
 			    TruncateAndQuote(buffer, tmp, length, quote_em, pad_char);
 			    new_free(&tmp);
 
-			    if (struct_call)
-			    {
-			    	if (d)
-			    		rest = rest1 - 1;
-				else
-				    	rest = rest1;
-			    }
 			    if (d)
 				*rest = d;
 			    return(rest);
