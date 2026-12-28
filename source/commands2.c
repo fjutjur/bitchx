@@ -1208,8 +1208,8 @@ char *nick = get_server_orignick(from_server);
 		nick = get_server_orignick(0);
 	if (nick)
 		userhostbase(nick, gain_nick, 1, "%d", from_server);
-	arg = NULL;
-	sub = NULL;
+	(void)arg;
+	(void)sub;
 	return 0;
 }
 

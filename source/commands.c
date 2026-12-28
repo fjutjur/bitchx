@@ -3762,10 +3762,10 @@ void BX_send_text(const char *nick_list, const char *text, unsigned flags)
 	        
 	struct target_type target[4] = 
 	{	
-		{NULL, SEND_MSG_LIST,     "PRIVMSG", LOG_MSG, NULL, NULL },
-		{NULL, SEND_PUBLIC_LIST,  "PRIVMSG", LOG_PUBLIC, NULL, NULL },
-		{NULL, SEND_NOTICE_LIST,  "NOTICE",  LOG_NOTICE, NULL, NULL }, 
-		{NULL, SEND_NOTICE_LIST,  "NOTICE",  LOG_NOTICE, NULL, NULL }
+		{NULL, SEND_MSG_LIST,     "PRIVMSG", LOG_MSG, NULL, NULL, NULL },
+		{NULL, SEND_PUBLIC_LIST,  "PRIVMSG", LOG_PUBLIC, NULL, NULL, NULL },
+		{NULL, SEND_NOTICE_LIST,  "NOTICE",  LOG_NOTICE, NULL, NULL, NULL },
+		{NULL, SEND_NOTICE_LIST,  "NOTICE",  LOG_NOTICE, NULL, NULL, NULL }
 	};
 
 	target[0].output = fget_string_var(FORMAT_SEND_MSG_FSET);
@@ -3885,8 +3885,8 @@ void BX_send_text(const char *nick_list, const char *text, unsigned flags)
 		else
 			is_current = 1;
 
-		if (!(flags & STXT_QUIET) && (blah_hook = do_hook(target[i].hook_type, "%s %s", target[i].nick_list, text)))
-			;
+		if (!(flags & STXT_QUIET))
+			blah_hook = do_hook(target[i].hook_type, "%s %s", target[i].nick_list, text);
 		/* supposedly if this is called before the do_hook
 		 * it can cause a problem with scripts.
 		 */
@@ -3900,7 +3900,7 @@ void BX_send_text(const char *nick_list, const char *text, unsigned flags)
 		if (chan)
 			add_to_log(chan->msglog_fp, now, s, logfile_line_mangler);
 
-		if ((i == 0))
+		if (i == 0)
 		{
 			set_server_sent_nick(from_server, target[0].nick_list);
 			set_server_sent_body(from_server, text);
@@ -4349,8 +4349,8 @@ void BX_parse_line (const char *name, char *org_line, const char *args, int hist
 int BX_parse_command(char *line, int hist_flag, char *sub_args)
 {
 	static unsigned int level = 0;
-	unsigned int display,
-		old_display_var;
+	unsigned int display;
+	int old_display_var;
 	const char *cmdchars = get_string_var(CMDCHARS_VAR);
 	const char *com;
 	char *this_cmd = NULL;
@@ -4372,7 +4372,7 @@ int BX_parse_command(char *line, int hist_flag, char *sub_args)
 	set_current_command(this_cmd);
 	add_to_hist = 1;
 	display = window_display;
-	old_display_var = (unsigned) get_int_var(DISPLAY_VAR);
+	old_display_var = get_int_var(DISPLAY_VAR);
 	for ( ;*line;line++)
 	{
 		if (*line == '^' && (!hist_flag || cmdchar_used))
@@ -4619,7 +4619,7 @@ struct load_info
 	int	line;
 	int	start_line;
 	int	savefile;	/* see is_savefile() */
-} load_level[MAX_LOAD_DEPTH] = {{ NULL, 0 }};
+} load_level[MAX_LOAD_DEPTH] = {{ NULL, 0, 0, 0 }};
 
 void dump_load_stack (int onelevel)
 {

@@ -1611,7 +1611,7 @@ void cdcc_timer_offer(void)
 static void add_note1(unsigned long pnum, char *note)
 {
 pack *this_pack = NULL;
-int i;
+unsigned long i;
 	if (pnum && note)
 	{
 		for (i = 1, this_pack = offerlist; this_pack; this_pack = this_pack->next, i++)
@@ -1635,7 +1635,7 @@ int i;
 static void add_describe(unsigned long pnum, char *describe)
 {
 pack *this_pack = NULL;
-int i;
+unsigned long i;
 	if (pnum && describe)
 	{
 		for (i = 1, this_pack = offerlist; this_pack; this_pack = this_pack->next, i++)
@@ -1808,7 +1808,7 @@ int old_window_display = window_display;
 static void add_password(unsigned long pnum, char *password)
 {
 pack *this_pack = NULL;
-int i;
+unsigned long i;
 	if (pnum && password)
 	{
 		for (i = 1, this_pack = offerlist; this_pack; this_pack = this_pack->next, i++)

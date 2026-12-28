@@ -975,7 +975,7 @@ void do_stack_set(int type, char *args)
 				aptr->set->string = m_strdup(irc_variable[var_index].string);
 			aptr->var_index = var_index;
 		}
-		else if ((cnt == 0))
+		else if (cnt == 0)
 			say("No such Set [%s]", args);
 		else
 			say("Set is ambiguous %s", args);
@@ -1046,8 +1046,7 @@ BUILT_IN_COMMAND(setcmd)
 	char	*var;
 	int	cnt = 0;
 	int	hook = 0;
-
-enum VAR_TYPES	var_index = 0;
+	int	var_index = 0;
 
 	IrcVariableDll *dll = NULL;
 
@@ -1084,7 +1083,7 @@ enum VAR_TYPES	var_index = 0;
 #endif
 		{
 			upper(var);
-			find_fixed_array_item (irc_variable, sizeof(IrcVariable), NUMBER_OF_VARIABLES, var, &cnt, (int *)&var_index);
+			find_fixed_array_item (irc_variable, sizeof(IrcVariable), NUMBER_OF_VARIABLES, var, &cnt, &var_index);
 		}
 
 		if (cnt == 1)
@@ -1158,7 +1157,6 @@ enum VAR_TYPES	var_index = 0;
 	}
 	else
         {
-		int var_index;
 		for (var_index = 0; var_index < NUMBER_OF_VARIABLES; var_index++)
 			set_var_value(var_index, empty_string);
 #ifdef WANT_DLL
