@@ -7,7 +7,8 @@ onto the stack on every pass, so a loop of a few hundred thousand passes
 overflowed an 8 MiB stack and killed the client.  The client runs here
 with a stack of at most 8 MiB.  Break, continue and return inside loops,
 nested loops and loops whose condition is false at the start must work
-as before.  /FOREACH catches break and continue like the other loops.
+as before.  Break and continue belong to the innermost loop, including
+when raised by a function in its condition or iteration step.
 """
 import resource
 import subprocess
@@ -122,6 +123,94 @@ class ScriptLoops(unittest.TestCase):
             "/eval alias lret {return 1};@ lcount = 0;@ lsum = 0;@ lafter = 0;"
             "while (lcount < 3) {@ lcount++;lret;@ lsum++};@ lafter = 1",
             "$lcount $lsum $lafter"), ["3", "3", "1"])
+
+    def test_repeat(self):
+        repeat = ("repeat 5 {@ lcount++;if (lcount == 2) {continue};"
+                  "if (lcount == 4) {break};@ lsum++}")
+        with self.subTest(context="top level"):
+            self.client.command("/eval @ lcount = 0;@ lsum = 0")
+            self.assertEqual(self.result(
+                "/" + repeat, "$lcount $lsum"), ["4", "2"])
+        with self.subTest(context="alias"):
+            self.assertEqual(self.result(
+                "/alias lrep {@ lcount = 0;@ lsum = 0;" + repeat +
+                ";return done}", "$lrep() $lcount $lsum"), ["done", "4", "2"])
+        with self.subTest(context="while"):
+            self.assertEqual(self.result(
+                "/eval @ lo = 0;@ lsum = 0;@ lafter = 0;while (lo < 3) {"
+                "@ lo++;@ lcount = 0;" + repeat + ";@ lafter++}",
+                "$lo $lsum $lafter"), ["3", "6", "3"])
+        self.assert_refused_outside()
+
+    def test_repeat_return(self):
+        self.assertEqual(self.result(
+            "/alias lrep {@ lcount = 0;@ lafter = 0;repeat (2 + 3) {"
+            "@ lcount++;if (lcount == 2) {return $lcount}};@ lafter = 1}",
+            "$lrep() $lcount $lafter"), ["2", "2", "0"])
+        self.assert_refused_outside()
+
+    def test_malformed_repeat(self):
+        self.assertEqual(self.result("/repeat (5 echo x", "done"), ["done"])
+        self.assertIn(b"Unmatched '('", self.client.output)
+        self.assert_balanced()
+
+    def assert_loop_counts(self, loop, calls, passes):
+        self.client.command(
+            "/eval @ lcalls = 0;@ lbody = 0;@ lend = 0;"
+            "@ lnext = 0;@ lfull = 0;" + loop)
+        # A stale break cuts this loop short, a stale continue
+        # skips the second statement on its first pass.
+        self.assertEqual(self.result(
+            "/while (lnext < 3) {@ lnext++;@ lfull++}",
+            "$lcalls $lbody $lend $lnext $lfull"),
+            [str(calls), str(passes), str(passes), "3", "3"])
+
+    def test_loop_initializer_exceptions(self):
+        # The REPEAT count and FOR initializer run in the enclosing WHILE.
+        # Bound it so a swallowed BREAK fails the test without hanging.
+        for action, calls in (("break", 1), ("continue", 3)):
+            self.client.command(
+                f"/alias lflag {{@ function_return = 3;{action}}}")
+            for loop in ("repeat (lflag()) {@ lbody++}",
+                         "repeat ([$lflag()]) {@ lbody++}",
+                         f"for ({action}, 0, @ li++) {{@ lbody++}}"):
+                with self.subTest(loop=loop, action=action):
+                    self.assert_loop_counts(
+                        f"while (lcalls < 3) {{@ lcalls++;{loop};@ lend++}}",
+                        calls, 0)
+        self.assert_refused_outside()
+
+    def test_condition_exceptions(self):
+        # Set the function result before BREAK or CONTINUE ends the alias.
+        # Break both on a terminating test and when another pass is due.
+        # Continue must honor both results in succession.
+        body = "{@ lbody++;@ lend++}"
+        for action, limit, calls in (("break", 1, 1), ("break", 2, 1),
+                                     ("continue", 2, 2)):
+            self.client.command(
+                "/alias lflag {@ lcalls++;@ function_return = lcalls < "
+                f"{limit};{action}}}")
+            # DO runs its body once before the first condition check.
+            for loop, passes in (
+                    (f"while (lflag()) {body}", calls - 1),
+                    (f"until (!lflag()) {body}", calls - 1),
+                    (f"do {body} while (lflag())", calls),
+                    (f"for (@ li = 0, lflag(), @ li++) {body}", calls - 1)):
+                with self.subTest(loop=loop, action=action, limit=limit):
+                    self.assert_loop_counts(loop, calls, passes)
+        self.assert_refused_outside()
+
+    def test_for_step_exceptions(self):
+        # BREAK must stop before another condition call. CONTINUE must
+        # let the next call run both statements, including the final test.
+        self.client.command("/alias lmore {@ lcalls++;@ function_return = li < 2}")
+        for action, calls, passes in (("break", 1, 1), ("continue", 3, 2)):
+            with self.subTest(action=action):
+                self.client.command(f"/alias lstep {{@ li++;{action}}}")
+                self.assert_loop_counts(
+                    "for (@ li = 0, lmore(), @ lstep()) {@ lbody++;@ lend++}",
+                    calls, passes)
+        self.assert_refused_outside()
 
     def test_foreach(self):
         # /FOREACH did not catch break and continue: alone it said it
