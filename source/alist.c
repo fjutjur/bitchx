@@ -36,6 +36,8 @@ u_32int_t	char_searches = 0;
 #define ARRAY_ITEM(array, loc) ((Array_item *) ((array) -> list [ (loc) ]))
 #define LARRAY_ITEM(array, loc) (((array) -> list [ (loc) ]))
 
+#define ARRAY_MIN_SIZE 6	/* Good size to start with */
+
 /* Function decls */
 static void check_array_size (Array *list);
 void move_array_items (Array *list, int start, int end, int dir);
@@ -65,7 +67,7 @@ Array_item *BX_add_to_array (Array *array, Array_item *item)
 			array->max--;
 		}
 		else
-			move_array_items(array, location, array->max, 1);
+			move_array_items(array, location, array->max - 1, 1);
 	}
 
 	array->list[location] = item;
@@ -100,7 +102,7 @@ Array_item *BX_array_pop (Array *array, int which)
 		return NULL;
 
 	ret = ARRAY_ITEM(array, which);
-	move_array_items(array, which + 1, array->max, -1);
+	move_array_items(array, which + 1, array->max - 1, -1);
 	array->max--;
 	return ret;
 }
@@ -119,7 +121,7 @@ Array_item *BX_remove_all_from_array (Array *array, char *name)
 		if (count == 0)
 			return NULL;
 		ret = ARRAY_ITEM(array, location);
-		move_array_items(array, location + 1, array->max, -1);
+		move_array_items(array, location + 1, array->max - 1, -1);
 		array->max--;
 		return ret;
 	}
@@ -136,14 +138,24 @@ Array_item *BX_array_lookup (Array *array, char *name, int wild, int delete)
 		return find_array_item(array, name, &count, &location);
 }
 
+/*
+ * Make room for one more item.  The array never gets smaller than
+ * ARRAY_MIN_SIZE: halved to one slot it would never grow again, and halved
+ * to none it would have no room for the item.
+ */
 static void check_array_size (Array *array)
 {
 	if (array->total_max == 0)
-		array->total_max = 6;		/* Good size to start with */
-	else if (array->max == array->total_max-1)
+		array->total_max = ARRAY_MIN_SIZE;
+	else if (array->max >= array->total_max - 1)
 		array->total_max *= 2;
-	else if (array->max * 3 < array->total_max)
+	else if (array->total_max > ARRAY_MIN_SIZE &&
+		 array->max * 3 < array->total_max)
+	{
 		array->total_max /= 2;
+		if (array->total_max < ARRAY_MIN_SIZE)
+			array->total_max = ARRAY_MIN_SIZE;
+	}
 	else
 		return;
 
@@ -154,7 +166,8 @@ static void check_array_size (Array *array)
 /*
  * Move ``start'' through ``end'' array elements ``dir'' places up
  * in the array.  If ``dir'' is negative, move them down in the array.
- * Fill in the vacated spots with NULLs.
+ * Fill in the vacated spots with NULLs.  ``end'' is the last item in use,
+ * not the free slot after it; with ``end'' = ``start'' - 1 nothing moves.
  */
 void move_array_items (Array *array, int start, int end, int dir)
 {
@@ -171,7 +184,7 @@ void move_array_items (Array *array, int start, int end, int dir)
 	{
 		for (i = start; i <= end; i++)
 			LARRAY_ITEM(array, i + dir) = ARRAY_ITEM(array, i);
-		for (i = end - dir + 1; i <= end; i++)
+		for (i = end + dir + 1; i <= end; i++)
 			LARRAY_ITEM(array, i) = NULL;
 	}
 }

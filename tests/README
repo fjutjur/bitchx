@@ -181,6 +181,8 @@ for layout and colour.  The test does not compare individual colours.
    and the masks built from it), checkpass and checkpass_ctcp (password
    checks when crypt() fails or a stored field is unusable), pass_change
    (change of a stored password).
+ - alist_resize_bounds: variables and aliases added, replaced and removed
+   in many orders are all listed, sorted, and keep their values.
  - Terminal output: xterm_title (control bytes in the terminal title),
    status_format_bounds (status formats that end inside a % sequence),
    dumb_output (control characters from the network in -d output),
