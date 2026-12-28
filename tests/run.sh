@@ -235,6 +235,7 @@ else
     run python3 tests/load_path.py "$client"
 fi
 run python3 tests/reload_passwords.py "$client"
+run python3 tests/timer_callback_args.py "$client"
 run python3 tests/dcc_downloads.py "$client"
 run sh tests/dcc_receive_integrity.sh "$client"
 run python3 tests/dcc_erase_hook.py "$client"

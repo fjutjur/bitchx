@@ -943,6 +943,7 @@ int delay_check_auto (char *channel)
 		{
 			malloc_sprintf(&buffer, "%s %s %s %d", channel, possible->nick, possible->host, from_server);
 			add_timer(0, empty_string, 3 * 1000, 1, real_check_auto, buffer, NULL, -1, "check-auto");
+			buffer = NULL;	/* the timer owns it now */
 		}
 	}
 	add_timer(0, empty_string, 5 * 1000, 1, delay_flush_all, m_sprintf("%s %d", channel, from_server), NULL, -1, "check-auto");
