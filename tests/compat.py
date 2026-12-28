@@ -16,6 +16,27 @@ import tempfile
 import time
 
 
+# These scripts still use assert. They import compat (sometimes through
+# network_regression) before consuming argv or starting a client. Restart
+# just these entry points with assertions enabled, including when -O came
+# from the environment. New checks should use unittest or require().
+if not __debug__ and sys.argv:
+    script = Path(sys.argv[0]).resolve()
+    if script.parent == Path(__file__).resolve().parent and script.name in {
+        "ban_masks.py", "display_c1.py", "first_connect_delay.py",
+        "install_rules.py", "no_server.py",
+    }:
+        env = os.environ.copy()
+        env.pop("PYTHONOPTIMIZE", None)
+        os.execve(sys.executable, [sys.executable, *sys.argv], env)
+
+
+def require(condition, message=None):
+    """Check a fixture expectation even when Python runs with -O."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def utf8_locale():
     """Name of a UTF-8 locale the C library accepts; C.UTF-8 is not universal."""
     saved = locale.setlocale(locale.LC_CTYPE)

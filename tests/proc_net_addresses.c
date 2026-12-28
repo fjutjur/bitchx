@@ -1,6 +1,7 @@
 /* add_addrs_proc_net() of commands.c against a made-up /proc/net/if_inet6.
  * Built with --wrap=fopen: the one path it opens is replaced by the file
  * named in BX_TEST_IF_INET6. */
+#undef NDEBUG
 #include "irc.h"
 #include "struct.h"
 #include "module.h"

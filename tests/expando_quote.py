@@ -44,7 +44,8 @@ STACK = 8 << 20
 BIG = 4500000
 WIDE = 5000000
 # The quoted text does not fit the stack.
-assert 2 * BIG > STACK and 2 * WIDE > STACK
+if not (2 * BIG > STACK and 2 * WIDE > STACK):
+    raise AssertionError
 
 
 def limit_stack():

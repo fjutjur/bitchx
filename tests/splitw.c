@@ -7,6 +7,7 @@
  * word_count() makes of the string.  Each input is an exact-size heap
  * copy, so that a read past its end is reported.
  */
+#undef NDEBUG
 #include "irc.h"
 #include "module.h"
 #include <assert.h>
@@ -58,7 +59,7 @@ static void done(char **words, char *copy)
 static void expect(const char *str, const char **want)
 {
 	char **words, *copy, *wc_copy = strdup(str);
-	int n, i;
+	int n, i, count;
 
 	n = split(str, &words, &copy);
 	for (i = 0; want[i]; i++)
@@ -67,7 +68,8 @@ static void expect(const char *str, const char **want)
 		assert(!strcmp(words[i], want[i]));
 	}
 	assert(i == n);
-	assert(BX_word_count(wc_copy) == n);
+	count = BX_word_count(wc_copy);
+	assert(count == n);
 	done(words, copy);
 	free(wc_copy);
 }
@@ -139,11 +141,14 @@ int main(void)
 	/* A long list grows the array past word_count()'s guess. */
 	{
 		char *many = malloc(5 * 2000 + 1), *p = many;
+		int count;
 
 		for (i = 0; i < 2000; i++)
 			p += sprintf(p, "\"x\"y ");
-		assert(BX_word_count(many) < 4000);
-		assert(split(many, &words, &copy) == 4000);
+		count = BX_word_count(many);
+		assert(count < 4000);
+		count = split(many, &words, &copy);
+		assert(count == 4000);
 		for (i = 0; i < 4000; i++)
 			assert(!strcmp(words[i], i % 2 ? "y" : "x"));
 		done(words, copy);

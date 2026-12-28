@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import listens_on, report
+from compat import listens_on, report, require
 
 
 parser = argparse.ArgumentParser()
@@ -74,7 +74,7 @@ class Server:
         """Answer every USERHOST request the client makes after registering."""
         time.sleep(0.5)
         count = bytes(self.data).count(b"USERHOST review")
-        assert count, "no USERHOST request"
+        require(count, "no USERHOST request")
         self.conn.sendall(b":test.local 302 review :review=+user@%s\r\n" % host.encode() * count)
 
     def requests(self, nick):
@@ -116,7 +116,8 @@ class Client:
     def wait(self, marker):
         wait_for(lambda: marker in self.output or self.proc.poll() is not None,
                  description=marker.decode())
-        assert marker in self.output, self.output[-4000:].decode(errors="replace")
+        if marker not in self.output:
+            raise AssertionError(self.output[-4000:].decode(errors="replace"))
 
     def close(self):
         if self.proc.poll() is None:
@@ -126,8 +127,8 @@ class Client:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()
-        assert b"ERROR: AddressSanitizer" not in self.output
-        assert b"runtime error:" not in self.output
+        require(b"ERROR: AddressSanitizer" not in self.output)
+        require(b"runtime error:" not in self.output)
 
 
 def session(home, family, target, options=()):
@@ -161,14 +162,14 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     client.send(f"/dcc send other {payload}")
     wait_for(lambda: len(server.requests("other")) == 2, description="repeated DCC SEND request")
     for kind, _, address, _ in server.requests("peer") + server.requests("other"):
-        assert int(address) == 0x7f000001, (kind, address)
+        require(int(address) == 0x7f000001, (kind, address))
     print("PASS IPv4 server connection: DCC offers its local address")
 
     # A repeated request names the port of the first, and that port is
     # the one the client listens on.
     for nick in ("peer", "other"):
         first, repeat = (int(request[3]) for request in server.requests(nick))
-        assert first == repeat, (nick, first, repeat)
+        require(first == repeat, (nick, first, repeat))
         socket.create_connection(("127.0.0.1", repeat), timeout=5).close()
     client.close()
     print("PASS a repeated DCC request carries the listening port of the first")
@@ -179,7 +180,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
         wait_for(lambda: client.output.count(b"No NAT address to offer " + nick.encode()) == count,
                  description=f"refusal {count} for {nick}")
         flushed(server, client, f"MARK-{nick.upper()}-{count}")
-        assert not server.requests(nick), server.requests(nick)
+        if server.requests(nick):
+            raise AssertionError(server.requests(nick))
 
     # NAT mode from -Z learns the address from the server's USERHOST reply.
     # Until that has come nothing is offered; then that address is.
@@ -190,7 +192,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     client.wait(b"using NAT address for DCC")
     client.send("/dcc chat late")
     wait_for(lambda: len(server.requests("late")) == 1, description="DCC CHAT after USERHOST")
-    assert int(server.requests("late")[0][2]) == 0xc0000209, server.requests("late")
+    if int(server.requests("late")[0][2]) != 0xc0000209:
+        raise AssertionError(server.requests("late"))
     # On another server that address is not known again until it answers.
     second = Server(socket.AF_INET)
     client.send(f"/server 127.0.0.1:{second.port}")
@@ -217,7 +220,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     client.send("/set NAT_ADDRESS 192.0.2.7")
     client.send("/dcc chat peer")
     wait_for(lambda: len(server.requests("peer")) == 1, description="DCC CHAT with NAT_ADDRESS")
-    assert int(server.requests("peer")[0][2]) == 0xc0000207, server.requests("peer")
+    if int(server.requests("peer")[0][2]) != 0xc0000207:
+        raise AssertionError(server.requests("peer"))
     print("PASS NAT_ADDRESS that is not an IPv4 address offers nothing")
 
     # Neither 0.0.0.0 nor 255.255.255.255 is an address to offer, whether
@@ -234,7 +238,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
         client2.send("/dcc chat peer")
         client2.wait(b"No IPv4 address to offer peer")
         flushed(other, client2, "MARK-GATEWAY")
-        assert not other.requests("peer"), (host, other.requests("peer"))
+        if other.requests("peer"):
+            raise AssertionError((host, other.requests("peer")))
         client2.close()
     print("PASS 0.0.0.0 and 255.255.255.255 are not offered")
 
@@ -246,8 +251,9 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     wait_for(lambda: client.output.count(b"No NAT address to offer peer") == 4,
              description="refused repeat")
     flushed(server, client, "MARK-REPEAT")
-    assert len(server.requests("peer")) == 1, server.requests("peer")
-    assert not listens_on(client.proc.pid, waiting), "the refused DCC is still listening"
+    if len(server.requests("peer")) != 1:
+        raise AssertionError(server.requests("peer"))
+    require(not listens_on(client.proc.pid, waiting), "the refused DCC is still listening")
     client.send("/set NAT_ADDRESS 192.0.2.7")
     client.send("/dcc chat peer")
     wait_for(lambda: len(server.requests("peer")) == 2, description="new DCC CHAT")
@@ -268,7 +274,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     client.send("/set NAT_ADDRESS 1.2.3")
     client.send("/dcc chat peer")
     client.wait(b"HOOK-RAN")
-    assert not listens_on(client.proc.pid, waiting), "the refused DCC is still listening"
+    require(not listens_on(client.proc.pid, waiting), "the refused DCC is still listening")
     client.send("/^on ^DCC_STAT * {echo DCC-NUMBER $0}")
     server.conn.sendall(b":other!u@h PRIVMSG review :\x01DCC SEND next.bin 2130706433 5000 1\x01\r\n")
     client.wait(b"next.bin")
@@ -276,7 +282,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
     client.send("/echo listed-next")
     client.wait(b"listed-next")
     numbers = re.findall(rb"DCC-NUMBER (-?\d+)", bytes(client.output))
-    assert numbers == [b"1"], (numbers, client.output[-3000:].decode(errors="replace"))
+    if numbers != [b"1"]:
+        raise AssertionError((numbers, client.output[-3000:].decode(errors="replace")))
     client.close()
     print("PASS a hook that closes the refused DCC leaves the others and the count alone")
 
@@ -297,7 +304,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
         wait_for(lambda: client.output.count(b"No IPv4 address to offer peer") == 2,
                  description="refused DCC SEND")
         flushed(server, client, "MARK-REFUSED")
-        assert b"DCC" not in server.data, bytes(server.data)
+        if b"DCC" in server.data:
+            raise AssertionError(bytes(server.data))
         print("PASS IPv6 server connection: DCC CHAT and SEND are refused, nothing is sent")
 
         # NAT_ADDRESS supplies one, for the request and for its repeat.
@@ -311,7 +319,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
         client.send(f"/dcc send other {payload}")
         wait_for(lambda: len(server.requests("other")) == 2, description="repeated DCC SEND")
         for kind, _, address, _ in server.requests("peer") + server.requests("other"):
-            assert int(address) == 0xc0000207, (kind, address)
+            require(int(address) == 0xc0000207, (kind, address))
         print("PASS IPv6 server connection: NAT_ADDRESS is offered, also when repeated")
 
         # With NAT_ADDRESS taken away again the waiting DCCs cannot be
@@ -323,6 +331,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-dcc-offer-") as td:
             client.wait(b"No IPv4 address to offer " + nick.encode())
             client.send(f"/echo closed-{nick}")
             client.wait(f"closed-{nick}".encode())
-            assert not listens_on(client.proc.pid, waiting), f"the refused DCC to {nick} is still listening"
+            if listens_on(client.proc.pid, waiting):
+                raise AssertionError(f"the refused DCC to {nick} is still listening")
         client.close()
         print("PASS IPv6 server connection: without NAT_ADDRESS a waiting DCC is closed on repeat")

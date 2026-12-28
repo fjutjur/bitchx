@@ -74,15 +74,21 @@ with tempfile.TemporaryDirectory(prefix="bx-write-") as tmp:
             run(home)
             saved = write(ctypes.byref(entry))
             if link == "regular":
-                assert saved == 1 and score.read_bytes() == b"Guest,42\n"
-                assert not abot.read_bytes() and fserv.read_bytes().startswith(b"fserv ")
-                assert b"check.mp3" in listing.read_bytes()
+                if not (saved == 1 and score.read_bytes() == b"Guest,42\n"):
+                    raise AssertionError
+                if abot.read_bytes() or not fserv.read_bytes().startswith(b"fserv "):
+                    raise AssertionError
+                if b"check.mp3" not in listing.read_bytes():
+                    raise AssertionError
                 for path in (abot, fserv, listing, score):
-                    assert stat.S_IMODE(path.stat().st_mode) == 0o600, path
+                    if stat.S_IMODE(path.stat().st_mode) != 0o600:
+                        raise AssertionError(path)
             else:
-                assert saved == 0
+                if saved != 0:
+                    raise AssertionError
                 for path in (abot, fserv, listing, score):
-                    assert path.read_bytes() == path.with_suffix("." + link).read_bytes() == seed
+                    if not (path.read_bytes() == path.with_suffix("." + link).read_bytes() == seed):
+                        raise AssertionError
     finally:
         os.chdir(old)
 print("PASS abot, acro and fserv private writes and link refusal")

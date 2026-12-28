@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 
-from compat import client_preload, compiler, own_port, preload_libs, report
+from compat import client_preload, compiler, own_port, preload_libs, report, require
 
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=lambda s: str(Path(s).resolve()))
@@ -77,7 +77,7 @@ class Peer:
     def close(self):
         self.sock.close()
         self.worker.join(7)
-        assert not self.worker.is_alive(), "test peer did not terminate"
+        require(not self.worker.is_alive(), "test peer did not terminate")
 
 
 def only_offer(c, line):
@@ -88,8 +88,8 @@ def only_offer(c, line):
     c.send("/echo offer-check-done")
     c.wait(b"offer-check-done")
     offers = [l.rstrip(b"\r") for l in bytes(c.output).split(b"\n") if b"/TLS ACCEPT" in l]
-    assert len(offers) == 1 and offers[0].count(b"/TLS ACCEPT") == 1, offers
-    assert offers[0].endswith(line.encode()), offers
+    require(len(offers) == 1 and offers[0].count(b"/TLS ACCEPT") == 1, offers)
+    require(offers[0].endswith(line.encode()), offers)
 
 
 class Client:
@@ -154,8 +154,9 @@ class Client:
         self.reader.join(2)
         self.proc.stdin.close()
         self.proc.stdout.close()
-        assert self.proc.returncode == 0, self.output.decode(errors="replace")
-        assert b"runtime error:" not in self.output and b"ERROR: AddressSanitizer" not in self.output
+        if self.proc.returncode != 0:
+            raise AssertionError(self.output.decode(errors="replace"))
+        require(b"runtime error:" not in self.output and b"ERROR: AddressSanitizer" not in self.output)
 
 
 def build_preload(home):
@@ -199,7 +200,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         c.wait(f"Connecting to port {first_port} of server 127.0.0.1".encode())
         accepted, _ = first.accept()
         with accepted:
-            assert not select.select([second], [], [], 0)[0], "selected second saved port"
+            require(not select.select([second], [], [], 0)[0], "selected second saved port")
             c.stop()
     print("PASS bare name selects first saved port when host appears twice")
 
@@ -209,7 +210,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     selection.write_text(f"127.0.0.1:{p.port}\n")
     c = Client(home, servers=None, serverfile=selection)
     c.send("/server 127.0.0")
-    assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+    if not p.registered.wait(6):
+        raise AssertionError((p.data, p.error, bytes(c.output)))
     c.stop()
     p.close()
     print("PASS bare prefix resolves the saved server")
@@ -227,12 +229,12 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
             c.send(f"/server -ADD 127.0.0.1:+{fallback.port}:must-not-leak")
             c.send(f"/server 127.0.0.1:+{p.port}")
             c.wait(b"Could not allocate SSL_CTX")
-            assert p.done.wait(6), "TLS context failure did not close the socket"
-            assert fallback.connected.wait(6), "TLS context failure did not fail over"
+            require(p.done.wait(6), "TLS context failure did not close the socket")
+            require(fallback.connected.wait(6), "TLS context failure did not fail over")
             c.stop()
             p.close()
             fallback.close()
-            assert not p.data and not fallback.data, (p.data, fallback.data)
+            require(not p.data and not fallback.data, (p.data, fallback.data))
             print("PASS failed tls_client_ctx closes connection, fails over, sends no credentials")
 
             # Editing the same saved entry is not a replacement or a reconnect.
@@ -248,16 +250,16 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
                    f'{{server -add 127.0.0.1:+{p.port}:hook-updated;echo ctx-same-slot-hook}}')
             c.send(f"/server 127.0.0.1:+{p.port}")
             c.wait(b"ctx-same-slot-hook")
-            assert p.done.wait(6), "TLS context failure did not close the socket"
-            assert fallback.connected.wait(6), "metadata update suppressed failure failover"
+            require(p.done.wait(6), "TLS context failure did not close the socket")
+            require(fallback.connected.wait(6), "metadata update suppressed failure failover")
             c.send(f"/server -save {updated}")
             c.send("/echo ctx-same-slot-saved")
             c.wait(b"ctx-same-slot-saved")
-            assert "hook-updated" in updated.read_text(), "hook did not update the saved entry"
+            require("hook-updated" in updated.read_text(), "hook did not update the saved entry")
             c.stop()
             p.close()
             fallback.close()
-            assert not p.data and not fallback.data, (p.data, fallback.data)
+            require(not p.data and not fallback.data, (p.data, fallback.data))
             print("PASS same-slot metadata hook retains TLS setup failure and failover")
 
             # The WINDOW hook can remove the failed entry and put a replacement
@@ -275,18 +277,18 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
                 c.send('/^on ^window "*SSL connection failed*" '
                        f'{{disconnect 1;server -delete 1;server -add 127.0.0.1:+{replacement_port}}}')
                 c.send("/server 1")
-                assert p.done.wait(6), "TLS context failure hook did not close the socket"
+                require(p.done.wait(6), "TLS context failure hook did not close the socket")
                 c.send(f"/server -save {replacement}")
                 c.send("/echo ctx-hook-survived")
                 c.wait(b"ctx-hook-survived")
                 saved_entries = replacement.read_text()
-                assert f":+{p.port}" not in saved_entries, saved_entries
-                assert f"127.0.0.1:+{replacement_port}" in saved_entries, saved_entries
-                assert not select.select([replacement_listener], [], [], 2)[0], \
-                    "stale server_lost() reconnected the replacement"
+                require(f":+{p.port}" not in saved_entries, saved_entries)
+                require(f"127.0.0.1:+{replacement_port}" in saved_entries, saved_entries)
+                require(not select.select([replacement_listener], [], [], 2)[0],
+                        "stale server_lost() reconnected the replacement")
                 c.stop()
             p.close()
-            assert not p.data, p.data
+            require(not p.data, p.data)
             print("PASS context failure hook may delete and replace its server safely")
 
         # Both orderings are significant: a bare name must keep the first
@@ -301,7 +303,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
             selection.write_text(first + "\n" + second + "\n")
             c = Client(home, servers=None, serverfile=selection, cert=cert)
             c.send("/server 127.0.0.1")
-            assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+            if not p.registered.wait(6):
+                raise AssertionError((p.data, p.error, bytes(c.output)))
             c.stop()
             p.close()
         print("PASS bare name keeps first saved plaintext/TLS entry in both orders")
@@ -317,12 +320,12 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
     c.send("/echo saved-done")
     c.wait(b"saved-done")
     c.stop()
-    assert f"localhost:+{p.port}:secret" in saved.read_text()
-    assert "::1,+6697,secret6" in saved.read_text()
-    assert f"SERVER -ADD localhost:+{p.port}:secret:" in rc.read_text()
-    assert "SERVER -ADD ::1,+6697,secret6," in rc.read_text()
-    assert saved.stat().st_mode & 0o777 == 0o600
-    assert rc.stat().st_mode & 0o777 == 0o600
+    require(f"localhost:+{p.port}:secret" in saved.read_text())
+    require("::1,+6697,secret6" in saved.read_text())
+    require(f"SERVER -ADD localhost:+{p.port}:secret:" in rc.read_text())
+    require("SERVER -ADD ::1,+6697,secret6," in rc.read_text())
+    require(saved.stat().st_mode & 0o777 == 0o600)
+    require(rc.stat().st_mode & 0o777 == 0o600)
     print("PASS saved TLS intent and mode 0600 (both formats, IPv4/IPv6)")
 
     # Loading the saved list and selecting by name must retain TLS and saved port.
@@ -332,14 +335,15 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         c.wait(b"built without TLS")
         c.send("/TLS ACCEPT localhost:6697")
         c.wait(b"there is nothing to pin")
-        assert not (home / ".BitchX" / "tls_pins").exists()
+        require(not (home / ".BitchX" / "tls_pins").exists())
         c.stop()
-        assert not p.connected.is_set(), "no-TLS build attempted a network connection"
+        require(not p.connected.is_set(), "no-TLS build attempted a network connection")
         p.close()
         print("PASS no-TLS build refuses saved TLS instead of sending plaintext")
     else:
-        assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
-        assert b"PASS secret\r\n" in p.data
+        if not p.registered.wait(6):
+            raise AssertionError((p.data, p.error, bytes(c.output)))
+        require(b"PASS secret\r\n" in p.data)
         c.stop()
         p.close()
         print("PASS /SERVER -SAVE reload: bare name retains TLS and saved port")
@@ -350,8 +354,9 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         c = Client(home, cert=cert)
         c.send(f"/load {rc}")
         c.send(f"/window server 127.0.0.1:{p.port}")
-        assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
-        assert b"PASS script-secret\r\n" in p.data
+        if not p.registered.wait(6):
+            raise AssertionError((p.data, p.error, bytes(c.output)))
+        require(b"PASS script-secret\r\n" in p.data)
         c.stop()
         p.close()
         print("PASS SAVEIRC reload and /WINDOW SERVER preserve TLS")
@@ -363,7 +368,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         c.wait(f"TLS: refusing 127.0.0.1:{p.port}: ".encode())
         c.stop()
         p.close()
-        assert not p.data, p.data
+        require(not p.data, p.data)
         print("PASS untrusted TLS peer receives no IRC credentials or registration")
 
         # A dangling pins symlink must not fall back to the trusted CA.
@@ -375,7 +380,7 @@ with tempfile.TemporaryDirectory(prefix="bitchx-tls-") as td:
         c.wait(b"can't be read")
         c.stop()
         p.close()
-        assert not p.data, p.data
+        require(not p.data, p.data)
         pins.unlink()
         print("PASS dangling pins symlink refuses even a CA-trusted peer")
 
@@ -418,7 +423,7 @@ commonName=supplied
             c.wait(f"TLS: refusing 127.0.0.1:{p.port}: ".encode() + reason)
             c.stop()
             p.close()
-            assert not p.data, p.data
+            require(not p.data, p.data)
         print("PASS CA-trusted certificates with wrong address or expired validity are refused")
 
         fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
@@ -428,14 +433,15 @@ commonName=supplied
             c = Client(home, cert=None if matching else cert)
             c.send(f"/server 127.0.0.1:+{p.port}:pin-secret")
             if matching:
-                assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
-                assert b"PASS pin-secret\r\n" in p.data
+                if not p.registered.wait(6):
+                    raise AssertionError((p.data, p.error, bytes(c.output)))
+                require(b"PASS pin-secret\r\n" in p.data)
             else:
                 c.wait(b"does not match the pinned fingerprint")
             c.stop()
             p.close()
             if not matching:
-                assert not p.data, p.data
+                require(not p.data, p.data)
             pins.unlink()
         print("PASS self-signed pin acceptance and mismatch refusal even with trusted CA")
 
@@ -446,7 +452,7 @@ commonName=supplied
         c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
         c.wait(b"TLS: save this certificate without typing its fingerprint: ")
         only_offer(c, f"TLS: save this certificate without typing its fingerprint: /TLS ACCEPT 127.0.0.1:{port}")
-        assert p.done.wait(6) and not p.data, (p.data, p.error)
+        require(p.done.wait(6) and not p.data, (p.data, p.error))
         p.close()
         for command, message in (
             ("/TLS ACCEPT", b"Usage: /TLS ACCEPT"),
@@ -459,11 +465,11 @@ commonName=supplied
             c.output.clear()
             c.send(command)
             c.wait(message)
-            assert not pins.exists(), command
+            require(not pins.exists(), command)
         c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
         c.wait(b"TLS: pinned: added")
-        assert fingerprint.upper() in pins.read_text().replace(":", "")
-        assert pins.stat().st_mode & 0o777 == 0o600
+        require(fingerprint.upper() in pins.read_text().replace(":", ""))
+        require(pins.stat().st_mode & 0o777 == 0o600)
         c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
         c.wait(f"no certificate from 127.0.0.1:{port}".encode())
         c.stop()
@@ -481,23 +487,24 @@ commonName=supplied
         # With other pins saved, the advice is the form that keeps them.
         c.wait(b"TLS: add this certificate and keep the existing pins: ")
         only_offer(c, f"TLS: add this certificate and keep the existing pins: /TLS ACCEPT 127.0.0.1:{port} -ADD")
-        assert p.done.wait(6) and not p.data, (p.data, p.error)
+        require(p.done.wait(6) and not p.data, (p.data, p.error))
         p.close()
         before = pins.read_bytes()
         c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
         c.wait(b"Different certificate already trusted")
-        assert pins.read_bytes() == before
+        require(pins.read_bytes() == before)
         c.send(f"/TLS ACCEPT 127.0.0.1:{port} -ADD")
         c.wait(b"TLS: pinned: added")
-        assert before in pins.read_bytes(), "adding a member removed the old pin"
-        assert fingerprint2.upper() in pins.read_text().replace(":", "")
+        require(before in pins.read_bytes(), "adding a member removed the old pin")
+        require(fingerprint2.upper() in pins.read_text().replace(":", ""))
         c.stop()
         for context in (ctx, ctx2):
             p = Peer(context, port=port)
             c = Client(home)
             c.send(f"/server 127.0.0.1:+{port}:accepted-secret")
-            assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
-            assert b"PASS accepted-secret\r\n" in p.data
+            if not p.registered.wait(6):
+                raise AssertionError((p.data, p.error, bytes(c.output)))
+            require(b"PASS accepted-secret\r\n" in p.data)
             c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
             c.wait(b"no certificate from")
             c.stop()
@@ -514,7 +521,7 @@ commonName=supplied
             c = Client(home)
             c.send(f"/server 127.0.0.1:+{p.port}:must-not-leak")
             c.wait(b"can't be read" if initial_error else b"save this certificate without typing its fingerprint")
-            assert p.done.wait(6) and not p.data
+            require(p.done.wait(6) and not p.data)
             if initial_error:
                 pins.unlink()
             else:
@@ -522,9 +529,9 @@ commonName=supplied
             c.send(f"/TLS ACCEPT 127.0.0.1:{p.port} -ADD")
             c.wait(b"no certificate from" if initial_error else b"not a valid entry")
             if initial_error:
-                assert not pins.exists()
+                require(not pins.exists())
             else:
-                assert pins.read_text() == "invalid pin file\n"
+                require(pins.read_text() == "invalid pin file\n")
                 pins.unlink()
             c.stop()
             p.close()
@@ -550,22 +557,23 @@ commonName=supplied
             c.send("/echo expired-refusal-done")
             c.wait(b"expired-refusal-done")
             refusal = bytes(c.output)
-            assert reason in refusal, refusal
-            assert f"TLS: fingerprint {shown_fp}".encode() in refusal, refusal
-            assert f"TLS: to connect anyway, pin it: /TLS PIN 127.0.0.1:{port} <fingerprint>".encode() \
-                in refusal, refusal
-            assert b"/TLS ACCEPT" not in refusal, refusal
-            assert p.done.wait(6) and not p.data
+            require(reason in refusal, refusal)
+            require(f"TLS: fingerprint {shown_fp}".encode() in refusal, refusal)
+            require(f"TLS: to connect anyway, pin it: /TLS PIN 127.0.0.1:{port} <fingerprint>".encode()
+                    in refusal, refusal)
+            require(b"/TLS ACCEPT" not in refusal, refusal)
+            require(p.done.wait(6) and not p.data)
             p.close()
             c.send(f"/TLS ACCEPT 127.0.0.1:{port} -ADD")
             c.wait(b"this failure cannot use /TLS ACCEPT")
-            assert not pins.exists()
+            require(not pins.exists())
             c.send(f"/TLS PIN 127.0.0.1:{port} {expired_fp}")
             c.wait(b"TLS: pinned: added")
             p = Peer(expired_ctx, port=port)
             c.send(f"/server 127.0.0.1:+{port}:expired-secret")
-            assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
-            assert b"PASS expired-secret\r\n" in p.data
+            if not p.registered.wait(6):
+                raise AssertionError((p.data, p.error, bytes(c.output)))
+            require(b"PASS expired-secret\r\n" in p.data)
             c.wait(b"certificate matches the pinned fingerprint")
             c.stop()
             p.close()
@@ -595,16 +603,16 @@ commonName=supplied
         for peer in peers:
             c.send(f"/server 127.0.0.1:+{peer.port}:must-not-leak")
             c.wait(f"/TLS ACCEPT 127.0.0.1:{peer.port}".encode())
-            assert peer.done.wait(6) and not peer.data
+            require(peer.done.wait(6) and not peer.data)
             peer.close()
         c.send(f"/TLS ACCEPT 127.0.0.1:{peers[0].port}")
         c.wait(b"TLS: pinned: added")
-        assert f"127.0.0.1 {peers[0].port} " in pins.read_text()
-        assert str(peers[1].port) not in pins.read_text().splitlines()[0].split()[:2]
+        require(f"127.0.0.1 {peers[0].port} " in pins.read_text())
+        require(str(peers[1].port) not in pins.read_text().splitlines()[0].split()[:2])
         c.output.clear()
         c.send(f"/TLS PIN 127.0.0.1:{peers[1].port} {fingerprint2}")
         c.wait(b"TLS: pinned: added")
-        assert len(pins.read_text().splitlines()) == 2
+        require(len(pins.read_text().splitlines()) == 2)
         c.stop()
         pins.unlink()
         print("PASS independent pending endpoints and explicit fingerprint PIN")
@@ -615,14 +623,14 @@ commonName=supplied
         c = Client(home)
         c.send(f"/server 127.0.0.1:+{port}:must-not-leak")
         c.wait(b"save this certificate without typing its fingerprint")
-        assert p.done.wait(6) and not p.data
+        require(p.done.wait(6) and not p.data)
         p.close()
         p = Peer(reject_tls=True, port=port)
         c.send(f"/server -SSL 127.0.0.1:{port}")
         c.wait(b"wrong version number")
         c.send(f"/TLS ACCEPT 127.0.0.1:{port}")
         c.wait(b"no certificate from")
-        assert not pins.exists()
+        require(not pins.exists())
         c.stop()
         p.close()
         print("PASS a new failed handshake invalidates the old acceptance request")
@@ -631,7 +639,8 @@ commonName=supplied
         p = Peer(ctx)
         c = Client(home, cert=cert)
         c.send(f"/server 127.0.0.1:+{p.port}:tls12-secret")
-        assert p.registered.wait(6), (p.data, p.error, bytes(c.output))
+        if not p.registered.wait(6):
+            raise AssertionError((p.data, p.error, bytes(c.output)))
         c.stop()
         p.close()
         ctx.maximum_version = ssl.TLSVersion.MAXIMUM_SUPPORTED
@@ -651,16 +660,17 @@ commonName=supplied
             c.send(f"/server -ADD 127.0.0.1:+{p.port}:must-not-leak")
             c.send(f'/^on ^window "{pattern}" {{{action}}}')
             c.send("/server 1")
-            assert p.done.wait(6), "diagnostic hook did not close the connection"
+            require(p.done.wait(6), "diagnostic hook did not close the connection")
             hook_saved = home / "hook-servers"
             c.send(f"/server -save {hook_saved}")
             c.send("/echo hook-survived")
             c.wait(b"hook-survived")
             if "-delete" in action:
-                assert f":+{p.port}" not in hook_saved.read_text(), bytes(c.output)
+                if f":+{p.port}" in hook_saved.read_text():
+                    raise AssertionError(bytes(c.output))
             c.stop()
             p.close()
-            assert not any(command in p.data for command in (b"PASS ", b"NICK ", b"USER ")), p.data
+            require(not any(command in p.data for command in (b"PASS ", b"NICK ", b"USER ")), p.data)
         print("PASS TLS diagnostic hooks may close, delete and replace entries safely")
 
         p = Peer(reject_tls=True)
@@ -669,14 +679,16 @@ commonName=supplied
         hook_saved = home / "error-hook-servers"
         c.send('/^on ^window "*SSL connection failed*" {disconnect 1;server -delete 1}')
         c.send("/server 1")
-        assert p.done.wait(6), "handshake error peer did not close"
+        require(p.done.wait(6), "handshake error peer did not close")
         c.wait(b"wrong version number")
         c.send(f"/server -save {hook_saved}")
         c.send("/echo error-hook-survived")
         c.wait(b"error-hook-survived")
-        assert hook_saved.exists(), bytes(c.output)
-        assert f":+{p.port}" not in hook_saved.read_text(), bytes(c.output)
+        if not hook_saved.exists():
+            raise AssertionError(bytes(c.output))
+        if f":+{p.port}" in hook_saved.read_text():
+            raise AssertionError(bytes(c.output))
         c.stop()
         p.close()
-        assert not any(command in p.data for command in (b"PASS ", b"NICK ", b"USER ")), p.data
+        require(not any(command in p.data for command in (b"PASS ", b"NICK ", b"USER ")), p.data)
         print("PASS TLS handshake failure hook may delete its server safely")

@@ -3,6 +3,7 @@
 import socket
 import time
 
+from compat import require
 from network_regression import Client  # consumes the binary path
 
 c = Client()
@@ -29,18 +30,20 @@ try:
     ack = b''
     while len(ack) < 4:
         block = peer.recv(4 - len(ack))
-        assert block, ack
+        require(block, ack)
         ack += block
-    assert ack == b'\x00\x00\x00\x03'
-    assert peer.recv(1) == b''
+    require(ack == b'\x00\x00\x00\x03')
+    require(peer.recv(1) == b'')
 
     deadline = time.monotonic() + 3
     while b'HOOK-CLOSED' not in c.output and time.monotonic() < deadline:
         time.sleep(0.02)
     c.barrier('hook-closed')
-    assert b'HOOK-RAN' in c.output, c.output[-1800:]
-    assert b'HOOK-CLOSED' in c.output, c.output[-1800:]
-    assert (c.path / 'hook.bin').read_bytes() == b'abc'
+    if b'HOOK-RAN' not in c.output:
+        raise AssertionError(c.output[-1800:])
+    if b'HOOK-CLOSED' not in c.output:
+        raise AssertionError(c.output[-1800:])
+    require((c.path / 'hook.bin').read_bytes() == b'abc')
 
     c.command('/on ^DCC_STAT * {echo DCC-NUMBER $0}')
     c.send(f':peer!u@h PRIVMSG bxreview :\x01DCC SEND next.bin 2130706433 {port} 1\x01\r\n'.encode())
@@ -48,13 +51,15 @@ try:
     start = len(c.output)
     c.command('/dcc list')
     c.barrier('listed-next')
-    assert b'DCC-NUMBER 1' in c.output[start:], c.output[start:]
+    if b'DCC-NUMBER 1' not in c.output[start:]:
+        raise AssertionError(c.output[start:])
     print('dcc-erase-hook PASS', flush=True)
 finally:
     if peer:
         peer.close()
     listener.close()
     c.close()
-    assert c.process.returncode == 0, c.output[-2500:]
-    assert b'ERROR: AddressSanitizer' not in c.output
-    assert b'runtime error:' not in c.output
+    if c.process.returncode != 0:
+        raise AssertionError(c.output[-2500:])
+    require(b'ERROR: AddressSanitizer' not in c.output)
+    require(b'runtime error:' not in c.output)

@@ -1,4 +1,5 @@
 /* Exercise the real display normalizer at allocation boundaries. */
+#undef NDEBUG
 #include "irc.h"
 #include "struct.h"
 #include "vars.h"

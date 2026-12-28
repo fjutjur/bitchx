@@ -167,21 +167,29 @@ def run(binary, helper=None, legacy=False, timeout=False, xterm=False):
                         return marker in peer_output or marker in main_output
 
                     until(received_marker, "dummy peer command effect")
-                assert b"AddressSanitizer" not in main_output + peer_output
-                assert b"runtime error:" not in main_output + peer_output
+                if b"AddressSanitizer" in main_output + peer_output:
+                    raise AssertionError
+                if b"runtime error:" in main_output + peer_output:
+                    raise AssertionError
                 print("legacy first connector: terminal command accepted (same UID; cross-UID untested) PASS")
                 return
 
             address = fields[1]
             sock = Path(address)
-            assert sock.is_absolute() and sock.name == "socket"
-            assert sock.parent.parent == Path("/tmp")
-            assert sock.parent.stat().st_mode & 0o777 == 0o700
-            assert sock.stat().st_mode & 0o170000 == 0o140000
+            if not (sock.is_absolute() and sock.name == "socket"):
+                raise AssertionError
+            if sock.parent.parent != Path("/tmp"):
+                raise AssertionError
+            if sock.parent.stat().st_mode & 0o777 != 0o700:
+                raise AssertionError
+            if sock.stat().st_mode & 0o170000 != 0o140000:
+                raise AssertionError
             if timeout:
                 until(lambda: not sock.parent.exists(), "socket cleanup after helper timeout", 13)
-                assert b"AddressSanitizer" not in main_output
-                assert b"runtime error:" not in main_output
+                if b"AddressSanitizer" in main_output:
+                    raise AssertionError
+                if b"runtime error:" in main_output:
+                    raise AssertionError
                 print("WINDOW CREATE: absent helper timed out and private socket cleaned PASS")
                 return
             # The launcher has not connected yet. A different UID cannot
@@ -205,7 +213,8 @@ def run(binary, helper=None, legacy=False, timeout=False, xterm=False):
                     os._exit(1)
                 _, status = os.waitpid(pid, 0)
                 result = os.waitstatus_to_exitcode(status)
-                assert result in (0, 3), "other UID reached socket"
+                if result not in (0, 3):
+                    raise AssertionError("other UID reached socket")
                 if result == 3:
                     print("cross-UID connect skipped: UID is not mapped")
             else:
@@ -222,10 +231,13 @@ def run(binary, helper=None, legacy=False, timeout=False, xterm=False):
             output = fixture / "helper-output"
             until(lambda: output.exists() and marker in output.read_bytes(),
                   "command through genuine wserv")
-            assert not sock.parent.exists(), "private socket directory leaked"
+            if sock.parent.exists():
+                raise AssertionError("private socket directory leaked")
             combined = main_output + output.read_bytes()
-            assert b"AddressSanitizer" not in combined
-            assert b"runtime error:" not in combined
+            if b"AddressSanitizer" in combined:
+                raise AssertionError
+            if b"runtime error:" in combined:
+                raise AssertionError
             print("WINDOW CREATE: " + ("controlled xterm" if xterm else "controlled screen") + ": private socket, genuine helper input and cleanup PASS")
         finally:
             (fixture / "stop").touch()

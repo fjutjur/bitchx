@@ -9,21 +9,24 @@ import time
 MARKER = 'bx-unsent-line'
 os.environ['BX_TEST_SOCKET_WRITE_FAULT'] = MARKER
 os.environ['LD_PRELOAD'] = os.environ['BX_TEST_PRELOAD']
+from compat import require
 from network_regression import Client  # consumes binary path
 
 
 def wait_output(c, needle, timeout=8):
     end = time.monotonic() + timeout
     while needle not in c.output:
-        assert c.process.poll() is None, c.output[-2500:]
-        assert time.monotonic() < end, (needle, c.output[-1500:].decode(errors="replace"))
+        if c.process.poll() is not None:
+            raise AssertionError(c.output[-2500:])
+        if time.monotonic() >= end:
+            raise AssertionError((needle, c.output[-1500:].decode(errors="replace")))
         time.sleep(0.02)
 
 
 def read_until(peer, needle, got=b''):
     while needle not in got:
         block = peer.recv(4096)
-        assert block, got
+        require(block, got)
         got += block
     return got
 
@@ -45,7 +48,8 @@ try:
     c.barrier('unsent')
     wait_output(c, b'not sent')
     # The failed line is reported, and is not echoed as a sent message.
-    assert MARKER.encode() not in c.output[start:], c.output[start:]
+    if MARKER.encode() in c.output[start:]:
+        raise AssertionError(c.output[start:])
     # A write that cannot complete closes the chat, and the lost line
     # never reached the peer.
     wait_output(c, b'DCC-LOST peer CHAT')
@@ -55,12 +59,13 @@ try:
         if not block:
             break
         got += block
-    assert MARKER.encode() not in got, got
+    require(MARKER.encode() not in got, got)
     print('dcc chat unsent line PASS', flush=True)
 finally:
     if peer:
         peer.close()
     c.close()
-    assert c.process.returncode == 0, c.output[-2500:]
-    assert b'ERROR: AddressSanitizer' not in c.output
-    assert b'runtime error:' not in c.output
+    if c.process.returncode != 0:
+        raise AssertionError(c.output[-2500:])
+    require(b'ERROR: AddressSanitizer' not in c.output)
+    require(b'runtime error:' not in c.output)

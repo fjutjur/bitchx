@@ -9,15 +9,17 @@ import socket
 import threading
 import time
 
-from compat import report
+from compat import report, require
 from network_regression import Client  # consumes binary path
 
 
 def wait_output(c, needle, timeout=8):
     end = time.monotonic() + timeout
     while needle not in c.output:
-        assert c.process.poll() is None, c.output[-2500:]
-        assert time.monotonic() < end, (needle, c.output[-1500:].decode(errors="replace"))
+        if c.process.poll() is not None:
+            raise AssertionError(c.output[-2500:])
+        if time.monotonic() >= end:
+            raise AssertionError((needle, c.output[-1500:].decode(errors="replace")))
         time.sleep(0.02)
 
 
@@ -54,9 +56,10 @@ class FtpLogin(threading.Thread):
 
 def close(c):
     c.close()
-    assert c.process.returncode == 0, c.output[-2500:]
-    assert b"ERROR: AddressSanitizer" not in c.output
-    assert b"runtime error:" not in c.output
+    if c.process.returncode != 0:
+        raise AssertionError(c.output[-2500:])
+    require(b"ERROR: AddressSanitizer" not in c.output)
+    require(b"runtime error:" not in c.output)
 
 
 # A name with an IPv4 address reaches the server that listens on IPv4,
@@ -66,7 +69,7 @@ c = Client()
 try:
     c.command(f"/dcc ftp localhost tester secret -p {server.port}")
     wait_output(c, b"logged in")
-    assert server.connected.is_set()
+    require(server.connected.is_set())
 finally:
     close(c)
 print("PASS /DCC FTP to a host name connects to its IPv4 address", flush=True)
@@ -100,7 +103,7 @@ else:
         # quarantine before we measure the next batch.
         before = refusals(c, "::1", 3000, "ftp-warm")
         after = refusals(c, "::1", 3000, "ftp-repeated")
-        assert after - before < 1500, (before, after)
+        require(after - before < 1500, (before, after))
     finally:
         close(c)
     print("PASS a refused /DCC FTP frees its password", flush=True)
@@ -116,8 +119,8 @@ else:
         c.command(f"/dcc ftp ::1 tester secret -p {server.port}")
         c.barrier("ftp-refused")
         wait_output(c, b"FTP")
-        assert not server.connected.wait(1), "control connection made over IPv6"
-        assert b"logged in" not in c.output
+        require(not server.connected.wait(1), "control connection made over IPv6")
+        require(b"logged in" not in c.output)
     finally:
         close(c)
     print("PASS /DCC FTP to an IPv6 address is refused before connecting", flush=True)

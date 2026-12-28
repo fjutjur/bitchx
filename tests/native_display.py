@@ -14,7 +14,7 @@ import tempfile
 import termios
 import time
 
-from compat import utf8_locale
+from compat import require, utf8_locale
 
 binary = str(Path(sys.argv[1]).resolve())
 unicode_text = 'ś ě æøå ┌─┐ 日本語'.encode()
@@ -65,20 +65,21 @@ for locale in (utf8, 'C'):
             read_until(b'DISPLAY-FINISHED')
             plain = re.sub(rb'\x1b(?:\[[0-?]*[ -/]*[@-~]|[()][A-Za-z0-9]|[=>E])', b'', output)
             if locale == utf8:
-                assert '∙φ∙'.encode() in plain, 'stock prefix was not converted'
-                assert '┌─'.encode() in plain, 'native WHOIS drawing was not converted'
-                assert '▄'.encode() in plain, 'native artwork was not converted'
-                assert b'UCHECK[' + unicode_text + b']ENDU' in plain
-                assert plain.count(b'CUSTOM[' + unicode_text + b']ENDCUSTOM') >= 3, re.findall(rb'.{0,40}CUSTOM.{0,150}', plain)
+                require('∙φ∙'.encode() in plain, 'stock prefix was not converted')
+                require('┌─'.encode() in plain, 'native WHOIS drawing was not converted')
+                require('▄'.encode() in plain, 'native artwork was not converted')
+                require(b'UCHECK[' + unicode_text + b']ENDU' in plain)
+                if plain.count(b'CUSTOM[' + unicode_text + b']ENDCUSTOM') < 3:
+                    raise AssertionError(re.findall(rb'.{0,40}CUSTOM.{0,150}', plain))
                 output.decode('utf-8')
             else:
-                assert b'\xf9\xed\xf9' in plain, 'legacy stock prefix changed'
-                assert b'\xda\xc4' in plain, 'legacy WHOIS drawing changed'
-                assert b'\xdc' in plain, 'legacy artwork changed'
+                require(b'\xf9\xed\xf9' in plain, 'legacy stock prefix changed')
+                require(b'\xda\xc4' in plain, 'legacy WHOIS drawing changed')
+                require(b'\xdc' in plain, 'legacy artwork changed')
             os.write(master, b'/quit display regression complete\n')
             read_until(None, 1)
             child.wait(timeout=5)
-            assert child.returncode == 0, child.returncode
+            require(child.returncode == 0, child.returncode)
             print(locale + ': legacy art, terminal output and clean exit PASS')
         finally:
             if child.poll() is None:

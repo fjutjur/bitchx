@@ -1,5 +1,6 @@
 /* The resolver helpers of network.c under the sanitizers.  Only numeric
  * addresses are looked up, so nothing is sent to a name server. */
+#undef NDEBUG
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netdb.h>
@@ -58,7 +59,8 @@ static void test_freeaddrinfo(struct addrinfo *res)
 int main(void)
 {
 	struct sockaddr_foobar *sf, buffer;
-	char *nothing = malloc(1);
+	char *nothing = malloc(1), *result;
+	int rc;
 
 	functions[IP_TO_HOST] = (Function_ptr)BX_ip_to_host;
 	functions[HOST_TO_IP] = (Function_ptr)BX_host_to_ip;
@@ -78,21 +80,25 @@ int main(void)
 	assert(sf->sf_addr6.s6_addr[15] == 0);
 #endif
 	memset(&buffer, 0, sizeof buffer);
-	assert(lame_resolv("127.0.0.1", &buffer) == 0 && buffer.sf_family == AF_INET);
+	rc = lame_resolv("127.0.0.1", &buffer);
+	assert(rc == 0 && buffer.sf_family == AF_INET);
 	assert(buffer.sf_addr.s_addr == htonl(INADDR_LOOPBACK));
 
 	/* The last character of an empty string is not there to look at. */
 	assert(nothing);
 	*nothing = 0;
-	assert(*BX_one_to_another(nothing) == 0);
+	result = BX_one_to_another(nothing);
+	assert(result && !*result);
 	free(nothing);
 
 #ifdef IPV6
 	/* A result that does not fit is refused and still released; so far
 	 * every result handed out has been. */
 	assert(given == released);
-	assert(lame_resolv("oversized.test", &buffer) == -1);
-	assert(BX_lookup_host("oversized.test") == NULL);
+	rc = lame_resolv("oversized.test", &buffer);
+	assert(rc == -1);
+	sf = BX_lookup_host("oversized.test");
+	assert(sf == NULL);
 	assert(given == released);
 #endif
 

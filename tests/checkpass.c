@@ -4,6 +4,7 @@
  * C library's crypt() can also be made to fail the way it does where DES
  * is not available.
  */
+#undef NDEBUG
 #include "irc.h"
 #include "module.h"
 #include <assert.h>
@@ -26,7 +27,7 @@ char *test_crypt(const char *key, const char *salt)
 }
 
 /* An exact-size heap copy, so that a read past the end is reported. */
-static int mismatch(const char *password, const char *stored)
+static void expect_mismatch(const char *password, const char *stored)
 {
 	char *copy = malloc(strlen(stored) + 1);
 	int result;
@@ -34,7 +35,7 @@ static int mismatch(const char *password, const char *stored)
 	strcpy(copy, stored);
 	result = checkpass(password, copy);
 	free(copy);
-	return result != 0;
+	assert(result != 0);
 }
 
 int main(void)
@@ -52,17 +53,18 @@ int main(void)
 	global[RANDOM_NUMBER] = (Function_ptr)BX_random_number;
 	for (i = 0; bad[i]; i++)
 	{
-		assert(mismatch("secret", bad[i]));
-		assert(mismatch(bad[i], bad[i]));
-		assert(mismatch("", bad[i]));
+		expect_mismatch("secret", bad[i]);
+		expect_mismatch(bad[i], bad[i]);
+		expect_mismatch("", bad[i]);
 	}
 
 	hash = strdup(BX_cryptit("secret"));
 	if (strcmp(hash, "*"))
 	{
-		assert(!checkpass("secret", hash));
-		assert(mismatch("Secret", hash));
-		assert(mismatch(hash, hash));
+		int result = checkpass("secret", hash);
+		assert(!result);
+		expect_mismatch("Secret", hash);
+		expect_mismatch(hash, hash);
 		puts("checkpass: stored hash matches only its password");
 	}
 	else
@@ -74,15 +76,15 @@ int main(void)
 	hash = BX_cryptit("secret");
 	assert(hash);
 	hash = strdup(hash);
-	assert(mismatch("secret", hash));
+	expect_mismatch("secret", hash);
 	/* That value is refused before crypt() is asked at all. */
 	crypt_calls = 0;
-	assert(mismatch("secret", hash));
+	expect_mismatch("secret", hash);
 	assert(crypt_calls == 0);
 	crypt_fails = 0;
-	assert(mismatch("secret", hash));
-	assert(mismatch(hash, hash));
-	assert(mismatch("", hash));
+	expect_mismatch("secret", hash);
+	expect_mismatch(hash, hash);
+	expect_mismatch("", hash);
 	free(hash);
 
 	/*
@@ -91,9 +93,9 @@ int main(void)
 	 */
 	crypt_fails = 1;
 	crypt_calls = 0;
-	assert(mismatch("secret", "abNANd1rDfiNc"));
+	expect_mismatch("secret", "abNANd1rDfiNc");
 	assert(crypt_calls == 1);
-	assert(mismatch("secret", "ab"));
+	expect_mismatch("secret", "ab");
 	assert(crypt_calls == 2);
 	crypt_fails = 0;
 

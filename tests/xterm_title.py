@@ -20,7 +20,7 @@ import tempfile
 import termios
 import time
 
-from compat import report, utf8_locale
+from compat import report, require, utf8_locale
 
 binary = str(Path(sys.argv[1]).resolve())
 # C.UTF-8 where it exists, else en_US.UTF-8.  The other locale used, C,
@@ -128,7 +128,7 @@ class Session:
         # The input line is drawn on the terminal as it is typed.  The
         # client prints the token upper-cased (see the alias), so what was
         # typed can never be taken for it.
-        assert marker == marker.lower(), marker
+        require(marker == marker.lower(), marker)
         self.type('/bxsync ' + marker)
         expected = f'SYNC-{marker}'.upper().encode()
         self.pump(lambda: expected in self.output)
@@ -176,10 +176,10 @@ def titles(output, utf8):
                 and (utf8 or not 0x80 <= output[end] <= 0x9f):
             end += 1
         context = output[start:end + 8]
-        assert end < len(output), ('title not terminated', context)
-        assert output[end] == 0x07, ('control byte in title', context)
+        require(end < len(output), ('title not terminated', context))
+        require(output[end] == 0x07, ('control byte in title', context))
         title = output[start + len(OPENER):end]
-        assert title.startswith(b'2;BitchX'), title
+        require(title.startswith(b'2;BitchX'), title)
         title = title[2:]
         if utf8:
             # Strict: no stray, truncated or overlong sequence.
@@ -187,15 +187,16 @@ def titles(output, utf8):
                 text = title.decode('utf-8')
             except UnicodeDecodeError as error:
                 raise AssertionError(('malformed UTF-8 in title', title)) from error
-            assert not [c for c in text if 0x7f <= ord(c) <= 0x9f], title
+            require(not [c for c in text if 0x7f <= ord(c) <= 0x9f], title)
         found.append(title)
         start = output.find(OPENER, end)
-    assert found, 'no title was written'
+    require(found, 'no title was written')
     return found
 
 
 def expect(found, ending):
-    assert found[-1].endswith(ending), (found[-1], ending)
+    if not found[-1].endswith(ending):
+        raise AssertionError((found[-1], ending))
 
 
 for locale in (UTF8_LOCALE, 'C'):
@@ -231,10 +232,11 @@ for locale in (UTF8_LOCALE, 'C'):
         for pad in ('', 'x', 'xx'):
             session.type('/fset XTERM_TITLE ' + pad + '$2' * 12)
             found = session.join(wide.encode(), 'long' + pad)
-            assert len(found[-1]) > (1900 if utf8 else 1300), len(found[-1])
+            if not (len(found[-1]) > (1900 if utf8 else 1300)):
+                raise AssertionError(len(found[-1]))
     finally:
         session.close()
-    assert session.returncode == 0, session.returncode
+    require(session.returncode == 0, session.returncode)
 
     session = Session(locale, SERVER)
     try:
@@ -243,7 +245,7 @@ for locale in (UTF8_LOCALE, 'C'):
         expect(session.join(b'#bitchx', 'server'), b' bxreview on ' + clean + b':#bitchx')
     finally:
         session.close()
-    assert session.returncode == 0, session.returncode
+    require(session.returncode == 0, session.returncode)
 
     # /SET TRANSLATION rewrites bytes on their way to the terminal.  The
     # bundled CP437 table turns 0xa3 and 0xa2 into ST and CSI; SWEDISH
@@ -269,7 +271,7 @@ for locale in (UTF8_LOCALE, 'C'):
                 expect(session.join(channel, 'translated'), ending)
         finally:
             session.close()
-        assert session.returncode == 0, session.returncode
+        require(session.returncode == 0, session.returncode)
         if not installed:
             report('SKIP', f'{locale}: translation table {table} is not installed'
                    + (' (title format with colours)' if colours else ''))
@@ -286,7 +288,9 @@ with tempfile.TemporaryDirectory(prefix='bx-title-') as home:
         env=env, input=b'/set XTERM_TITLE ON\n/window refnum 1\n/nick bxother\n'
         b'/echo DUMB-FINISHED\n/quit\n', stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, timeout=20)
-    assert result.returncode == 0, result.returncode
-    assert b'DUMB-FINISHED' in result.stdout, result.stdout[-500:]
-    assert OPENER not in result.stdout, result.stdout[-500:]
+    require(result.returncode == 0, result.returncode)
+    if b'DUMB-FINISHED' not in result.stdout:
+        raise AssertionError(result.stdout[-500:])
+    if OPENER in result.stdout:
+        raise AssertionError(result.stdout[-500:])
     print('dumb mode: no terminal title PASS')

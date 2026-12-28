@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 
-from compat import client_preload, compiler, cpu_seconds, long_bits, own_port, preload_libs, report
+from compat import client_preload, compiler, cpu_seconds, long_bits, own_port, preload_libs, report, require
 import network_regression
 from network_regression import Client  # consumes binary path from argv
 
@@ -42,8 +42,10 @@ def preload(source):
 def wait_output(c, needle, timeout=8):
     end = time.monotonic() + timeout
     while needle not in c.output:
-        assert c.process.poll() is None, c.output[-2500:]
-        assert time.monotonic() < end, (needle, c.output[-2500:].decode(errors="replace"))
+        if c.process.poll() is not None:
+            raise AssertionError(c.output[-2500:])
+        if time.monotonic() >= end:
+            raise AssertionError((needle, c.output[-2500:].decode(errors="replace")))
         time.sleep(0.02)
 
 
@@ -74,9 +76,10 @@ def finish(c):
     if hasattr(c, "watchdog"):
         c.watchdog.cancel()
     c.close()
-    assert c.process.returncode == 0, (c.process.returncode, c.output[-2500:])
-    assert b"ERROR: AddressSanitizer" not in c.output
-    assert b"runtime error:" not in c.output
+    if c.process.returncode != 0:
+        raise AssertionError((c.process.returncode, c.output[-2500:]))
+    require(b"ERROR: AddressSanitizer" not in c.output)
+    require(b"runtime error:" not in c.output)
 
 
 def start_client(env=None):
@@ -124,7 +127,7 @@ class Stream:
     def expect(self, marker):
         while marker not in self.buf:
             block = self.sock.recv(65536)
-            assert block, (marker, self.buf)
+            require(block, (marker, self.buf))
             self.buf += block
         self.buf = self.buf[self.buf.index(marker) + len(marker):]
 
@@ -134,7 +137,7 @@ def no_active_chat(c, marker):
     c.command("/msg =peer must-not-be-sent")
     c.barrier(marker)
     after = bytes(c.output[start:])
-    assert b"No DCC CHAT connection open to peer" in after or b"No active" in after, after
+    require(b"No DCC CHAT connection open to peer" in after or b"No active" in after, after)
 
 
 def ssl_refused():
@@ -148,7 +151,7 @@ def ssl_refused():
         offer(c, "SCHAT", "peer", port)
         c.barrier("schat-offer")
         wait_output(c, b"Unknown DCC SCHAT")
-        assert no_connection(listener), "connected for an SCHAT offer"
+        require(no_connection(listener), "connected for an SCHAT offer")
 
         offer(c, "CHAT", "peer", port)
         c.barrier("chat-offer")
@@ -159,10 +162,12 @@ def ssl_refused():
             start = len(c.output)
             c.command(command)
             c.barrier(f"refused-{n}")
-            assert b"-SSL is not supported" in c.output[start:], (command, c.output[start:])
-        assert no_connection(listener), "connected for /dcc chat -ssl"
-        assert not any(b"\x01DCC " in line for line in c.received[sent:]), c.received[sent:]
-        assert b"DCC-CONNECTED" not in c.output
+            if b"-SSL is not supported" not in c.output[start:]:
+                raise AssertionError((command, c.output[start:]))
+        require(no_connection(listener), "connected for /dcc chat -ssl")
+        if any(b"\x01DCC " in line for line in c.received[sent:]):
+            raise AssertionError(c.received[sent:])
+        require(b"DCC-CONNECTED" not in c.output)
 
         c.command("/dcc chat peer")
         listener.settimeout(5)
@@ -175,7 +180,7 @@ def ssl_refused():
         got = b""
         while b"hello-from-client\n" not in got:
             block = conn.recv(4096)
-            assert block, got
+            require(block, got)
             got += block
         print("PASS -SSL refused, SCHAT unknown, plain DCC CHAT works", flush=True)
     finally:
@@ -209,10 +214,12 @@ def e_refused():
             start = len(c.output)
             c.command(command)
             c.barrier(f"refused-{n}")
-            assert b"-e is not supported" in c.output[start:], (command, c.output[start:])
-        assert no_connection(listener), "connected for -e"
-        assert not any(b"\x01DCC " in line for line in c.received[sent:]), c.received[sent:]
-        assert b"DCC-CONNECTED" not in c.output
+            if b"-e is not supported" not in c.output[start:]:
+                raise AssertionError((command, c.output[start:]))
+        require(no_connection(listener), "connected for -e")
+        if any(b"\x01DCC " in line for line in c.received[sent:]):
+            raise AssertionError(c.received[sent:])
+        require(b"DCC-CONNECTED" not in c.output)
 
         # After the nick, -e is a file name or ignored, as before.
         start = len(c.output)
@@ -230,7 +237,8 @@ def e_refused():
         c.command("/msg =peer hello-from-client")
         Stream(conn).expect(b"hello-from-client\n")
         c.barrier("e-after-nick")
-        assert b"-e is not supported" not in c.output[start:], c.output[start:]
+        if b"-e is not supported" in c.output[start:]:
+            raise AssertionError(c.output[start:])
         print("PASS -e refused where it was an option, nothing offered or connected; plain chat works", flush=True)
     finally:
         for sock in socks:
@@ -320,7 +328,7 @@ def high_descriptor():
         flag.unlink()
         wait_output(c, b"File descriptor limit reached", 5)
         c.barrier("high-descriptor")
-        assert closed_by_client(peer), "socket left open"
+        require(closed_by_client(peer), "socket left open")
         no_active_chat(c, "high-descriptor-gone")
         peer.close()
         peer = None
@@ -339,9 +347,9 @@ def high_descriptor():
         flag.unlink()
         peer, _ = listener.accept()
         listener.close()
-        assert closed_by_client(peer), "socket left open"
+        require(closed_by_client(peer), "socket left open")
         c.barrier("high-descriptor-file")
-        assert (c.path / "high.bin").exists(), "the download file was not opened"
+        require((c.path / "high.bin").exists(), "the download file was not opened")
         left = []
         for fd in Path(f"/proc/{c.process.pid}/fd").iterdir():
             try:
@@ -350,7 +358,8 @@ def high_descriptor():
                 continue
             if target.startswith(str(c.path) + "/"):
                 left.append((int(fd.name), target))
-        assert not left, f"download file left open: {left}"
+        if left:
+            raise AssertionError(f"download file left open: {left}")
         print("PASS socket that cannot be registered: offer dropped, download file closed", flush=True)
     finally:
         if flag.exists():
@@ -417,13 +426,13 @@ def not_reading(kind, direction):
         batches = flood(c, command, f"DCC-LOST {nick} {kind}".encode())
         cpu = cpu_seconds(c.process.pid)
         time.sleep(1)
-        assert cpu_seconds(c.process.pid) - cpu < 0.5, "client busy after closing the link"
+        require(cpu_seconds(c.process.pid) - cpu < 0.5, "client busy after closing the link")
         start = time.monotonic()
         c.barrier(f"{kind}-{direction}-responsive")
-        assert time.monotonic() - start < 2, "client slow to answer"
+        require(time.monotonic() - start < 2, "client slow to answer")
         if kind == "CHAT":
             no_active_chat(c, f"{direction}-gone")
-        assert closed_by_client(conn), "socket left open"
+        require(closed_by_client(conn), "socket left open")
         print(f"PASS {kind} {direction}, peer not reading: closed after {batches} batches", flush=True)
     finally:
         if conn:
@@ -460,8 +469,9 @@ def fanout_not_reading():
                 break
         else:
             raise AssertionError("5 MB fanned out to a member that does not read")
-        assert b"DCC-LOST member" not in c.output and b"DCC-LOST peerbot" not in c.output, c.output[-2000:]
-        assert closed_by_client(stuck), "stuck member left open"
+        if b"DCC-LOST member" in c.output or b"DCC-LOST peerbot" in c.output:
+            raise AssertionError(c.output[-2000:])
+        require(closed_by_client(stuck), "stuck member left open")
         c.command("/csay after-fanout")
         member.expect(b"after-fanout")
         print(f"PASS partyline member not reading: closed after {batch + 1} batches, link and member kept", flush=True)
@@ -524,9 +534,9 @@ def struct_fields():
         c.command(f"/eval echo PORTS $DCC({fd})->LOCALPORT $DCC({fd})->REMPORT [$DCC({fd})->]")
         c.barrier("struct-ports")
         local, rem, whole = re.search(rb"PORTS (-?\d+) (-?\d+) \[([^]]*)\]", bytes(c.output)).groups()
-        assert int(local) == port, (local, port)
-        assert 0 <= int(rem) < 65536, rem
-        assert whole.split(b",")[13:15] == [rem, local], whole
+        require(int(local) == port, (local, port))
+        require(0 <= int(rem) < 65536, rem)
+        require(whole.split(b",")[13:15] == [rem, local], whole)
 
         # voiced, nothing else: only VOICE is set among the flags
         c.send(b":bxreview!u@h JOIN :#fields\r\n"
@@ -544,15 +554,15 @@ def struct_fields():
         c.barrier("fields")
         values = re.search(rb"FIELDS (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+)", bytes(c.output)).groups()
         flags = dict(zip(names, (int(v) for v in values)))
-        assert flags["VOICE"] == 1 and flags["CHOP"] == 0 and flags["HOP"] == 0, flags
-        assert all(v in (0, 1) for v in flags.values()), flags
+        require(flags["VOICE"] == 1 and flags["CHOP"] == 0 and flags["HOP"] == 0, flags)
+        require(all(v in (0, 1) for v in flags.values()), flags)
 
         # $NICK()-> had KICKCOUNT and KICKTIME twice; the second pair is the ban pair
         c.command("/eval echo BANS $NICK(other)->BANCOUNT[7] $NICK(other)->BANTIME[12345] "
                   "$NICK(other)->KICKCOUNT $NICK(other)->KICKTIME")
         c.barrier("nick-bans")
         bans = re.search(rb"BANS ([^\n]*)", bytes(c.output)).group(1).split()
-        assert bans[:3] == [b"7", b"12345", b"0"] and bans[3] != b"12345", bans
+        require(bans[:3] == [b"7", b"12345", b"0"] and bans[3] != b"12345", bans)
 
         # past 32 bits: time_t written and read back, a ban time from the
         # server, and the window lastlog level DEBUG (bit 31).  Time fields
@@ -588,8 +598,9 @@ def struct_fields():
                 "MAXIDLE": as_long(5000000000), "AWAY": as_long(5000000000), "LEVEL": b"2147483648",
                 "MINTIME": as_long(-9223372036854775808), "ULONG32": as_ulong(6442450944),
                 "ULONGMAX": as_ulong(18446744073709551615)}
-        assert all(got[t] == want[t] for t in want), (bits, got)
-        assert got["BAN"].split(b",")[4] == as_long(5000000000), (bits, got["BAN"])
+        require(all(got[t] == want[t] for t in want), (bits, got))
+        if got["BAN"].split(b",")[4] != as_long(5000000000):
+            raise AssertionError((bits, got["BAN"]))
 
         # ->NICK walks a sorted copy of the nick list and frees it after.
         # A rename onto a nick already there, and the ban listed twice
@@ -606,12 +617,12 @@ def struct_fields():
         c.barrier("lists")
         got = {tag: re.search(rb"LIST-" + tag.encode() + rb" ([^\n]*)", bytes(c.output)).group(1).strip()
                for tag in lists}
-        assert sorted(got["NICKS"].split(b",")) == [b"other", b"third"], got
-        assert got["OTHER"].split(b",")[:2] == [b"other", b"u@h"], got
+        require(sorted(got["NICKS"].split(b",")) == [b"other", b"third"], got)
+        require(got["OTHER"].split(b",")[:2] == [b"other", b"u@h"], got)
         third = got["THIRD"].split(b",")
-        assert third[:2] == [b"third", b"f@fourth.host"], got
-        assert got["BANS"] == b"twice,wide", got
-        assert got["TWICE"].split(b",")[:5] == [b"twice", b"first", b"0", b"0", b"1000"], got
+        require(third[:2] == [b"third", b"f@fourth.host"], got)
+        require(got["BANS"] == b"twice,wide", got)
+        require(got["TWICE"].split(b",")[:5] == [b"twice", b"first", b"0", b"0", b"1000"], got)
         print(f"PASS $DCC(fd)-> ports LOCALPORT {int(local)} REMPORT {int(rem)}; $CHANNEL()-> {flags}; "
               f"$NICK()-> BANCOUNT, BANTIME; time and level fields with {bits}-bit long", flush=True)
     finally:

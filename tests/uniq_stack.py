@@ -6,8 +6,8 @@ Scripts pass words from the network (nick lists, message text) to
 $uniq().  It used to copy the result built so far onto the stack once
 per word, which killed the client with SIGSEGV from about 2000 words
 under an 8 MiB stack.  The client runs in dumb mode, not connected
-(-N), with a temporary HOME and its stack limited to 8 MiB, so the
-result does not depend on the host's limit.
+(-N), with a temporary HOME. Its stack limit is the smaller of 8 MiB
+and the inherited hard limit.
 """
 import os
 from pathlib import Path
@@ -15,8 +15,9 @@ import resource
 import subprocess
 import sys
 import tempfile
+import unittest
 
-binary = str(Path(sys.argv[1]).resolve())
+binary = str(Path(sys.argv.pop(1)).resolve())
 STACK = 8 * 1024 * 1024
 WORDS = 4000
 
@@ -42,27 +43,35 @@ COMMANDS = [
     '/eval echo $toupper(uniq-small) [$uniq(b  a B c a "x y" x)] [$uniq()] [$uniq(one)]',
 ]
 
-with tempfile.TemporaryDirectory(prefix="bitchx-uniq-") as td:
-    home = Path(td)
-    (home / ".BitchX").mkdir(mode=0o700)
-    env = {key: value for key, value in os.environ.items()
-           if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
-    env.update(HOME=str(home), IRCLIB=str(home), IRCPATH=str(home), TERM="xterm",
-               ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
-               UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
-    script = "".join(line + "\n" for line in COMMANDS + ["/quit uniq done"])
-    proc = subprocess.run([binary, "-d", "-N", "-A", "-q", "-n", "bxreview",
-                           "127.0.0.1:1"], cwd=home, env=env,
-                          input=script.encode(), stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, preexec_fn=limit_stack,
-                          timeout=60)
-    output = proc.stdout
-    tail = output[-3000:].decode(errors="replace")
-    assert proc.returncode == 0, f"client exited {proc.returncode}: {tail}"
-    assert b"ERROR: AddressSanitizer" not in output, tail
-    assert b"runtime error:" not in output, tail
-    last = f"{WORDS - 1} {WORDS}".encode()
-    assert b"UNIQ-NEW %d 1 2 %s\n" % (WORDS, last) in output, tail
-    assert b"UNIQ-DUP %d %s\n" % (WORDS, last) in output, tail
-    assert b"UNIQ-SMALL [b a c x y] [] [one]\n" in output, tail
-print("uniq stack PASS", flush=True)
+
+class UniqStack(unittest.TestCase):
+    def test_uniq(self):
+        with tempfile.TemporaryDirectory(prefix="bitchx-uniq-") as td:
+            home = Path(td)
+            (home / ".BitchX").mkdir(mode=0o700)
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith("IRC") and key not in ("NAME", "ENV", "BASH_ENV")}
+            env.update(HOME=str(home), IRCLIB=str(home), IRCPATH=str(home), TERM="xterm",
+                       ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
+                       UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+            script = "".join(line + "\n" for line in COMMANDS + ["/quit uniq done"])
+            proc = subprocess.run([binary, "-d", "-N", "-A", "-q", "-n", "bxreview",
+                                   "127.0.0.1:1"], cwd=home, env=env,
+                                  input=script.encode(), stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, preexec_fn=limit_stack,
+                                  timeout=60)
+
+        output = proc.stdout
+        tail = output[-3000:].decode(errors="replace")
+        self.assertEqual(proc.returncode, 0, tail)
+        self.assertNotIn(b"ERROR: AddressSanitizer", output)
+        self.assertNotIn(b"runtime error:", output)
+        lines = output.splitlines()
+        last = f"{WORDS - 1} {WORDS}".encode()
+        self.assertIn(b"UNIQ-NEW %d 1 2 %s" % (WORDS, last), lines, tail)
+        self.assertIn(b"UNIQ-DUP %d %s" % (WORDS, last), lines, tail)
+        self.assertIn(b"UNIQ-SMALL [b a c x y] [] [one]", lines, tail)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

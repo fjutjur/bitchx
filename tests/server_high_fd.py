@@ -26,7 +26,8 @@ def wait_for(output, marker, proc, seconds=8):
     end = time.monotonic() + seconds
     while marker not in output and proc.poll() is None and time.monotonic() < end:
         time.sleep(0.02)
-    assert marker in output, output[-3000:].decode(errors="replace")
+    if marker not in output:
+        raise AssertionError(output[-3000:].decode(errors="replace"))
 
 
 with tempfile.TemporaryDirectory(prefix="bitchx-high-fd-") as td:
@@ -82,7 +83,8 @@ with tempfile.TemporaryDirectory(prefix="bitchx-high-fd-") as td:
         flag.unlink()
         send("/echo high-fd-done")
         wait_for(output, b"high-fd-done", proc)
-        assert proc.poll() is None, output[-3000:].decode(errors="replace")
+        if proc.poll() is not None:
+            raise AssertionError(output[-3000:].decode(errors="replace"))
         print("PASS a server socket at or above FD_SETSIZE is refused", flush=True)
     finally:
         if proc.poll() is None:

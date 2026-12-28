@@ -1,4 +1,5 @@
 /* Loopback SOCKS protocol tests. See COPYRIGHT for the project license. */
+#undef NDEBUG
 #include "../source/network.c"
 #include <assert.h>
 #include <stdarg.h>
@@ -67,7 +68,8 @@ static void pieces(int fd, const unsigned char *buffer, size_t len)
 	size_t i;
 	for (i = 0; i < len; i++)
 	{
-		assert(write(fd, buffer + i, 1) == 1);
+		ssize_t n = write(fd, buffer + i, 1);
+		assert(n == 1);
 		usleep(1000);
 	}
 }
@@ -163,22 +165,38 @@ static void serve(int fd, enum case_id which)
 	}
 }
 
+static int loopback_listener(struct sockaddr_in *addr, int backlog)
+{
+	socklen_t len = sizeof *addr;
+	int rc, listener = socket(AF_INET, SOCK_STREAM, 0);
+	assert(listener >= 0);
+	memset(addr, 0, sizeof *addr);
+	addr->sin_family = AF_INET;
+	addr->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	rc = bind(listener, (struct sockaddr *)addr, sizeof *addr);
+	assert(rc == 0);
+	rc = getsockname(listener, (struct sockaddr *)addr, &len);
+	assert(rc == 0);
+	rc = listen(listener, backlog);
+	assert(rc == 0);
+	return listener;
+}
+
+static void wait_success(pid_t child)
+{
+	int status;
+	pid_t waited = waitpid(child, &status, 0);
+	assert(waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 static void run_fallback(void)
 {
-	int listener, client, accepted, result, status;
+	int listener, client, accepted, result;
 	struct sockaddr_in addr;
 	struct sockaddr_foobar target;
-	socklen_t len = sizeof addr;
 	pid_t child;
 	unsigned char method[3], bad_choice[2] = {4, 0};
-	listener = socket(AF_INET, SOCK_STREAM, 0);
-	assert(listener >= 0);
-	memset(&addr, 0, sizeof addr);
-	addr.sin_family = AF_INET;
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
-	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
-	assert(listen(listener, 2) == 0);
+	listener = loopback_listener(&addr, 2);
 	child = fork();
 	assert(child >= 0);
 	if (!child)
@@ -204,26 +222,18 @@ static void run_fallback(void)
 	assert(result >= 0);
 	close(result);
 	close(listener);
-	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	wait_success(child);
 }
 
 static void run_case(enum case_id which, int success)
 {
-	int listener, client, accepted, status, flags;
+	int listener, client, accepted, rc, flags;
 	struct sockaddr_in addr;
 	struct sockaddr_foobar target;
-	socklen_t len = sizeof addr;
 	pid_t child;
 	unsigned char extra;
-	double started;
-	listener = socket(AF_INET, SOCK_STREAM, 0);
-	assert(listener >= 0);
-	memset(&addr, 0, sizeof addr);
-	addr.sin_family = AF_INET;
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
-	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
-	assert(listen(listener, 1) == 0);
+	double started, elapsed;
+	listener = loopback_listener(&addr, 1);
 	child = fork();
 	assert(child >= 0);
 	if (!child)
@@ -236,7 +246,8 @@ static void run_case(enum case_id which, int success)
 	}
 	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
-	assert(connect(client, (struct sockaddr *)&addr, sizeof addr) == 0);
+	rc = connect(client, (struct sockaddr *)&addr, sizeof addr);
+	assert(rc == 0);
 	flags = fcntl(client, F_GETFL);
 	assert(flags >= 0);
 	memset(&target, 0, sizeof target);
@@ -245,12 +256,15 @@ static void run_case(enum case_id which, int success)
 	target.sf_port = htons(6667);
 	said[0] = 0;
 	started = seconds();
-	assert((which <= S4_STATUS ? socks4_connect(client, 0, &target.sins.sin) :
-		socks5_connect(client, 0, &target)) == success);
+	rc = which <= S4_STATUS ? socks4_connect(client, 0, &target.sins.sin) :
+		socks5_connect(client, 0, &target);
+	assert(rc == success);
+	elapsed = seconds() - started;
 	/* CONNECT_TIMEOUT is 2 here: no sooner, and not much later. */
 	if (which == S5_STALL || which == S5_DRIP)
-		assert(seconds() - started > 1.8 && seconds() - started < 3.2);
-	assert(fcntl(client, F_GETFL) == flags);
+		assert(elapsed > 1.8 && elapsed < 3.2);
+	rc = fcntl(client, F_GETFL);
+	assert(rc == flags);
 	/* Nothing a proxy sends may reach the screen as control bytes. */
 	for (size_t i = 0; said[i]; i++)
 		assert((unsigned char)said[i] >= ' ' && said[i] != 127);
@@ -264,26 +278,18 @@ static void run_case(enum case_id which, int success)
 	}
 	close(client);
 	close(listener);
-	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	wait_success(child);
 }
 
 /* A proxy that stalls SOCKS5 gets no second CONNECT_TIMEOUT for SOCKS4. */
 static void run_deadline(void)
 {
-	int listener, client, accepted, status;
+	int listener, client, accepted, rc;
 	struct sockaddr_in addr;
 	struct sockaddr_foobar target;
-	socklen_t len = sizeof addr;
-	pid_t child;
-	double started;
-	listener = socket(AF_INET, SOCK_STREAM, 0);
-	assert(listener >= 0);
-	memset(&addr, 0, sizeof addr);
-	addr.sin_family = AF_INET;
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
-	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
-	assert(listen(listener, 2) == 0);
+	pid_t child, waited;
+	double started, elapsed;
+	listener = loopback_listener(&addr, 2);
 	child = fork();
 	assert(child >= 0);
 	if (!child)
@@ -309,11 +315,14 @@ static void run_deadline(void)
 	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
 	target.sf_port = htons(6667);
 	started = seconds();
-	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
-	assert(seconds() - started > 1.8 && seconds() - started < 3.2);
+	rc = handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port));
+	assert(rc == -1);
+	elapsed = seconds() - started;
+	assert(elapsed > 1.8 && elapsed < 3.2);
 	close(listener);
 	kill(child, SIGTERM);
-	assert(waitpid(child, &status, 0) == child);
+	waited = waitpid(child, NULL, 0);
+	assert(waited == child);
 }
 
 /* A proxy name that does not resolve: the socket handed in is closed.  A
@@ -321,6 +330,7 @@ static void run_deadline(void)
 static void run_unresolved(void)
 {
 	char name[80];
+	int rc;
 	struct sockaddr_foobar target;
 	int client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
@@ -330,8 +340,10 @@ static void run_unresolved(void)
 	target.sf_family = AF_INET;
 	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
 	target.sf_port = htons(6667);
-	assert(handle_socks(client, target, name, 1080) == -1);
-	assert(fcntl(client, F_GETFD) == -1 && errno == EBADF);
+	rc = handle_socks(client, target, name, 1080);
+	assert(rc == -1);
+	rc = fcntl(client, F_GETFD);
+	assert(rc == -1 && errno == EBADF);
 }
 
 #ifdef IPV6
@@ -340,19 +352,11 @@ static void run_unresolved(void)
  * SOCKS4 retry. */
 static void run_ipv6(int refuse)
 {
-	int listener, client, accepted, result, status;
+	int listener, client, accepted, result;
 	struct sockaddr_in addr;
 	struct sockaddr_foobar target;
-	socklen_t len = sizeof addr;
 	pid_t child;
-	listener = socket(AF_INET, SOCK_STREAM, 0);
-	assert(listener >= 0);
-	memset(&addr, 0, sizeof addr);
-	addr.sin_family = AF_INET;
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
-	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
-	assert(listen(listener, 2) == 0);
+	listener = loopback_listener(&addr, 2);
 	child = fork();
 	assert(child >= 0);
 	if (!child)
@@ -398,28 +402,20 @@ static void run_ipv6(int refuse)
 		assert(result >= 0);
 		close(result);
 	}
-	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	wait_success(child);
 	close(listener);
 }
 #endif
 
 static void run_large_write(void)
 {
-	int listener, client, accepted, status, small = 1024;
+	int listener, client, accepted, rc, small = 1024;
 	struct sockaddr_in addr;
-	socklen_t len = sizeof addr;
 	pid_t child;
 	SocksIO sx;
 	struct timespec end;
 	char data[100000];
-	listener = socket(AF_INET, SOCK_STREAM, 0);
-	assert(listener >= 0);
-	memset(&addr, 0, sizeof addr);
-	addr.sin_family = AF_INET;
-	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	assert(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0);
-	assert(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
-	assert(listen(listener, 1) == 0);
+	listener = loopback_listener(&addr, 1);
 	child = fork();
 	assert(child >= 0);
 	if (!child)
@@ -433,30 +429,22 @@ static void run_large_write(void)
 	}
 	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
-	assert(setsockopt(client, SOL_SOCKET, SO_SNDBUF, &small, sizeof small) == 0);
-	assert(connect(client, (struct sockaddr *)&addr, sizeof addr) == 0);
+	rc = setsockopt(client, SOL_SOCKET, SO_SNDBUF, &small, sizeof small);
+	assert(rc == 0);
+	rc = connect(client, (struct sockaddr *)&addr, sizeof addr);
+	assert(rc == 0);
 	memset(data, 'Z', sizeof data);
-	assert(socks_deadline(&end) == 0);
-	assert(socks_begin(&sx, client, &end) == 0);
-	assert(socks_transfer(&sx, data, sizeof data, 1) == 0);
-	assert(socks_end(&sx, 1) == 1);
+	rc = socks_deadline(&end);
+	assert(rc == 0);
+	rc = socks_begin(&sx, client, &end);
+	assert(rc == 0);
+	rc = socks_transfer(&sx, data, sizeof data, 1);
+	assert(rc == 0);
+	rc = socks_end(&sx, 1);
+	assert(rc == 1);
 	close(client);
 	close(listener);
-	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
-}
-
-static int loopback_listener(struct sockaddr_in *addr, int backlog)
-{
-	socklen_t len = sizeof *addr;
-	int listener = socket(AF_INET, SOCK_STREAM, 0);
-	assert(listener >= 0);
-	memset(addr, 0, sizeof *addr);
-	addr->sin_family = AF_INET;
-	addr->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	assert(bind(listener, (struct sockaddr *)addr, sizeof *addr) == 0);
-	assert(getsockname(listener, (struct sockaddr *)addr, &len) == 0);
-	assert(listen(listener, backlog) == 0);
-	return listener;
+	wait_success(child);
 }
 
 /* Fill the accept queue of a listener with backlog 1, so that the next
@@ -465,22 +453,26 @@ static void fill_queue(const struct sockaddr_in *addr, int fillers[8])
 {
 	struct timeval none = {0, 250000};
 	fd_set ready;
-	int i, probe;
+	int i, probe, rc;
 	for (i = 0; i < 7; i++)
 	{
 		fillers[i] = socket(AF_INET, SOCK_STREAM, 0);
 		assert(fillers[i] >= 0);
-		assert(fcntl(fillers[i], F_SETFL, O_NONBLOCK) == 0);
-		assert(connect(fillers[i], (const struct sockaddr *)addr, sizeof *addr) == 0 ||
-		       errno == EINPROGRESS);
+		rc = fcntl(fillers[i], F_SETFL, O_NONBLOCK);
+		assert(rc == 0);
+		rc = connect(fillers[i], (const struct sockaddr *)addr, sizeof *addr);
+		assert(rc == 0 || errno == EINPROGRESS);
 	}
 	probe = fillers[7] = socket(AF_INET, SOCK_STREAM, 0);
 	assert(probe >= 0);
-	assert(fcntl(probe, F_SETFL, O_NONBLOCK) == 0);
-	assert(connect(probe, (const struct sockaddr *)addr, sizeof *addr) < 0 && errno == EINPROGRESS);
+	rc = fcntl(probe, F_SETFL, O_NONBLOCK);
+	assert(rc == 0);
+	rc = connect(probe, (const struct sockaddr *)addr, sizeof *addr);
+	assert(rc < 0 && errno == EINPROGRESS);
 	FD_ZERO(&ready);
 	FD_SET(probe, &ready);
-	assert(select(probe + 1, NULL, &ready, NULL, &none) == 0);
+	rc = select(probe + 1, NULL, &ready, NULL, &none);
+	assert(rc == 0);
 }
 
 /* A child that outlives a failed check ends by itself. */
@@ -499,22 +491,24 @@ static void ignore_signal(int sig)
 static void catch_signal(int sig)
 {
 	struct sigaction sa;
+	int rc;
 	memset(&sa, 0, sizeof sa);
 	sa.sa_handler = ignore_signal;
 	sigemptyset(&sa.sa_mask);
 	sa.sa_flags = 0;
-	assert(sigaction(sig, &sa, NULL) == 0);
+	rc = sigaction(sig, &sa, NULL);
+	assert(rc == 0);
 }
 
 /* SOCKS5 is refused with a fraction of a second left, and the connect for
  * SOCKS4 does not complete: the attempt still ends at the deadline. */
 static void run_retry_deadline(void)
 {
-	int listener, client, accepted, status;
+	int listener, client, accepted, rc;
 	struct sockaddr_in addr;
 	struct sockaddr_foobar target;
-	pid_t child;
-	double started;
+	pid_t child, waited;
+	double started, elapsed;
 	listener = loopback_listener(&addr, 1);
 	child = fork();
 	assert(child >= 0);
@@ -543,24 +537,27 @@ static void run_retry_deadline(void)
 	target.sf_port = htons(6667);
 	said[0] = 0;
 	started = seconds();
-	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
-	assert(seconds() - started > 1.8 && seconds() - started < 2.5);
+	rc = handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port));
+	assert(rc == -1);
+	elapsed = seconds() - started;
+	assert(elapsed > 1.8 && elapsed < 2.5);
 	assert(strstr(said, "server wants type ff"));
 	assert(strstr(said, "Unable to connect to SOCKS4 proxy"));
 	close(listener);
 	kill(child, SIGTERM);
-	assert(waitpid(child, &status, 0) == child);
+	waited = waitpid(child, NULL, 0);
+	assert(waited == child);
 }
 
 /* Signals arrive all the time while the proxy does not take the connection:
  * each one is waited out against the same deadline. */
 static void run_interrupted_connect(void)
 {
-	int listener, client, fillers[8], i, status;
+	int listener, client, fillers[8], i, rc;
 	struct sockaddr_in addr;
 	struct sockaddr_foobar target;
-	pid_t parent = getpid(), child;
-	double started;
+	pid_t parent = getpid(), child, waited;
+	double started, elapsed;
 	listener = loopback_listener(&addr, 1);
 	fill_queue(&addr, fillers);
 	catch_signal(SIGUSR1);
@@ -582,10 +579,13 @@ static void run_interrupted_connect(void)
 	target.sf_addr.s_addr = htonl(INADDR_LOOPBACK);
 	target.sf_port = htons(6667);
 	started = seconds();
-	assert(handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port)) == -1);
-	assert(seconds() - started > 1.8 && seconds() - started < 2.5);
+	rc = handle_socks(client, target, "127.0.0.1", ntohs(addr.sin_port));
+	assert(rc == -1);
+	elapsed = seconds() - started;
+	assert(elapsed > 1.8 && elapsed < 2.5);
 	kill(child, SIGTERM);
-	assert(waitpid(child, &status, 0) == child);
+	waited = waitpid(child, NULL, 0);
+	assert(waited == child);
 	for (i = 0; i < 8; i++)
 		close(fillers[i]);
 	close(listener);
@@ -595,7 +595,7 @@ static void run_interrupted_connect(void)
  * the first connection was bound to, not from the default one. */
 static void run_bound_retry(void)
 {
-	int listener, client, accepted, result, status;
+	int listener, client, accepted, result;
 	struct sockaddr_in addr, local, peer;
 	struct sockaddr_foobar target;
 	socklen_t len;
@@ -654,7 +654,7 @@ static void run_bound_retry(void)
 	if (result >= 0)
 		close(result);
 	close(listener);
-	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	wait_success(child);
 	assert(result >= 0);
 }
 
@@ -664,20 +664,24 @@ static void run_refused_connect(void)
 	struct sockaddr_in addr;
 	struct timespec end;
 	socklen_t len = sizeof addr;
-	int unused, client;
+	int unused, client, rc;
 	/* Bound but not listening: refused, and no one else gets the port. */
 	unused = socket(AF_INET, SOCK_STREAM, 0);
 	assert(unused >= 0);
 	memset(&addr, 0, sizeof addr);
 	addr.sin_family = AF_INET;
 	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-	assert(bind(unused, (struct sockaddr *)&addr, sizeof addr) == 0);
-	assert(getsockname(unused, (struct sockaddr *)&addr, &len) == 0);
+	rc = bind(unused, (struct sockaddr *)&addr, sizeof addr);
+	assert(rc == 0);
+	rc = getsockname(unused, (struct sockaddr *)&addr, &len);
+	assert(rc == 0);
 	client = socket(AF_INET, SOCK_STREAM, 0);
 	assert(client >= 0);
-	assert(socks_deadline(&end) == 0);
+	rc = socks_deadline(&end);
+	assert(rc == 0);
 	errno = 0;
-	assert(socks_connect_proxy(client, (struct sockaddr *)&addr, sizeof addr, &end) == 0);
+	rc = socks_connect_proxy(client, (struct sockaddr *)&addr, sizeof addr, &end);
+	assert(rc == 0);
 	assert(errno == ECONNREFUSED);
 	close(client);
 	close(unused);
@@ -687,9 +691,12 @@ static void run_refused_connect(void)
 static void run_long_timeout(void)
 {
 	struct timespec start, end;
+	int rc;
 	connect_timeout = INT_MAX;
-	assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
-	assert(socks_deadline(&end) == 0);
+	rc = clock_gettime(CLOCK_MONOTONIC, &start);
+	assert(rc == 0);
+	rc = socks_deadline(&end);
+	assert(rc == 0);
 	assert(end.tv_sec > start.tv_sec && end.tv_sec - start.tv_sec <= 86400 + 1);
 	connect_timeout = 2;
 }
