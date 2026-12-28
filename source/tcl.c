@@ -1198,7 +1198,7 @@ SocketList *s = NULL;
 		Tcl_AppendResult(irp,"user is not connected",NULL);
 		return TCL_ERROR;
 	}
-	malloc_sprintf(&msg, "zapf %s %s %s\n", get_server_nickname(from_server), argv[1], argv[2]);
+	malloc_sprintf(&msg, "zapf %s %s %s\n", own_server_nickname(from_server), argv[1], argv[2]);
 	dcc_write(s->is_read, msg, strlen(msg));
 	new_free(&msg);
 	return TCL_OK;
@@ -1210,7 +1210,7 @@ char *msg = NULL;
 int i;
 SocketList *s;
 	BADARGS(2,2," message");
-	malloc_sprintf(&msg, "zapf-broad %s %s\n", get_server_nickname(from_server), argv[1]); 
+	malloc_sprintf(&msg, "zapf-broad %s %s\n", own_server_nickname(from_server), argv[1]);
 	for (i = 0; i < get_max_fd()+1; i++)
 	{
 		if (!check_dcc_socket(i))

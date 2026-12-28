@@ -673,7 +673,7 @@ Window *win = NULL;
 			set_input_prompt(current_window, get_string_var(INPUT_PROMPT_VAR), 0);
 			cursor_to_input();
 		}
-		send_to_server("MODE %s -%s%s", get_server_nickname(from_server), get_string_var(OPER_MODES_VAR)?get_string_var(OPER_MODES_VAR):default_oper, send_umode);
+		send_to_server("MODE %s -%s%s", own_server_nickname(from_server), get_string_var(OPER_MODES_VAR)?get_string_var(OPER_MODES_VAR):default_oper, send_umode);
 	} 
 	else 
 	{
@@ -695,7 +695,7 @@ Window *win = NULL;
 			update_all_windows();
 			set_input_prompt(current_window, get_string_var(INPUT_PROMPT_VAR), 0);
 			cursor_to_input();
-			send_to_server("MODE %s +%s", get_server_nickname(from_server), get_string_var(OPER_MODES_VAR)?get_string_var(OPER_MODES_VAR):default_oper);
+			send_to_server("MODE %s +%s", own_server_nickname(from_server), get_string_var(OPER_MODES_VAR)?get_string_var(OPER_MODES_VAR):default_oper);
 			set_screens_current_window(win->screen, win);
 			tmp->mangler = operlog_line_mangler;
 			if (log != -1)

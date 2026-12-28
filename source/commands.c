@@ -869,8 +869,7 @@ BUILT_IN_COMMAND(set_username)
  * given, a random name is chosen
  */
 /*
- * REALNAME command. Changes the current realname. This will only be parsed
- * to the server when the client is connected again.
+ * IRCNAME changes the realname sent at the next connection.
  */
 BUILT_IN_COMMAND(realname_cmd)
 {
@@ -928,7 +927,7 @@ BUILT_IN_COMMAND(do_forward)
 		{
 			bitchsay("No longer forwarding messages to %s", forwardnick);
 		        send_to_server("NOTICE %s :%s is no longer forwarding to you",
-				forwardnick, get_server_nickname(from_server));
+				forwardnick, own_server_nickname(from_server));
 		} 
 		new_free(&forwardnick);
 		return;
@@ -940,7 +939,7 @@ BUILT_IN_COMMAND(do_forward)
 		if ((q = strchr(forwardnick, ' ')))
 			*q = 0;
 		send_to_server("NOTICE %s :%s is now forwarding messages to you",
-			forwardnick, get_server_nickname(from_server));
+			forwardnick, own_server_nickname(from_server));
 		bitchsay("Now forwarding messages to %s", forwardnick);
 	}
 	return;
@@ -971,7 +970,7 @@ BUILT_IN_COMMAND(do_oops)
  * RECONNECT command. Closes the server, and then reconnects again.
  * Works also while connected to multiple servers. It only reconnects to the
  * current server number (which is stored in from_server). 
- * This command puts the REALNAME command in effect.
+ * Reconnecting applies changes made with IRCNAME.
  */
 BUILT_IN_COMMAND(reconnect_cmd)
 {
@@ -1068,7 +1067,7 @@ BUILT_IN_COMMAND(do_invite)
 BUILT_IN_COMMAND(umodecmd)
 {
 	
-	send_to_server("%s %s %s", command, get_server_nickname(from_server), 
+	send_to_server("%s %s %s", command, own_server_nickname(from_server),
 		(args && *args) ? args : empty_string);
 }
 
@@ -1545,7 +1544,7 @@ BUILT_IN_COMMAND(my_whois)
 		nick = get_target_by_refnum(0);
 
 		if (!nick || is_channel(nick))
-			nick = get_server_nickname(from_server);
+			nick = own_server_nickname(from_server);
 	}
 
 	send_to_server("WHOIS %s %s", nick, nick);
@@ -1695,7 +1694,7 @@ BUILT_IN_COMMAND(dcc)
 
 BUILT_IN_COMMAND(deop)
 {
-	send_to_server("MODE %s -o", get_server_nickname(from_server));
+	send_to_server("MODE %s -o", own_server_nickname(from_server));
 }
 
 BUILT_IN_COMMAND(funny_stuff)
@@ -2245,7 +2244,7 @@ BUILT_IN_COMMAND(oper)
 
 	oper_command = 1;
 	if (!(nick = next_arg(args, &args)))
-		nick = get_server_nickname(from_server);
+		nick = own_server_nickname(from_server);
 	if (!(password = next_arg(args, &args)))
 	{
 		add_wait_prompt("Operator Password:", oper_password_received, nick, WAIT_PROMPT_LINE, 0);
@@ -2565,7 +2564,7 @@ BUILT_IN_COMMAND(e_nick)
 	
 	if (!(nick = next_arg(args, &args)))
 	{
-		bitchsay("Your nickname is %s", get_server_nickname(get_window_server(0)));
+		bitchsay("Your nickname is %s", own_server_nickname(get_window_server(0)));
 		if (get_pending_nickname(get_window_server(0)))
 			say("A nickname change to %s is pending.", get_pending_nickname(get_window_server(0)));
 
@@ -2953,7 +2952,7 @@ char *nick;
 	{
 		char *word_one = next_arg (args, &args);
 		send_to_server("WHOWAS %s %s", (word_one && *word_one) ? 
-			word_one : get_server_nickname(from_server), 
+			word_one : own_server_nickname(from_server),
 			(args && *args) ? args : ltoa(get_int_var(NUM_OF_WHOWAS_VAR)));
 		return;
 	}
@@ -2964,7 +2963,7 @@ char *nick;
 		if (target && !is_channel(target))
 			send_to_server("WHOIS %s", target);
 		else
-			send_to_server("WHOIS %s", get_server_nickname(from_server));
+			send_to_server("WHOIS %s", own_server_nickname(from_server));
 	}
 	else
 		send_to_server("WHOIS %s%s%s", nick, (args && *args) ? space : empty_string, (args && *args)? args : empty_string);
