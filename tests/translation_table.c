@@ -3,12 +3,13 @@
  * (no final newline, CR LF, text after the eighth value, a final row of
  * 79 bytes) and on malformed ones: no rows, too few, one too many, a
  * short row, a value that is not a byte, signed, or too large for
- * unsigned long, and an overlong line.  Each malformed
- * table must be refused, nothing written past the loader's buffer, and
- * the table loaded before it left in place.  A name with a "/" or "\",
- * and "", "." and "..", must be refused before anything is opened, so
- * that a table outside the directory is not loaded.  The rest of the
- * client is reached through the function table.
+ * unsigned long, and an overlong line.  Each malformed table must be
+ * refused, nothing written past the loader's buffer, and the table loaded
+ * before it left in place, with its name put back in the setting; with no
+ * table loaded the setting is emptied.  A name with a "/" or "\", and "",
+ * "." and "..", must be refused before anything is opened, so that a table
+ * outside the directory is not loaded.  The rest of the client is reached
+ * through the function table.
  */
 /* The checks are the test and must not be compiled out. */
 #undef NDEBUG
@@ -21,7 +22,8 @@ char *_modname_ = "test";
 static Function_ptr test_functions[NUMBER_OF_GLOBAL_FUNCTIONS];
 Function_ptr *global = test_functions;
 static char said[BIG_BUFFER_SIZE];
-static int cleared, opened;
+static char setting[64];	/* $TRANSLATION, empty when it has no value. */
+static int restored, opened;
 
 void say(const char *format, ...)
 {
@@ -80,8 +82,9 @@ static FILE *test_uzfopen(char **name, char *path, int hook)
 
 static void test_set_string_var(enum VAR_TYPES var, char *value)
 {
-	assert(var == TRANSLATION_VAR && !value);
-	cleared++;
+	assert(var == TRANSLATION_VAR);
+	snprintf(setting, sizeof setting, "%s", value ? value : "");
+	restored++;
 }
 
 /* The 512 values of a table file, read without the loader. */
@@ -111,17 +114,17 @@ static int matches(const unsigned char *expect)
 		!memcmp(transFromClient, expect + 256, 256);
 }
 
+/* As /SET does: the variable's own string is passed, and folded in place. */
 static void load_table(const char *name)
 {
-	char tablename[64];
-
-	snprintf(tablename, sizeof tablename, "%s", name);
+	snprintf(setting, sizeof setting, "%s", name ? name : "");
 	*said = 0;
-	cleared = opened = 0;
-	set_translation(NULL, tablename, 0);
+	restored = opened = 0;
+	set_translation(NULL, name ? setting : NULL, 0);
 }
 
 static unsigned char good[512];
+static char active[64];		/* The name good[] was last loaded by. */
 static char row[BIG_BUFFER_SIZE + 64];
 
 /* The first n values of row r of good[], in the shipped layout. */
@@ -162,15 +165,16 @@ static void write_table(const char *name, int rows, const char *line,
 static void loaded(const char *name)
 {
 	load_table(name);
-	assert(!*said && !cleared);
+	assert(!*said && !restored);
 	assert(matches(good));
+	snprintf(active, sizeof active, "%s", setting);
 }
 
 static void refused(const char *name)
 {
 	load_table(name);
 	assert(strstr(said, "Error loading translation table"));
-	assert(cleared == 1);
+	assert(restored == 1 && !strcmp(setting, active));
 	assert(matches(good));
 }
 
@@ -181,7 +185,35 @@ static void invalid(const char *name)
 	assert(matches(good));
 	assert(!opened);
 	assert(strstr(said, "Invalid translation table name"));
-	assert(cleared == 1);
+	assert(restored == 1 && !strcmp(setting, active));
+}
+
+/* A plain name with no file. */
+static void missing(const char *name)
+{
+	load_table(name);
+	assert(matches(good));
+	assert(opened == 1);
+	assert(strstr(said, "Cannot open character table definition"));
+	assert(restored == 1 && !strcmp(setting, active));
+}
+
+/* With no table in use, every kind of failure empties the setting. */
+static void failures_when_off(void)
+{
+	static const struct { const char *name, *message; } failures[] = {
+		{ "../decoy", "Invalid translation table name" },
+		{ "nosuch", "Cannot open character table definition" },
+		{ "few", "Error loading translation table" },
+	};
+	size_t i;
+
+	for (i = 0; i < sizeof failures / sizeof *failures; i++)
+	{
+		load_table(failures[i].name);
+		assert(strstr(said, failures[i].message) && !translation);
+		assert(restored == 1 && !*setting);
+	}
 }
 
 /* The last row with its last value replaced by "value". */
@@ -212,7 +244,7 @@ int main(int argc, char **argv)
 	{
 		parse(argv[i], expect);
 		load_table(argv[i]);
-		assert(!*said && !cleared);
+		assert(!*said && !restored);
 		assert(matches(expect));
 	}
 	printf("%d shipped translation tables load: PASS\n", argc - 2);
@@ -306,6 +338,22 @@ int main(int argc, char **argv)
 	/* Names with dots that are not "." or ".." are still file names. */
 	write_table("..DOTS.", 64, NULL, "\n");
 	loaded("..dots.");
+	missing("nosuch");
 	puts("table names with a \"/\" or \"\\\", \"\", \".\" or \"..\" refused: PASS");
+
+	/* A table that was in use before must not be named again. */
+	load_table(NULL);
+	assert(!*said && !restored && !translation);
+	failures_when_off();
+	loaded("good");
+	load_table("latin_1");
+	assert(!*said && !restored && !translation);
+	assert(!strcmp(setting, "LATIN_1"));
+	failures_when_off();
+	loaded("good");
+	invalid("../decoy");
+	missing("nosuch");
+	refused("few");
+	puts("setting names the table in use after a failure: PASS");
 	return 0;
 }
