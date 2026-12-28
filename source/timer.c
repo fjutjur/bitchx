@@ -393,6 +393,20 @@ TimerList *t;
 	return 0;
 }
 
+/* Only for callbacks whose argument is a channel name. */
+int channel_timer_exists (int (*callback)(void *, char *), int server, const char *channel)
+{
+	TimerList *t;
+
+	for (t = PendingTimers; t; t = t->next)
+	{
+		if (t->callback == callback && t->server == server &&
+		    t->command && !my_stricmp(t->command, channel))
+			return 1;
+	}
+	return 0;
+}
+
 static	TimerList *get_timer (char *ref)
 {
 	TimerList *tmp;

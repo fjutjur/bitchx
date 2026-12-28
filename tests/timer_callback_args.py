@@ -82,34 +82,63 @@ class TimerArguments(unittest.TestCase):
         self.assertIn(b"Idle checking turned Off for #notjoined", c.output)
         self.finish(c)
 
-    def test_addidle_timer_runs_again_and_stops(self):
+    def check_idle_timers(self, c, checks, unbans=0):
+        # A rearmed check and the 60-second unbans are both called idle-kick.
+        seen = len(c.output)
+        c.command("/timer")
+        c.barrier("timers")
+        left = [float(seconds) for seconds in
+                re.findall(rb"([\d.]+) +\d+ +\(internal callback\) idle-", c.output[seen:])]
+        self.assertEqual(sum(seconds < 10 for seconds in left), checks, left)
+        self.assertEqual(len(left), checks + unbans, left)
+
+    def test_addidle_checks_each_channel(self):
+        c = self.start()
+        channel = joined([]) + SYNCHED
+        c.send(channel + channel.replace(b"#c", b"#other"))
+        c.barrier("joined")
+        c.command("/set IDLE_CHECK 1")
+        c.command("/addidle #c 600")
+        c.command("/addidle #other 600")
+        self.check_idle_timers(c, checks=2)
+        self.finish(c)
+
+    def test_addidle_keeps_one_timer_and_stops(self):
         c = self.start()
         c.send(joined([b"idler"]) + SYNCHED)
         c.barrier("joined")
         c.command("/set IDLE_CHECK 1")
         c.command("/eval echo $NICK(idler)->IDLE_TIME[1]")
         c.command("/addidle #c 1")
-        c.barrier("added")
-        # The server leaves the user on the channel, so the first run and
-        # the one it schedules both send a kick.
-        for _ in range(2):
-            c.wait_wire(lambda line: line.startswith(b"KICK #c idler :"))
+        c.command("/addidle #c 900")
+        c.command("/addidle #C 1200")
+        c.command("/eval echo LIMIT $CHANNEL(#c)->MAXIDLE")
+        with self.subTest("repeated ADDIDLE"):
+            self.check_idle_timers(c, checks=1)
         self.assertIn(b"Idle checking turned On for #c 10 mins", c.output)
+        self.assertIn(b"LIMIT 1200", c.output)
+
         c.command("/unidle #c")
-        # The next run ends the timer.  The unban timers of the kicks have
-        # the same name, but the best part of a minute left.
-        end = time.monotonic() + 8
-        while True:
-            seen = len(c.output)
-            c.command("/timer")
-            c.barrier("timers")
-            left = [float(seconds) for seconds in
-                    re.findall(rb"([\d.]+) +\d+ +\(internal callback\) idle-", c.output[seen:])]
-            self.assertTrue(left, c.output[seen:])
-            if min(left) > 10:
-                break
-            self.assertLess(time.monotonic(), end, c.output[seen:])
-            time.sleep(0.1)
+        c.command("/addidle #c 600")
+        with self.subTest("reenabled before the check"):
+            self.check_idle_timers(c, checks=1)
+
+        # Leave the user on the channel. Each check must send just one pair.
+        before = len(c.received)
+        for interval in (1, 2):
+            c.wait_wire(lambda line: line.lower().startswith(b"kick #c idler :"))
+            with self.subTest(interval=interval):
+                self.check_idle_timers(c, checks=1, unbans=interval)
+            with self.subTest(wire=interval):
+                self.assertEqual([line.split()[0] for line in c.received[before:]
+                                  if line.lower().startswith((b"mode #c +b ", b"kick #c "))],
+                                 [b"MODE", b"KICK"] * interval)
+
+        c.command("/unidle #c")
+        # A timer queued for the same interval runs after the pending check.
+        c.command("/timer 1 quote PING :stopped")
+        c.wait_wire(lambda line: line == b"PING :stopped")
+        self.check_idle_timers(c, checks=0, unbans=2)
         self.finish(c)
 
     def test_delayed_check_of_two_listed_users(self):
