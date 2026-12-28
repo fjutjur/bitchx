@@ -143,10 +143,14 @@ unsigned char	get_digraph(unsigned char c1)
 
 /*
  * set_translation:  Called when the TRANSLATION variable is SET.
- * Attempts to load a new translation table.
+ * Attempts to load a new translation table.  If that fails, the table in
+ * use stays, and the variable is set back to its name, or emptied if no
+ * table is in use.
  */
 void set_translation(Window *win, char *tablename, int unused)
 {
+	/* The table in use; /SET has already replaced the variable's string. */
+	static char *active_table_name = NULL;
 	FILE	*table;
 	unsigned char	temp_table[512];
 	char	*filename = NULL, *s;
@@ -158,6 +162,7 @@ void set_translation(Window *win, char *tablename, int unused)
 	if (!tablename)
 	{
 		translation = 0;
+		new_free(&active_table_name);
 		return;
 	}
 	for (s = tablename; *s; s++)
@@ -175,6 +180,7 @@ void set_translation(Window *win, char *tablename, int unused)
 	if (!strcmp("LATIN_1", tablename))
 	{
 		translation = 0;
+		new_free(&active_table_name);
 		return;
 	}
 
@@ -191,8 +197,7 @@ void set_translation(Window *win, char *tablename, int unused)
 	    !strcmp(tablename, ".") || !strcmp(tablename, ".."))
 	{
 		say("Invalid translation table name \"%s\" !", tablename);
-		set_string_var(TRANSLATION_VAR, NULL);
-		return;
+		goto failed;
 	}
 
 	/* Else try loading the translation table from disk. */
@@ -202,9 +207,8 @@ void set_translation(Window *win, char *tablename, int unused)
 	{
 		say("Cannot open character table definition \"%s\" !",
 			tablename);
-		set_string_var(TRANSLATION_VAR, NULL);
 		new_free(&filename);
-		return;
+		goto failed;
 	}
 
 	/*
@@ -241,13 +245,14 @@ void set_translation(Window *win, char *tablename, int unused)
 			transFromClient[c] = temp_table[c | 256];
 		}
 
+		malloc_strcpy(&active_table_name, tablename);
 		translation = 1;
+		return;
 	}
-	else
-	{
-		say("Error loading translation table \"%s\" !", tablename);
-		set_string_var(TRANSLATION_VAR, NULL);
-	}
+
+	say("Error loading translation table \"%s\" !", tablename);
+failed:
+	set_string_var(TRANSLATION_VAR, translation ? active_table_name : NULL);
 }
 
 /*

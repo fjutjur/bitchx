@@ -6,14 +6,12 @@ Loopback server only.  The name was appended to the compiled-in table
 directory as given, so "../NAME" made the client look for, open and load
 a table outside it.  A name with a "/" or "\\", and "." and "..", must
 now be refused with a message, before anything is opened, whether it is
-typed or comes from a loaded settings file, and the setting is then
-empty, as after any table that cannot be loaded.  LATIN_1 (no table)
-must still be accepted, and a shipped table must still load by its name,
-in any case.  LATIN_1 is also the default: the client set LATIN1, looked
-for a table of that name at every start and, where none was installed,
-emptied the setting.  With no TRANSLATION line in the settings,
-$TRANSLATION is now LATIN_1 where it was empty, and a table file named
-LATIN1, where one is installed, is no longer loaded at startup.  A
+typed or comes from a loaded settings file.  A failed load must leave
+the active table's name in the setting, or clear it if none is active.
+LATIN_1 selects transparent mode and is the startup default.  Shipped
+tables must load by name in any case.  The old default LATIN1 caused
+a file lookup at startup and cleared the setting if the file was
+missing.  A table named LATIN1 must no longer load at startup.  A
 settings file with "SET TRANSLATION LATIN_1", "SET -TRANSLATION" or no
 such line, as /SAVEIRC writes them, must load over the default without
 an error.  That a readable table outside the directory is not opened
@@ -22,13 +20,16 @@ cannot write next to the compiled-in directory.
 
 The shipped table is read from the compiled-in TRANSLATION_PATH, taken
 from source/Makefile in the build tree (BX_BUILD_DIR, else the tree the
-client lies in).  That case is skipped only where no CP437 file, plain
-or compressed, is there; where one is, the client must load it.
+client lies in).  Its two cases are skipped only where no CP437 file,
+plain or compressed, is there; where one is, the client must load it.
+Nothing is written there: malformed tables are left to
+translation_table.c, which has a directory of its own.
 """
 import os
 from pathlib import Path
 import re
 import unittest
+from unittest import mock
 
 from compat import report
 import network_regression
@@ -53,6 +54,16 @@ def translation_path():
         if not count:
             return Path(value)
     raise AssertionError("TRANSLATION_PATH does not expand: " + value)
+
+
+def cp437_installed():
+    """Whether the client can load CP437; report a skip where it cannot."""
+    directory = translation_path()
+    if any((directory / ("CP437" + suffix)).is_file()
+           for suffix in ("", ".gz", ".Z", ".z", ".bz2")):
+        return True
+    report("SKIP", f"translation table CP437 is not installed in {directory}")
+    return False
 
 
 class TranslationName(unittest.TestCase):
@@ -83,11 +94,11 @@ class TranslationName(unittest.TestCase):
         printed, _, rest = bytes(c.output[start:]).partition(tag.upper().encode() + b" ")
         return printed, rest.split(b"\n")[0].strip()
 
-    def refused(self, command, name):
+    def refused(self, command, name, kept=b""):
         printed, value = self.run_set(command)
         self.assertIn(INVALID + b' "' + name + b'" !', printed, printed)
         self.assertNotIn(CANNOT, printed, printed)
-        self.assertEqual(value, b"[]")
+        self.assertEqual(value, b"[" + kept + b"]")
 
     def test_names_outside_the_directory_are_refused(self):
         for name in (b"../CP437", b"../../../../../../ETC/PASSWD",
@@ -115,7 +126,7 @@ class TranslationName(unittest.TestCase):
     def test_default_is_transparent_mode(self):
         # The default was set as LATIN1, a name looked up as a table file;
         # where none is installed, every start cleared the setting.  A
-        # lookup that finds nothing always clears it, so the value is the
+        # failed lookup at startup clears it, so the value is the
         # evidence that none was made.  What initialisation prints is not
         # displayed, so the absence of a message below shows little.
         c = self.client
@@ -182,15 +193,78 @@ class TranslationName(unittest.TestCase):
         self.assertEqual(value, b"[]")
 
     def test_shipped_table_loads(self):
-        directory = translation_path()
-        if not any((directory / ("CP437" + suffix)).is_file()
-                   for suffix in ("", ".gz", ".Z", ".z", ".bz2")):
-            report("SKIP", f"translation table CP437 is not installed in {directory}")
+        if not cp437_installed():
             return
         printed, value = self.run_set("/set TRANSLATION cp437")
         self.assertNotIn(INVALID, printed, printed)
         self.assertNotIn(CANNOT, printed, printed)
         self.assertEqual(value, b"[CP437]")
+        # It stays in use, and in the setting, when another cannot be loaded.
+        self.refused("/set TRANSLATION ../x", b"../X", b"CP437")
+        printed, value = self.run_set("/set TRANSLATION nosuch")
+        self.assertIn(CANNOT + b' "NOSUCH" !', printed, printed)
+        self.assertEqual(value, b"[CP437]")
+        _, value = self.run_set("/set -TRANSLATION")
+        self.assertEqual(value, b"[]")
+
+
+class TranslationState(network_regression.ClientTest):
+    """What the client translates and saves, not only what the setting says."""
+    # Dumb mode bypasses both translation tables.
+    terminal = True
+
+    def setUp(self):
+        # In a UTF-8 locale a lone byte from 0x80 up is not shown as itself.
+        with mock.patch.object(network_regression, "utf8_locale", return_value="C"):
+            super().setUp()
+
+    def check_state(self, command, name, translated, error=None):
+        """Run a command, then check $TRANSLATION, /SAVEIRC and both tables.
+
+        CP437 has n-tilde at 0xa4, Latin-1 at 0xf1.  With the table in use
+        a typed 0xa4 becomes 0xf1 (241), and 0xf1 is displayed as 0xa4.
+        """
+        c = self.client
+        start = len(c.output)
+        c.command(command)
+        os.write(c.master, b"/eval echo $toupper(probe) [$TRANSLATION] "
+                           b"$ascii(\xa4) $chr(241) end\r")
+        c.command("/saveirc -set -file saved")
+        c.wait_output("saved")
+        printed = bytes(c.output[start:])
+        if error:
+            self.assertIn(error, printed)
+        probe = b"241 \xa4" if translated else b"164 \xf1"
+        self.assertEqual(printed.partition(b"PROBE ")[2].partition(b" end")[0],
+                         b"[" + name.encode() + b"] " + probe, printed)
+        setting = f"SET TRANSLATION {name}" if name else "SET -TRANSLATION"
+        saved = c.path / "saved"
+        lines = [line for line in saved.read_bytes().splitlines()
+                 if re.match(rb"SET -?TRANSLATION\b", line)]
+        self.assertEqual(lines, [setting.encode()])
+        saved.unlink()
+
+    def check_failures(self, name, translated):
+        self.check_state("/set TRANSLATION ../x", name, translated, INVALID)
+        self.check_state("/set TRANSLATION nosuch", name, translated, CANNOT)
+
+    def test_failed_load_keeps_active_table(self):
+        if not cp437_installed():
+            return
+        # No table in use: at startup (LATIN_1), and with the setting empty.
+        self.check_failures("", False)
+        self.check_state("/set -TRANSLATION", "", False)
+        self.check_failures("", False)
+
+        self.check_state("/set TRANSLATION cp437", "CP437", True)
+        self.check_failures("CP437", True)
+
+        # A table that was turned off must not be named again.
+        self.check_state("/set TRANSLATION latin_1", "LATIN_1", False)
+        self.check_failures("", False)
+        self.check_state("/set TRANSLATION cp437", "CP437", True)
+        self.check_state("/set -TRANSLATION", "", False)
+        self.check_failures("", False)
 
 
 if __name__ == "__main__":
