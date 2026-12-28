@@ -353,7 +353,7 @@ BUILT_IN_COMMAND(execcmd)
 				{
 					if (!arg || !*arg)
 						break;
-					if (cnt == max)
+					if (cnt + 1 == max)	/* keep room for the NULL */
 					{
 						max += 5;
 						RESIZE(args, char *, max);
@@ -613,7 +613,7 @@ BUILT_IN_COMMAND(execcmd)
 				{
 					if (!arg || !*arg)
 						break;
-					if (cnt == max)
+					if (cnt + 1 == max)	/* keep room for the NULL */
 					{
 						max += 5;
 						RESIZE(args, char *, max);
