@@ -12,6 +12,9 @@ delete that only entry.  /QUIT with no reason before any server has
 accepted a nick names the nick given with -n, as a connected client does.
 $N, /IRCNAME and $getreason() use that nick while a server is
 connecting; the last two also with no server, where $N stays empty.
+[group] headers in ~/.ircservers and IRCSERVER name the group of the
+servers after them, with spaces around the name dropped; an empty or
+unterminated header is skipped.
 
 A client that still had a compiled-in server list would dial it at
 startup, so the test runs in a network namespace of its own with only
@@ -202,6 +205,31 @@ def retained_nick_quit():
     return quits, text
 
 
+def server_groups(spec, use_file):
+    # The [group] and server lines /SERVER prints for a servers file or
+    # an IRCSERVER holding spec.  -N keeps the client from connecting; it
+    # prints the list at startup too, so take the last one.
+    with tempfile.TemporaryDirectory(prefix="bitchx-groups-") as temp:
+        env = client_env(temp)
+        if use_file:
+            (Path(temp) / ".ircservers").write_text(spec + "\n")
+        else:
+            env["IRCSERVER"] = spec
+        process = subprocess.Popen(
+            [network_regression.BINARY, "-d", "-A", "-q", "-N", "-n", "bxreview"],
+            cwd=temp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT)
+        out = process.communicate(b"/server\n/quit\n", timeout=10)[0]
+    text = SGR.sub(b"", out)
+    assert process.returncode == 0, (spec, text[-3000:])
+    assert b"ERROR: AddressSanitizer" not in text
+    assert b"runtime error:" not in text
+    assert b"Server list:" in text, (spec, text[-3000:])
+    return [group or host for group, host in re.findall(
+        rb"(\[[^\]\r\n]*\])\s*$|\d+\) (\S+ \d+)",
+        text.rsplit(b"Server list:", 1)[1], re.M)]
+
+
 # $1 of an ircname or reason is the user's nick; a placeholder with
 # spaces in it would split there.
 NICK_FILES = {"BitchX.ircnames": "RN[$0][$1]\n", "BitchX.kick": "GR[$0][$1]\n"}
@@ -304,6 +332,25 @@ assert lines == nick_expected(b"", b"bxreview"), lines
 lines, registered = connecting_nick()
 assert lines == nick_expected(b"bxreview", b"bxreview"), lines
 assert registered == nick_expected(b"bxnew", b"bxnew"), registered
+
+ONE, TWO = b"127.0.0.1 1", b"127.0.0.1 2"
+for header, group in (("[net]", b"[net]"), ("[my net]", b"[my net]"),
+                      ("[ group]", b"[group]"), ("[ group name ]", b"[group name]"),
+                      ("[a  b]", b"[a  b]"), ('"[my net]"', b"[my net]"),
+                      ("[", b"[unknown]"), ("[ ", b"[unknown]"),
+                      ("[]", b"[unknown]"), ("[   ]", b"[unknown]"),
+                      ("[unterminated", b"[unknown]")):
+    for use_file in (True, False):
+        for sep in ("\n", " "):
+            got = server_groups(header + sep + "127.0.0.1:1", use_file)
+            assert got == [group, ONE], (header, use_file, sep, got)
+        # A skipped header leaves the group before it in place.
+        got = server_groups("[old]\n127.0.0.1:1\n%s\n127.0.0.1:2" % header, use_file)
+        want = [b"[old]", ONE] + ([] if group == b"[unknown]" else [group]) + [TWO]
+        assert got == want, (header, use_file, got)
+# An unterminated header does not take the brackets of the next one.
+got = server_groups("[open 127.0.0.1:1 [net] 127.0.0.1:2", False)
+assert got == [b"[unknown]", ONE, b"[net]", TWO], got
 
 c = NoServerClient()
 try:

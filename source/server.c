@@ -1680,6 +1680,9 @@ int	BX_build_server_list (char *servers)
 				continue;
 			if (*host == '[')
 			{
+				/* Not a group header without a closing bracket. */
+				if (!strchr(host, ']') && !strchr(servers, ']'))
+					continue;
 				host++;
 				if ((!*host || host[strlen(host)-1] != ']') && servers && *servers)
 				{
@@ -1690,9 +1693,16 @@ int	BX_build_server_list (char *servers)
 						*ptr++ = 0; 
 						servers = ptr;
 					}
+					else
+						continue;
 				}
 				if (*host && host[strlen(host)-1] == ']')
 					chop(host, 1);
+				while (my_isspace(*host))
+					host++;
+				remove_trailing_spaces(host);
+				if (!*host)
+					continue;
 				malloc_strcpy(&default_network, host);
 				continue;
 			}
