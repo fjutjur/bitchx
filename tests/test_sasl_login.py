@@ -32,7 +32,8 @@ class Peer:
     """A server for several connections, one at a time.  modes: how each
     treats SASL, the last one also for any that follow.
     ok, fail, locked, nak, ignore; notreg answers CAP with 451, banned
-    with 465; silent never answers it and keeps waiting."""
+    with 465; silent never answers it and keeps waiting.  Denied answers
+    USER with 463, with or without a SASL request."""
     def __init__(self, context, *modes):
         self.sock = socket.create_server(("127.0.0.1", 0))
         self.port = self.sock.getsockname()[1]
@@ -82,7 +83,10 @@ class Peer:
             line = raw.rstrip(b"\r\n").decode("latin-1")
             self.connections[n].append(line)
             reply = []
-            if line == "CAP REQ :sasl" and mode == "notreg":
+            if mode == "denied":
+                if line.startswith("USER "):
+                    reply = [":srv 463 * :Your host is not allowed"]
+            elif line == "CAP REQ :sasl" and mode == "notreg":
                 reply = [":srv 451 * :You have not registered"]
             elif line == "CAP REQ :sasl" and mode == "banned":
                 reply = [":srv 465 * :You are banned from this server"]
@@ -115,7 +119,7 @@ class Peer:
 
 
 class Client:
-    def __init__(self, home, cert):
+    def __init__(self, home, cert, servers):
         self.output = bytearray()
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 200, 0, 0))
@@ -123,7 +127,7 @@ class Client:
         env.update(HOME=str(home), IRCLIB=str(home), TERM="xterm", LC_ALL="C.UTF-8",
                    SSL_CERT_FILE=str(cert))
         self.master = master
-        self.proc = subprocess.Popen([BINARY, "-N", "-A", "-q", "-n", "review", "127.0.0.1:1"],
+        self.proc = subprocess.Popen([BINARY, "-N", "-A", "-q", "-n", "review", *servers],
                                      cwd=str(home), env=env, stdin=slave, stdout=slave,
                                      stderr=slave, start_new_session=True)
         os.close(slave)
@@ -190,8 +194,9 @@ class SaslLogin(unittest.TestCase):
         (self.home / ".BitchX").mkdir()
         self.accounts = self.home / ".BitchX" / "sasl"
 
-    def client(self):
-        c = Client(self.home, self.cert)
+    def client(self, *peers):
+        servers = [f"127.0.0.1:{'+' if p.context else ''}{p.port}" for p in peers]
+        c = Client(self.home, self.cert, servers or ["127.0.0.1:1"])
         self.addCleanup(c.stop)
         return c
 
@@ -380,6 +385,104 @@ class SaslLogin(unittest.TestCase):
         c.command(f"/server -ssl 127.0.0.1:{peer.port}", b"not going on to the next server")
         c.pump(lambda: other.connections, 1.5)
         self.assertEqual(other.connections, [])
+
+    def denied(self, *peers, start=0, hook=None):
+        c = self.client(*peers)
+        c.command("/set auto_reconnect on", b"AUTO_RECONNECT")
+        c.command("/set connect_delay 0", b"CONNECT_DELAY")
+        if hook:
+            c.type(f'/on +463 "*" {{{hook}}}')
+            self.settle(c)
+        c.command(f"/server {start}", b"Your host is not allowed")
+        refused = peers[start]
+        self.until(c, lambda: refused.closed, "463 did not close the connection")
+        return c
+
+    def assert_no_retry(self, c, peer, *others):
+        c.pump(lambda: len(peer.connections) > 1 or any(p.connections for p in others), 1.5)
+        self.settle(c)
+        self.assertEqual(len(peer.connections), 1)
+        for other in others:
+            self.assertEqual(other.connections, [])
+
+    def test_463_fails_over_to_tls(self):
+        peer, other = self.peer("denied"), self.peer()
+        c = self.denied(peer, other)
+        self.until(c, lambda: other.registered, "no TLS failover after 463")
+        self.assertEqual(len(peer.connections), 1)
+
+    def test_463_hook_moves_the_refused_server(self):
+        unused, peer, other = self.peer(), self.peer("denied"), self.peer()
+        c = self.denied(unused, peer, other, start=1, hook="server -delete 0")
+        self.assertIn(b"Deleting server [0]", c.output)
+        self.until(c, lambda: other.registered, "no failover after server renumbering")
+
+    def test_463_does_not_downgrade_to_plaintext(self):
+        peer, plain = self.peer("denied"), self.peer(tls=False)
+        c = self.denied(peer, plain)
+        self.assert_no_retry(c, peer, plain)
+
+    def test_463_requires_another_login(self):
+        peer, other = self.peer("denied"), self.peer()
+        self.write(f"127.0.0.1 {peer.port} acct pw\n")
+        c = self.denied(peer, other)
+        self.assertIn("CAP REQ :sasl", peer.lines)
+        self.assert_no_retry(c, peer, other)
+
+    def test_463_wraps_to_another_required_login(self):
+        peer, other = self.peer("denied"), self.peer()
+        self.write(f"127.0.0.1 {peer.port} acct pw\n127.0.0.1 {other.port} next secret\n")
+        c = self.denied(other, peer, start=1)
+        self.until(c, lambda: other.registered, "no SASL failover after 463")
+        self.assert_plain(other, "next", "secret")
+
+    def test_463_does_not_retry_the_only_server(self):
+        peer = self.peer("denied")
+        c = self.denied(peer)
+        self.assert_no_retry(c, peer)
+
+    def test_463_stops_after_both_servers_refuse(self):
+        first, second = self.peer("denied"), self.peer("denied")
+        c = self.denied(first, second)
+        self.until(c, lambda: second.closed, "second refusal did not close")
+        self.assert_no_retry(c, first)
+        self.assertEqual(len(second.connections), 1)
+        c.command("/server", b"Primary server: <None>")
+
+    def test_463_explicit_retry_restores_failover(self):
+        first = self.peer("denied", "ok", tls=False)
+        second = self.peer("denied", tls=False)
+        c = self.denied(first)
+        c.command("/server 0", b"registration-over")
+        c.command(f"/server 127.0.0.1:{second.port}", b"Your host is not allowed")
+        self.until(c, lambda: first.registered == [1, 2], "retry did not restore eligibility")
+
+    def test_463_preserves_server_in_second_window(self):
+        # Hold registration on the primary until window 2 is connected.
+        first, healthy, spare = self.peer("silent"), self.peer(), self.peer()
+        self.write("".join(f"127.0.0.1 {p.port} acct pw\n" for p in (first, healthy, spare)))
+        c = self.client(first, healthy, spare)
+        c.command("/set connect_delay 0", b"CONNECT_DELAY")
+        c.type("/server 0")
+        self.until(c, lambda: "CAP REQ :sasl" in first.lines, "primary did not start login")
+        c.type("/window new")
+        c.command("/server +1", b"registration-over")
+        first.conn.sendall(b":srv 463 * :Your host is not allowed\r\n")
+        self.until(c, lambda: first.closed, "463 did not close the primary")
+        self.assert_no_retry(c, first, spare)
+        self.assertEqual(healthy.closed, [])
+        c.type("/quote PING :window-two")
+        self.until(c, lambda: "PING :window-two" in healthy.lines, "window 2 lost its server")
+
+    def test_463_keeps_pending_hook_connection(self):
+        first, chosen, spare = self.peer("denied"), self.peer(), self.peer()
+        c = self.denied(first, chosen, spare, hook="server +1")
+        self.until(c, lambda: chosen.registered, "hook connection did not register")
+        self.assert_no_retry(c, first, spare)
+        self.assertEqual(chosen.registered, [0])
+        self.assertEqual(chosen.closed, [])
+        c.type("/quote PING :hook-server")
+        self.until(c, lambda: "PING :hook-server" in chosen.lines, "lost hook connection")
 
     def test_wrong_saved_password_is_asked_for(self):
         peer = self.peer("fail", "fail", "ok")

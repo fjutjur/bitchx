@@ -1212,19 +1212,6 @@ void numbered_command(char *from, int comm, char **ArgList)
 			display_msg(from, ArgList);
 		break;
 	}
-	case 463:  /* CDE added for ERR_NOPERMFORHOST */
-	{
-		int needed = sasl_needed(from_server);
-
-		PasteArgs(ArgList, 0);
-		if (do_hook(current_numeric, "%s %s", from, *ArgList))
-			display_msg(from, ArgList);
-		close_server(from_server, empty_string);
-		window_check_servers(from_server);
-		if (from_server == primary_server && sasl_may_replace(needed, from_server + 1))
-			get_connected(from_server + 1, from_server);
-		break;
-	}
 	case 464:		/* #define ERR_PASSWDMISMATCH   464 */
 	{
 		unsigned long source_stamp = server_connection_stamp(from_server);
@@ -1273,6 +1260,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 		}
 		break;
 	}
+	case 463:		/* #define ERR_NOPERMFORHOST   463 */
 	case 465:		/* #define ERR_YOUREBANNEDCREEP 465 */
 	{
 		unsigned long source_stamp = server_connection_stamp(from_server);
@@ -1283,6 +1271,8 @@ void numbered_command(char *from, int comm, char **ArgList)
 		PasteArgs(ArgList, 0);
 		if (!source_stamp)
 			break;
+		if (comm == 463)
+			get_server_list()[from_server].login_flags |= SF_HOST_REFUSED;
 		show_message = do_hook(current_numeric, "%s %s", from, ArgList[0]);
 		source_index = find_server_connection(source_stamp);
 		if (source_index < 0)
@@ -1294,6 +1284,7 @@ void numbered_command(char *from, int comm, char **ArgList)
 		if (source_index < 0)
 			break;
 		from_server = source_index;
+		/* Window cleanup may choose a new primary or leave us with none. */
 		was_primary = source_index == primary_server;
 		needed = sasl_needed(source_index);
 		closed_stamp = next_server_slot_stamp();
@@ -1307,7 +1298,17 @@ void numbered_command(char *from, int comm, char **ArgList)
 		if (source_index < 0)
 			break;
 		from_server = source_index;
-		if (server_list_size() > 1)
+		if (comm == 463)
+		{
+			/* Keep an adopted primary or a hook's pending connection. */
+			if (!was_primary || primary_server != -1 || server_open_or_pending())
+				break;
+			/* With no eligible alternative, next_server returns the source. */
+			next = next_server(source_index);
+			if (next >= 0 && next != source_index && sasl_may_replace(needed, next))
+				get_connected(next, -1);
+		}
+		else if (server_list_size() > 1)
 		{
 			remove_from_server_list(source_index);
 			next = source_index < server_list_size() ? source_index : 0;
