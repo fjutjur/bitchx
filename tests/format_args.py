@@ -6,10 +6,28 @@ Imports Client from network_regression.  A nick given to /DC, as an alias
 may pass one from a server line, and a digraph added with /DIGRAPH must be
 used as text, never read as a format.  The DCC_REQUEST hook must show the
 size from a DCC offer as sent.
+
+$cparse() must take a format, and give a result, larger than an 8 MiB
+stack.  Its result buffer must not be copied once for every few KB added:
+that made the time grow with the square of the length.
 """
+import os
+import resource
+import subprocess
+import tempfile
 import unittest
 
-from network_regression import Client  # consumes binary path from argv
+from compat import utf8_locale
+from network_regression import BINARY, Client  # consumes binary path from argv
+
+STACK = 8 << 20
+RESET = 4       # $cparse() ends its result with ESC [ 0 m
+
+
+def limit_stack():
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    if soft == resource.RLIM_INFINITY or soft > STACK:
+        resource.setrlimit(resource.RLIMIT_STACK, (STACK, hard))
 
 
 class FormatArgs(unittest.TestCase):
@@ -67,6 +85,64 @@ class FormatArgs(unittest.TestCase):
         c.command("/digraph")
         c.barrier("digraph-listed")
         self.assertIn(b"%n x", c.output)
+
+
+class LongCparse(unittest.TestCase):
+    def run_script(self, *commands):
+        """Run commands in a client without a server and with a stack of
+        at most STACK bytes.  Returns its output and its CPU time."""
+        with tempfile.TemporaryDirectory(prefix="bitchx-cparse-") as home:
+            os.mkdir(os.path.join(home, ".BitchX"), 0o700)
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith("IRC") and k not in ("NAME", "ENV", "BASH_ENV")}
+            env.update(HOME=home, IRCLIB=home, IRCPATH=home, TERM="xterm",
+                       LC_ALL=utf8_locale(),
+                       ASAN_OPTIONS="detect_leaks=0:abort_on_error=1",
+                       UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+            before = resource.getrusage(resource.RUSAGE_CHILDREN)
+            proc = subprocess.run(
+                [BINARY, "-d", "-N", "-A", "-q", "-n", "bxreview"],
+                input="\n".join(commands + ("/quit done", "")).encode(),
+                cwd=home, env=env, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, preexec_fn=limit_stack, timeout=60)
+            after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        self.assertEqual(proc.returncode, 0, proc.stdout[-3000:])
+        self.assertNotIn(b"runtime error:", proc.stdout)
+        self.assertNotIn(b"ERROR: AddressSanitizer", proc.stdout)
+        return proc.stdout, (after.ru_utime + after.ru_stime
+                             - before.ru_utime - before.ru_stime)
+
+    def test_format_larger_than_the_stack(self):
+        size = 11000000
+        output, _ = self.run_script(
+            "/assign v abc",
+            f"/@ big = [$[{size}_]v]",
+            "/eval echo BIG=$strlen($big)",
+            "/@ r = cparse($big)",
+            f"/eval echo RESULT=$strlen($r)<$left(5 $r)><$mid({size - 5} 5 $r)>")
+        self.assertIn(b"\nBIG=%d\n" % size, output)
+        self.assertIn(b"\nRESULT=%d<abc__><_____>\n" % (size + RESET),
+                      output, output[-1500:])
+
+    def check_wide(self, width, seconds):
+        # $$ keeps the expansion for $cparse() to make.
+        output, cpu = self.run_script(
+            f"/@ fmt = [$$[{width}_]0]",
+            "/eval echo FORMAT=$fmt",
+            "/@ r = cparse($fmt arg)",
+            f"/eval echo RESULT=$strlen($r)<$left(5 $r)><$mid({width - 5} 5 $r)>")
+        self.assertIn(b"\nFORMAT=$[%d_]0\n" % width, output)
+        self.assertIn(b"\nRESULT=%d<arg__><_____>\n" % (width + RESET),
+                      output, output[-1500:])
+        self.assertLess(cpu, seconds)
+
+    def test_wide_expansion(self):
+        self.check_wide(9000000, 2.0)
+
+    def test_wider_expansion(self):
+        # Adding 2 KB at a time takes over ten times as long here as for
+        # 9 MB, well above the limit also on a fast machine.
+        self.check_wide(30000000, 4.0)
 
 
 if __name__ == "__main__":
