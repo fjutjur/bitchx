@@ -538,9 +538,9 @@ int tcl_ircii STDVAR
 char *buffer = NULL;
 int i;
 	
-	if (argc <= 2)
+	if (argc < 2)
 	{
-		Tcl_AppendResult(irp, " command args", NULL);
+		Tcl_AppendResult(irp, " command ?arg ...?", NULL);
 		return TCL_ERROR;
 	}
 	for (i = 1; i < argc; i++)

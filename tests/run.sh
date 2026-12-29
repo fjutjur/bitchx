@@ -241,6 +241,7 @@ run python3 tests/timer_update.py "$client"
 if grep -q "^#define WANT_TCL 1" "$defs"; then
     run python3 tests/load_path.py "$client" --tcl
     run python3 tests/tcl_timer.py "$client"
+    run python3 tests/tcl_ircii.py "$client"
 else
     run python3 tests/load_path.py "$client"
 fi
