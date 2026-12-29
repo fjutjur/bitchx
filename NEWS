@@ -9,6 +9,42 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
+─── FJUTJUR-2.7.0 (unreleased) ────────────────────────────── ── ─ ─
+ Security
+
+ - With /EXEC -START, /EXEC -DIRECT or no SHELL set, the child process
+   wrote the final NULL past the end of the argument array when the
+   argument count was a multiple of five, counting the program name.
+   The array now has room for the NULL.
+
+ Fixed
+
+ - Repeating /ADDIDLE on a channel you had joined started another
+   timer.  Each timer sent its own bans and kicks for users still idle
+   on the channel.  /ADDIDLE now updates the limit and keeps one idle
+   check per channel on each server.
+ - A channel's CHANNEL_LOG_LEVEL string was not freed with its other
+   settings, on /DUMP CSETS and when a channel you had left dropped off
+   the whowas list.
+ - With no configuration file, /logconf a yes in script/logger.bx now
+   includes private messages.  You used to have to give /logconf c yes
+   as well.
+
+ Changed
+
+ - The Tcl command ircii now accepts a whole command line as one word,
+   as in ircii "set beep off".  This used to give an error.  Separate
+   words still work.  If a script binds raw, input or func directly to
+   ircii, the client now runs the single field passed by the binding
+   as a command.  Tested with Tcl 8.6.
+
+ Removed
+
+ - script/bxtcl.tcl.  /LOADTCL stopped at the first call to ircii.
+   The script contained commands to turn off EXEC_PROTECTION and
+   FLOOD_PROTECTION and turn on DCC_AUTOGET.  script/file.tcl is still
+   included.
+
 ─── FJUTJUR-2.6.0 (2026-12-28) ────────────────────────────── ── ─ ─
  Security
 
