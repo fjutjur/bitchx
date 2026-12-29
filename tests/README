@@ -274,9 +274,7 @@ for layout and colour.  The test does not compare individual colours.
  - classic_scripts_cp437 loads script/logger.bx and script/query.bx in a
    full-screen client in the C locale.  It checks the logs, a hidden
    query that follows a nick change, and CP437 bytes in a channel
-   message on the terminal and in the log.  In Tcl builds it also loads
-   script/bxtcl.tcl through an adapter, because /LOADTCL cannot load
-   that file directly.
+   message on the terminal and in the log.
  - Server handling: no_server (startup with no server known, in a
    network namespace of its own; skipped where unshare -rn fails; also
    [group] headers in server lists),
@@ -374,8 +372,9 @@ registration, unload and reload.  Neither runs as part of make check.
  - Most of BitchX.  The suite follows the fork's patches; the bulk of the
    upstream commands, most of the scripting language, most plugin
    functions and most of the bundled scripts have no tests here.  Tcl
-   coverage includes file lookup, timer output, script/bxtcl.tcl and the
-   optional plugin check.  The SOCKS tests use fake proxies.
+   coverage includes file lookup, timer output, the ircii command and
+   the optional plugin check.  script/file.tcl is not loaded by any
+   test.  The SOCKS tests use fake proxies.
  - Real IRC servers, real SOCKS proxies and real certificate
    authorities.  Successful IPv6 server connections are tested on
    loopback in --enable-ipv6 builds.  Address parsing and refusals are
