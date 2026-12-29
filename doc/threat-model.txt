@@ -1,7 +1,7 @@
     ┌─ BitchX 1.2.1, the FJUTJUR fork
     └──» threat model ─┐
 
-This covers FJUTJUR-2.6.0.
+This covers FJUTJUR-2.7.0.
 Defences are listed where code or tests support them, with file and
 function references.  "Inherited" means upstream code (eaf6456)
 unchanged by the fork.
@@ -437,6 +437,9 @@ Compiled defaults (include/config.h, source/vars.c).
  - Tcl (--with-tcl) is off by default.  In Tcl builds load_path.py
    checks bare and explicit paths through /LOAD, /LOADTCL and /TCL
    -file.  Tcl scripts can still open other files themselves.
+   tcl_ircii.py checks the words the Tcl command ircii accepts.  A
+   script that binds an event directly to ircii runs the event's
+   fields, which can come from the server, as a command line.
  - --with-socks=4|5 links an external SOCKS library and keeps TCP
    connects blocking.  It is separate from the built-in SOCKS client
    and is also untested here.
