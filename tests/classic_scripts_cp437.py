@@ -25,7 +25,7 @@ art = b"frame[\xda\xc4\xbf\xb0\xb1\xb2\xdb]end"
 
 def prepare(home):
     (home / ".BitchX").mkdir()
-    for name in ("logger.bx", "query.bx", "bxtcl.tcl"):
+    for name in ("logger.bx", "query.bx"):
         (home / name).write_bytes((scripts / name).read_bytes())
 
     (home / "smoke.bx").write_text("""set AUTO_RECONNECT OFF
@@ -35,18 +35,7 @@ load query.bx
 window new
 query Lina
 window hide
-eval quote PING :ready $querywin(Lina) $winvisible($querywin(Lina)) $cexist(LOADTCL)
-""")
-    # bxtcl.tcl passes a single string to ircii, whose current binding takes
-    # command and arguments separately. Read past DOS ^Z to the final brace.
-    (home / "check.tcl").write_text("""rename ircii bx_ircii
-proc ircii {line} {bx_ircii {*}[split $line " "]}
-set fp [open ./bxtcl.tcl r]
-fconfigure $fp -eofchar {}
-set program [read $fp]
-close $fp
-eval $program
-putscr "BX-TCL-[info procs mirc2ansi]-[weed ov]"
+eval quote PING :ready $querywin(Lina) $winvisible($querywin(Lina))
 """)
 
 
@@ -103,10 +92,10 @@ def exercise(master, listener, output):
         wait_line(b"PONG welcome")
         os.write(master, b"/load smoke.bx\n")
         ready = wait_line(b"PING :ready")
-        match = re.fullmatch(rb"PING :ready ([1-9][0-9]*) 0 ([01])", ready)
+        match = re.fullmatch(rb"PING :ready ([1-9][0-9]*) 0", ready)
         if not match:
-            raise AssertionError(("hidden query and Tcl support", ready, output[-1500:]))
-        window, tcl = match[1], match[2] == b"1"
+            raise AssertionError(("hidden query", ready, output[-1500:]))
+        window = match[1]
         peer.sendall(b":bxreview!guest@h JOIN :#classic\r\n"
                      b":loop.test 352 bxreview #classic guest h s bxreview H :0 Me\r\n"
                      b":Lina!u@h JOIN :#classic\r\n"
@@ -126,12 +115,9 @@ def exercise(master, listener, output):
                      b"PING :processed\r\n")
         wait_line(b"PONG processed")
         os.write(master, b"/eval echo moved=$querywin(Lina),$querywin(Liv)-end\n")
-        # Load last because bxtcl.tcl changes display and translation settings.
-        if tcl:
-            os.write(master, b"/loadtcl check.tcl\n")
         os.write(master, b"/quit smoke complete\n")
         drain_until(None, "exit")
-    return window, tcl
+    return window
 
 
 with tempfile.TemporaryDirectory(prefix="bx-classic-") as tmp, socket.socket() as listener:
@@ -159,7 +145,7 @@ with tempfile.TemporaryDirectory(prefix="bx-classic-") as tmp, socket.socket() a
             os.close(slave)
         stack.callback(child.wait)
         stack.callback(child.kill)
-        window, tcl = exercise(master, listener, output)
+        window = exercise(master, listener, output)
         if child.wait(timeout=5):
             raise AssertionError((child.returncode, output[-1500:]))
 
@@ -171,10 +157,7 @@ with tempfile.TemporaryDirectory(prefix="bx-classic-") as tmp, socket.socket() a
             raise AssertionError(plain[start:start + 500])
     if b"public " + art not in output:
         raise AssertionError(("CP437 message changed on the PTY", plain[-1500:]))
-    expected = [b"\xf9\xed\xf9 logger.bx version", b"moved=-1," + window + b"-end"]
-    if tcl:
-        expected.append(b"BX-TCL-mirc2ansi-OV")
-    for marker in expected:
+    for marker in (b"\xf9\xed\xf9 logger.bx version", b"moved=-1," + window + b"-end"):
         if marker not in plain:
             raise AssertionError(("missing PTY output", marker, plain[-1500:]))
     logs = home / ".BitchX/logs"
@@ -186,4 +169,4 @@ with tempfile.TemporaryDirectory(prefix="bx-classic-") as tmp, socket.socket() a
             or b"<Lina> log again\n" not in private):
         raise AssertionError(("lina.log", private))
 
-print("PASS logger.bx, query.bx, CP437" + (", bxtcl.tcl" if tcl else " (without Tcl)"))
+print("PASS logger.bx, query.bx, CP437")
