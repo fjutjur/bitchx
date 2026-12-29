@@ -225,6 +225,9 @@ for layout and colour.  The test does not compare individual colours.
    scripts.
  - tcl_timer, in Tcl builds: the remaining time, command and reference
    in a timer listing, with a long duration where Tcl has 64-bit words.
+ - tcl_ircii, in Tcl builds: the Tcl ircii command runs a command line
+   given as one word or as separate words, and reports an error when
+   it gets none.
  - userlist_iter_bounds: /USERLIST and /SAVE with entries in the first
    and last bucket of both userlist hash tables.
  - glob_directory checks the built-in glob matcher with both libc and
