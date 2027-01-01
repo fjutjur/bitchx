@@ -9,7 +9,7 @@ major = breaks scripts or settings.  See doc/fjutjur.txt for current
 behavior.
 
 
-─── FJUTJUR-2.7.0 (unreleased) ────────────────────────────── ── ─ ─
+─── FJUTJUR-2.7.0 (2027-01-01) ────────────────────────────── ── ─ ─
  Security
 
  - With /EXEC -START, /EXEC -DIRECT or no SHELL set, the child process
